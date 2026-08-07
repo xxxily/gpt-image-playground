@@ -52,6 +52,58 @@ export type ManagedTaskExecutionMode = (typeof managedTaskExecutionModes)[number
 export const managedTaskFallbackModes = ['proxy', 'direct', 'fail-closed', 'ask-user'] as const;
 export type ManagedTaskFallbackMode = (typeof managedTaskFallbackModes)[number];
 
+export const newApiIntegrationHealthStatuses = [
+    'unknown',
+    'healthy',
+    'degraded',
+    'unreachable',
+    'incompatible',
+    'retired'
+] as const;
+export type NewApiIntegrationHealthStatus = (typeof newApiIntegrationHealthStatuses)[number];
+
+export const newApiCallbackModes = ['disabled', 'same-origin-gateway', 'headless-bridge'] as const;
+export type NewApiCallbackMode = (typeof newApiCallbackModes)[number];
+
+export const accountProvisionStates = [
+    'uninitialized',
+    'checking_upstream',
+    'adopted_upstream_default',
+    'created_app_default',
+    'ready',
+    'user_removed',
+    'blocked',
+    'retryable_error'
+] as const;
+export type AccountProvisionState = (typeof accountProvisionStates)[number];
+
+export const accountSessionStatuses = ['active', 'revoked', 'expired'] as const;
+export type AccountSessionStatus = (typeof accountSessionStatuses)[number];
+
+export const accountSessionRuntimes = ['web', 'tauri-desktop', 'tauri-android'] as const;
+export type AccountSessionRuntime = (typeof accountSessionRuntimes)[number];
+
+export const accountTokenBindingStates = ['active', 'unavailable', 'user-removed', 'revoked'] as const;
+export type AccountTokenBindingState = (typeof accountTokenBindingStates)[number];
+
+export const accountManagedTaskStatuses = [
+    'submitting',
+    'submitted',
+    'accepted',
+    'queued',
+    'running',
+    'provider_processing',
+    'downloading_result',
+    'succeeded',
+    'failed',
+    'retry_scheduled',
+    'cancelling',
+    'cancelled',
+    'retained',
+    'expired'
+] as const;
+export type AccountManagedTaskStatus = (typeof accountManagedTaskStatuses)[number];
+
 export const showcaseTopicStatuses = ['draft', 'scheduled', 'published', 'unpublished', 'archived'] as const;
 export type ShowcaseTopicStatus = (typeof showcaseTopicStatuses)[number];
 
@@ -417,6 +469,220 @@ export const managedTaskPolicies = sqliteTable(
     })
 );
 
+export const newApiIntegrations = sqliteTable(
+    'new_api_integrations',
+    {
+        id: text('id').primaryKey(),
+        name: text('name').notNull(),
+        publicBaseUrl: text('publicBaseUrl').notNull(),
+        internalBaseUrl: text('internalBaseUrl'),
+        enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+        active: integer('active', { mode: 'boolean' }).notNull().default(false),
+        integrationEpoch: integer('integrationEpoch').notNull().default(1),
+        adapterProfile: text('adapterProfile').notNull().default('auto'),
+        callbackMode: text('callbackMode').notNull().default('disabled').$type<NewApiCallbackMode>(),
+        gatewayOrigin: text('gatewayOrigin'),
+        adminTokenCiphertext: text('adminTokenCiphertext'),
+        adminTokenPrefix: text('adminTokenPrefix'),
+        capabilitiesJson: text('capabilitiesJson').notNull().default('{}'),
+        upstreamVersion: text('upstreamVersion'),
+        healthStatus: text('healthStatus').notNull().default('unknown').$type<NewApiIntegrationHealthStatus>(),
+        lastCheckedAt: integer('lastCheckedAt', { mode: 'timestamp_ms' }),
+        lastError: text('lastError'),
+        createdAt: timestampMs('createdAt'),
+        updatedAt: timestampMs('updatedAt'),
+        updatedByUserId: text('updatedByUserId').references(() => authUsers.id, { onDelete: 'set null' })
+    },
+    (table) => ({
+        activeIdx: index('new_api_integrations_active_idx').on(table.active),
+        enabledIdx: index('new_api_integrations_enabled_idx').on(table.enabled),
+        updatedAtIdx: index('new_api_integrations_updated_at_idx').on(table.updatedAt)
+    })
+);
+
+export const accountShadowUsers = sqliteTable(
+    'account_shadow_users',
+    {
+        id: text('id').primaryKey(),
+        integrationId: text('integrationId')
+            .notNull()
+            .references(() => newApiIntegrations.id, { onDelete: 'restrict' }),
+        integrationEpoch: integer('integrationEpoch').notNull(),
+        upstreamUserId: text('upstreamUserId').notNull(),
+        username: text('username').notNull(),
+        displayName: text('displayName').notNull(),
+        email: text('email'),
+        upstreamRole: integer('upstreamRole'),
+        upstreamStatus: integer('upstreamStatus'),
+        userGroup: text('userGroup'),
+        snapshotJson: text('snapshotJson').notNull().default('{}'),
+        provisionState: text('provisionState').notNull().default('uninitialized').$type<AccountProvisionState>(),
+        defaultUpstreamTokenId: text('defaultUpstreamTokenId'),
+        provisionError: text('provisionError'),
+        lastSyncedAt: integer('lastSyncedAt', { mode: 'timestamp_ms' }),
+        createdAt: timestampMs('createdAt'),
+        updatedAt: timestampMs('updatedAt')
+    },
+    (table) => ({
+        upstreamIdentityIdx: uniqueIndex('account_shadow_users_upstream_identity_idx').on(
+            table.integrationId,
+            table.integrationEpoch,
+            table.upstreamUserId
+        ),
+        integrationIdx: index('account_shadow_users_integration_idx').on(table.integrationId, table.integrationEpoch),
+        usernameIdx: index('account_shadow_users_username_idx').on(table.username)
+    })
+);
+
+export const accountSessions = sqliteTable(
+    'account_sessions',
+    {
+        id: text('id').primaryKey(),
+        sessionTokenHash: text('sessionTokenHash').notNull().unique(),
+        shadowUserId: text('shadowUserId')
+            .notNull()
+            .references(() => accountShadowUsers.id, { onDelete: 'cascade' }),
+        integrationId: text('integrationId')
+            .notNull()
+            .references(() => newApiIntegrations.id, { onDelete: 'restrict' }),
+        integrationEpoch: integer('integrationEpoch').notNull(),
+        upstreamSessionId: text('upstreamSessionId'),
+        accessTokenCiphertext: text('accessTokenCiphertext'),
+        accessTokenExpiresAt: integer('accessTokenExpiresAt', { mode: 'timestamp_ms' }),
+        upstreamCookieCiphertext: text('upstreamCookieCiphertext'),
+        upstreamSessionExpiresAt: integer('upstreamSessionExpiresAt', { mode: 'timestamp_ms' }),
+        loginMethod: text('loginMethod').notNull().default('unknown'),
+        runtime: text('runtime').notNull().default('web').$type<AccountSessionRuntime>(),
+        status: text('status').notNull().default('active').$type<AccountSessionStatus>(),
+        ip: text('ip'),
+        userAgent: text('userAgent'),
+        createdAt: timestampMs('createdAt'),
+        updatedAt: timestampMs('updatedAt'),
+        lastUsedAt: timestampMs('lastUsedAt'),
+        revokedAt: integer('revokedAt', { mode: 'timestamp_ms' }),
+        expiresAt: integer('expiresAt', { mode: 'timestamp_ms' }).notNull()
+    },
+    (table) => ({
+        tokenHashIdx: uniqueIndex('account_sessions_token_hash_idx').on(table.sessionTokenHash),
+        shadowUserIdx: index('account_sessions_shadow_user_idx').on(table.shadowUserId),
+        integrationStatusIdx: index('account_sessions_integration_status_idx').on(
+            table.integrationId,
+            table.integrationEpoch,
+            table.status
+        ),
+        expiresAtIdx: index('account_sessions_expires_at_idx').on(table.expiresAt)
+    })
+);
+
+export const accountTokenBindings = sqliteTable(
+    'account_token_bindings',
+    {
+        id: text('id').primaryKey(),
+        shadowUserId: text('shadowUserId')
+            .notNull()
+            .references(() => accountShadowUsers.id, { onDelete: 'cascade' }),
+        integrationId: text('integrationId')
+            .notNull()
+            .references(() => newApiIntegrations.id, { onDelete: 'restrict' }),
+        integrationEpoch: integer('integrationEpoch').notNull(),
+        upstreamTokenId: text('upstreamTokenId').notNull(),
+        purpose: text('purpose').notNull().default('workbench-default'),
+        tokenCiphertext: text('tokenCiphertext'),
+        tokenPrefix: text('tokenPrefix'),
+        tokenFingerprint: text('tokenFingerprint'),
+        state: text('state').notNull().default('active').$type<AccountTokenBindingState>(),
+        createdAt: timestampMs('createdAt'),
+        updatedAt: timestampMs('updatedAt')
+    },
+    (table) => ({
+        shadowTokenIdx: uniqueIndex('account_token_bindings_shadow_token_idx').on(
+            table.shadowUserId,
+            table.upstreamTokenId
+        ),
+        defaultIdx: index('account_token_bindings_default_idx').on(table.shadowUserId, table.purpose, table.state),
+        integrationIdx: index('account_token_bindings_integration_idx').on(table.integrationId, table.integrationEpoch)
+    })
+);
+
+export const accountAuthFlows = sqliteTable(
+    'account_auth_flows',
+    {
+        id: text('id').primaryKey(),
+        integrationId: text('integrationId')
+            .notNull()
+            .references(() => newApiIntegrations.id, { onDelete: 'cascade' }),
+        integrationEpoch: integer('integrationEpoch').notNull(),
+        purpose: text('purpose').notNull(),
+        provider: text('provider'),
+        upstreamFlowCiphertext: text('upstreamFlowCiphertext'),
+        metadataJson: text('metadataJson').notNull().default('{}'),
+        expiresAt: integer('expiresAt', { mode: 'timestamp_ms' }).notNull(),
+        consumedAt: integer('consumedAt', { mode: 'timestamp_ms' }),
+        createdAt: timestampMs('createdAt')
+    },
+    (table) => ({
+        integrationPurposeIdx: index('account_auth_flows_integration_purpose_idx').on(
+            table.integrationId,
+            table.integrationEpoch,
+            table.purpose
+        ),
+        expiresAtIdx: index('account_auth_flows_expires_at_idx').on(table.expiresAt)
+    })
+);
+
+export const accountManagedTasks = sqliteTable(
+    'account_managed_tasks',
+    {
+        id: text('id').primaryKey(),
+        shadowUserId: text('shadowUserId')
+            .notNull()
+            .references(() => accountShadowUsers.id, { onDelete: 'cascade' }),
+        integrationId: text('integrationId')
+            .notNull()
+            .references(() => newApiIntegrations.id, { onDelete: 'restrict' }),
+        integrationEpoch: integer('integrationEpoch').notNull(),
+        upstreamTokenId: text('upstreamTokenId').notNull(),
+        credentialFingerprint: text('credentialFingerprint').notNull(),
+        taskServiceId: text('taskServiceId'),
+        taskServiceName: text('taskServiceName'),
+        managedTaskId: text('managedTaskId'),
+        clientTaskId: text('clientTaskId').notNull(),
+        idempotencyKey: text('idempotencyKey').notNull(),
+        taskType: text('taskType').notNull(),
+        providerEndpointId: text('providerEndpointId').notNull(),
+        rawModelId: text('rawModelId').notNull(),
+        promptPreview: text('promptPreview').notNull().default(''),
+        status: text('status').notNull().default('submitting').$type<AccountManagedTaskStatus>(),
+        retryable: integer('retryable', { mode: 'boolean' }).notNull().default(false),
+        cancellable: integer('cancellable', { mode: 'boolean' }).notNull().default(false),
+        attempt: integer('attempt').notNull().default(0),
+        maxAttempts: integer('maxAttempts').notNull().default(1),
+        progressJson: text('progressJson').notNull().default('{}'),
+        errorCode: text('errorCode'),
+        errorMessage: text('errorMessage'),
+        resultAvailable: integer('resultAvailable', { mode: 'boolean' }).notNull().default(false),
+        metadataJson: text('metadataJson').notNull().default('{}'),
+        createdAt: timestampMs('createdAt'),
+        updatedAt: timestampMs('updatedAt'),
+        lastSyncedAt: integer('lastSyncedAt', { mode: 'timestamp_ms' }),
+        startedAt: integer('startedAt', { mode: 'timestamp_ms' }),
+        completedAt: integer('completedAt', { mode: 'timestamp_ms' })
+    },
+    (table) => ({
+        serviceTaskIdx: uniqueIndex('account_managed_tasks_service_task_idx').on(
+            table.taskServiceId,
+            table.managedTaskId
+        ),
+        userIdempotencyIdx: uniqueIndex('account_managed_tasks_user_idempotency_idx').on(
+            table.shadowUserId,
+            table.idempotencyKey
+        ),
+        userCreatedIdx: index('account_managed_tasks_user_created_idx').on(table.shadowUserId, table.createdAt),
+        userStatusIdx: index('account_managed_tasks_user_status_idx').on(table.shadowUserId, table.status),
+        clientTaskIdx: index('account_managed_tasks_client_task_idx').on(table.shadowUserId, table.clientTaskId)
+    })
+);
+
 export const showcaseTopics = sqliteTable(
     'showcase_topics',
     {
@@ -586,6 +852,11 @@ export const serverSchema = {
     short_link_visits: shortLinkVisits,
     managed_task_services: managedTaskServices,
     managed_task_policies: managedTaskPolicies,
+    new_api_integrations: newApiIntegrations,
+    account_shadow_users: accountShadowUsers,
+    account_sessions: accountSessions,
+    account_token_bindings: accountTokenBindings,
+    account_auth_flows: accountAuthFlows,
     showcase_topics: showcaseTopics,
     showcase_assets: showcaseAssets,
     showcase_publications: showcasePublications,

@@ -1,3 +1,4 @@
+mod account_secure_storage;
 mod proxy;
 
 use tauri::Manager;
@@ -32,6 +33,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            account_secure_storage::get_account_session_token,
+            account_secure_storage::set_account_session_token,
             proxy::commands::proxy_images,
             proxy::commands::proxy_images_streaming,
             proxy::commands::proxy_prompt_polish,

@@ -13,11 +13,15 @@ import {
     validateImageReferenceFiles
 } from '@/lib/image-reference-limits';
 import {
+    importAccountManagedTaskResult,
     importManagedTaskResult,
+    queryAccountManagedTaskStatuses,
     queryManagedTaskStatusBatched,
     resolveManagedTaskExecutionRequest,
+    submitAccountManagedTaskRequest,
     submitManagedTaskRequest
 } from '@/lib/managed-task-client';
+import { accountFetchResponse, getAccountClientRuntime } from '@/lib/account-client';
 import {
     createManagedTaskPromptPreview,
     hashManagedTaskText,
@@ -38,7 +42,14 @@ import type {
 import { getImageModel, getModelProvider, isOpenAIImageModel, type StoredCustomImageModel } from '@/lib/model-registry';
 import { getProviderCredentialConfig, getProviderDefaultBaseUrl } from '@/lib/provider-config';
 import { getProviderInstance } from '@/lib/provider-instances';
-import { findModelCatalogEntry, getCatalogEntryId, type ModelTaskCapability } from '@/lib/provider-model-catalog';
+import {
+    findModelCatalogEntry,
+    getCatalogEntryId,
+    type ModelTaskCapability,
+    type ProviderEndpointSource,
+    type ProviderKind,
+    type ProviderProtocol
+} from '@/lib/provider-model-catalog';
 import { mergeProviderOptions, type ProviderOptions } from '@/lib/provider-options';
 import type { ProviderUsage } from '@/lib/provider-types';
 import { editGeminiImage, generateGeminiImage } from '@/lib/providers/google-gemini';
@@ -71,6 +82,10 @@ export type TaskExecutionParams = {
     connectionMode: 'proxy' | 'direct';
     clientTaskId?: string;
     providerInstanceId?: string;
+    providerEndpointSource?: ProviderEndpointSource;
+    providerEndpointName?: string;
+    providerEndpointProvider?: ProviderKind;
+    providerEndpointProtocol?: ProviderProtocol;
     apiKey?: string;
     apiBaseUrl?: string;
     geminiApiKey?: string;
@@ -244,12 +259,47 @@ function getManagedTaskAppInstanceId(): string {
     }
 }
 
+function getManagedTaskClientSource(): 'web' | 'tauri-desktop' | 'tauri-mobile' {
+    const runtime = getAccountClientRuntime();
+    if (runtime === 'tauri-android') return 'tauri-mobile';
+    return runtime;
+}
+
 function resolveManagedTaskContext(params: TaskExecutionParams): {
     endpoint: ManagedTaskEndpointDescriptor;
     model: ManagedTaskModelDescriptor;
     credentialApiKey: string;
     taskType: ManagedGenerationTaskType;
 } {
+    const accountManaged = params.providerEndpointSource === 'account-managed';
+    if (accountManaged) {
+        const modelDefinition = getImageModel(params.model, params.customImageModels);
+        const taskType: ManagedGenerationTaskType = params.mode === 'edit' ? 'image.edit' : 'image.generate';
+        const tasks: ModelTaskCapability[] = ['image.generate'];
+        if (modelDefinition.supportsEditing) tasks.push('image.edit');
+        if (modelDefinition.supportsMask) tasks.push('image.maskEdit');
+        const providerEndpointId = params.providerInstanceId || 'account-managed';
+        const provider = params.providerEndpointProvider || 'openai-compatible';
+        const protocol = params.providerEndpointProtocol || 'openai-images';
+        return {
+            endpoint: {
+                id: providerEndpointId,
+                provider,
+                protocol,
+                ...(params.providerEndpointName ? { name: params.providerEndpointName } : {})
+            },
+            model: {
+                catalogEntryId: getCatalogEntryId(providerEndpointId, params.model),
+                rawModelId: params.model,
+                providerEndpointId,
+                provider,
+                protocol,
+                capabilities: { tasks }
+            },
+            credentialApiKey: '',
+            taskType
+        };
+    }
     const cfg = loadConfig();
     const provider = getModelProvider(params.model, params.customImageModels);
     const modelDefinition = getImageModel(params.model, params.customImageModels);
@@ -830,12 +880,25 @@ async function waitForManagedTaskSucceeded(
 ): Promise<ManagedTaskStatusResponse | TaskError> {
     while (true) {
         if (params.signal?.aborted) return '任务已取消';
-        const response = await queryManagedTaskStatusBatched(
-            record.taskServiceId,
-            record.managedTaskId,
-            params.signal,
-            params.passwordHash
-        );
+        const response =
+            params.providerEndpointSource === 'account-managed'
+                ? await queryAccountManagedTaskStatuses(
+                      {
+                          tasks: [
+                              {
+                                  taskServiceId: record.taskServiceId,
+                                  managedTaskId: record.managedTaskId
+                              }
+                          ]
+                      },
+                      params.signal
+                  )
+                : await queryManagedTaskStatusBatched(
+                      record.taskServiceId,
+                      record.managedTaskId,
+                      params.signal,
+                      params.passwordHash
+                  );
         const status = response.tasks.find((task) => task.taskId === record.managedTaskId) ?? null;
         if (!status) return '任务服务未返回任务状态。';
 
@@ -866,14 +929,15 @@ async function importManagedTaskImages(
 ): Promise<TaskResult | TaskError> {
     updateManagedTaskClientRecord(record.managedTaskId, { importState: 'importing' });
     try {
-        const imported = await importManagedTaskResult(
-            {
-                managedTaskId: record.managedTaskId,
-                taskServiceId: record.taskServiceId,
-                passwordHash: params.passwordHash
-            },
-            params.signal
-        );
+        const importRequest = {
+            managedTaskId: record.managedTaskId,
+            taskServiceId: record.taskServiceId,
+            passwordHash: params.passwordHash
+        };
+        const imported =
+            params.providerEndpointSource === 'account-managed'
+                ? await importAccountManagedTaskResult(importRequest, params.signal)
+                : await importManagedTaskResult(importRequest, params.signal);
         const completionImages: CompletedImage[] = imported.images.map((image) => ({
             filename: image.filename,
             b64_json: image.b64_json,
@@ -921,40 +985,42 @@ async function executeManagedTaskMode(
     params: TaskExecutionParams,
     startTime: number
 ): Promise<ManagedTaskExecutionOutcome> {
-    if (isTauriDesktop() && !params.managedTaskRecord) return { handled: false };
+    const accountManaged = params.providerEndpointSource === 'account-managed';
+    if (isTauriDesktop() && !params.managedTaskRecord && !accountManaged) return { handled: false };
 
     let record = params.managedTaskRecord;
     if (!record) {
         const context = resolveManagedTaskContext(params);
-        let resolveResponse;
-        try {
-            resolveResponse = await resolveManagedTaskExecutionRequest(
-                {
-                    taskType: context.taskType,
-                    endpoint: context.endpoint,
-                    model: context.model,
-                    defaultMode: params.connectionMode,
-                    passwordHash: params.passwordHash
-                },
-                params.signal
-            );
-        } catch (error) {
-            console.warn('Managed task resolution failed; falling back to current image path.', error);
-            return { handled: false };
-        }
-
-        if (resolveResponse.mode !== 'managed-task') {
-            if (resolveResponse.mode === 'fail-closed' || resolveResponse.mode === 'ask-user') {
-                return { handled: true, result: '任务接管策略阻止了当前提交，请联系管理员检查任务服务状态。' };
+        if (!accountManaged) {
+            let resolveResponse;
+            try {
+                resolveResponse = await resolveManagedTaskExecutionRequest(
+                    {
+                        taskType: context.taskType,
+                        endpoint: context.endpoint,
+                        model: context.model,
+                        defaultMode: params.connectionMode,
+                        passwordHash: params.passwordHash
+                    },
+                    params.signal
+                );
+            } catch (error) {
+                console.warn('Managed task resolution failed; falling back to current image path.', error);
+                return { handled: false };
             }
-            return { handled: false };
+
+            if (resolveResponse.mode !== 'managed-task') {
+                if (resolveResponse.mode === 'fail-closed' || resolveResponse.mode === 'ask-user') {
+                    return { handled: true, result: '任务接管策略阻止了当前提交，请联系管理员检查任务服务状态。' };
+                }
+                return { handled: false };
+            }
         }
 
         const clientTaskId = params.clientTaskId || generateId('task');
         const parameters = buildManagedTaskParameters(params);
         const parameterDigest = hashManagedTaskText(JSON.stringify(parameters));
-        const submitResponse = await submitManagedTaskRequest(
-            {
+        const submitRequest = {
                 clientTaskId,
                 idempotencyKey: `managed:${clientTaskId}:${parameterDigest}`,
                 taskType: context.taskType,
@@ -965,13 +1031,14 @@ async function executeManagedTaskMode(
                 parameters,
                 inputAssets: buildManagedTaskInputAssets(params, clientTaskId),
                 credential: {
-                    mode: 'user-delegated',
-                    apiKey: context.credentialApiKey
+                    ...(accountManaged
+                        ? { mode: 'account-managed' as const }
+                        : { mode: 'user-delegated' as const, apiKey: context.credentialApiKey })
                 },
                 clientContext: {
                     appInstanceId: getManagedTaskAppInstanceId(),
                     ...(params.workspaceScope?.workspaceId ? { workspaceId: params.workspaceScope.workspaceId } : {}),
-                    source: 'web',
+                    source: getManagedTaskClientSource(),
                     locale: typeof navigator !== 'undefined' ? navigator.language : undefined
                 },
                 historyInput: {
@@ -980,10 +1047,11 @@ async function executeManagedTaskMode(
                     outputCompression: params.output_compression,
                     imageStorageMode: params.imageStorageMode
                 },
-                passwordHash: params.passwordHash
-            },
-            params.signal
-        );
+                ...(accountManaged ? {} : { passwordHash: params.passwordHash })
+            };
+        const submitResponse = accountManaged
+            ? await submitAccountManagedTaskRequest(submitRequest, params.signal)
+            : await submitManagedTaskRequest(submitRequest, params.signal);
 
         if (!submitResponse.accepted) {
             if (submitResponse.resolution.mode === 'fail-closed' || submitResponse.resolution.mode === 'ask-user') {
@@ -1025,6 +1093,10 @@ export async function executeTask(params: TaskExecutionParams): Promise<TaskResu
 
         const managedTaskOutcome = await executeManagedTaskMode(params, startTime);
         if (managedTaskOutcome.handled) return managedTaskOutcome.result;
+
+        if (params.providerEndpointSource === 'account-managed') {
+            return executeProxyMode(params, startMonotonic, { accountManaged: true });
+        }
 
         const provider = getModelProvider(params.model, params.customImageModels);
         const openAICompatibleProviderDefaults = getOpenAICompatibleProviderDefaults(provider);
@@ -1552,15 +1624,19 @@ async function executeDirectMode(params: TaskExecutionParams, startTime: number)
     }
 }
 
-async function executeProxyMode(params: TaskExecutionParams, startTime: number): Promise<TaskResult | TaskError> {
-    if (isTauriDesktop()) {
+async function executeProxyMode(
+    params: TaskExecutionParams,
+    startTime: number,
+    options: { accountManaged?: boolean } = {}
+): Promise<TaskResult | TaskError> {
+    if (isTauriDesktop() && !options.accountManaged) {
         return executeDesktopRustProxyMode(params, startTime);
     }
 
     const { signal, passwordHash, onProgress } = params;
 
     const apiFormData = new FormData();
-    if (params.passwordHash) apiFormData.append('passwordHash', params.passwordHash);
+    if (params.passwordHash && !options.accountManaged) apiFormData.append('passwordHash', params.passwordHash);
     apiFormData.append('mode', params.mode);
 
     if (params.enableStreaming) {
@@ -1638,14 +1714,16 @@ async function executeProxyMode(params: TaskExecutionParams, startTime: number):
         provider === 'seedream' ? providerConfig.apiBaseUrl : params.seedreamApiBaseUrl || cfg.seedreamApiBaseUrl;
     const proxyStorageMode = params.imageStorageMode !== 'auto' ? params.imageStorageMode : cfg.imageStorageMode;
 
-    if (proxyApiKey) apiFormData.append('x_config_api_key', proxyApiKey);
-    if (proxyApiBaseUrl) apiFormData.append('x_config_api_base_url', proxyApiBaseUrl);
-    if (proxyGeminiApiKey) apiFormData.append('x_config_gemini_api_key', proxyGeminiApiKey);
-    if (proxyGeminiApiBaseUrl) apiFormData.append('x_config_gemini_api_base_url', proxyGeminiApiBaseUrl);
-    if (proxySensenovaApiKey) apiFormData.append('x_config_sensenova_api_key', proxySensenovaApiKey);
-    if (proxySensenovaApiBaseUrl) apiFormData.append('x_config_sensenova_api_base_url', proxySensenovaApiBaseUrl);
-    if (proxySeedreamApiKey) apiFormData.append('x_config_seedream_api_key', proxySeedreamApiKey);
-    if (proxySeedreamApiBaseUrl) apiFormData.append('x_config_seedream_api_base_url', proxySeedreamApiBaseUrl);
+    if (!options.accountManaged) {
+        if (proxyApiKey) apiFormData.append('x_config_api_key', proxyApiKey);
+        if (proxyApiBaseUrl) apiFormData.append('x_config_api_base_url', proxyApiBaseUrl);
+        if (proxyGeminiApiKey) apiFormData.append('x_config_gemini_api_key', proxyGeminiApiKey);
+        if (proxyGeminiApiBaseUrl) apiFormData.append('x_config_gemini_api_base_url', proxyGeminiApiBaseUrl);
+        if (proxySensenovaApiKey) apiFormData.append('x_config_sensenova_api_key', proxySensenovaApiKey);
+        if (proxySensenovaApiBaseUrl) apiFormData.append('x_config_sensenova_api_base_url', proxySensenovaApiBaseUrl);
+        if (proxySeedreamApiKey) apiFormData.append('x_config_seedream_api_key', proxySeedreamApiKey);
+        if (proxySeedreamApiBaseUrl) apiFormData.append('x_config_seedream_api_base_url', proxySeedreamApiBaseUrl);
+    }
     if (proxyCustomImageModels.length > 0)
         apiFormData.append('x_config_custom_image_models', JSON.stringify(proxyCustomImageModels));
     if (params.providerOptions && Object.keys(params.providerOptions).length > 0) {
@@ -1656,12 +1734,14 @@ async function executeProxyMode(params: TaskExecutionParams, startTime: number):
     const headers: HeadersInit = {};
     if (passwordHash) headers['x-app-password'] = passwordHash;
 
-    const response = await fetch('/api/images', {
-        method: 'POST',
-        body: apiFormData,
-        headers,
-        signal
-    });
+    const response = options.accountManaged
+        ? await accountFetchResponse('/api/account/images', { method: 'POST', body: apiFormData, signal })
+        : await fetch('/api/images', {
+              method: 'POST',
+              body: apiFormData,
+              headers,
+              signal
+          });
 
     const contentType = response.headers.get('content-type');
     const storageMode = getStorageMode(params);

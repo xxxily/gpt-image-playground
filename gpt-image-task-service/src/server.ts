@@ -74,7 +74,7 @@ async function routeRequest(
             schemaVersion: 'managed-generation-task/v1',
             serviceVersion: '0.1.0-phase1',
             taskTypes: ['image.generate', 'image.edit'],
-            credentialModes: ['user-delegated', 'admin-delegated'],
+            credentialModes: ['account-managed', 'user-delegated', 'admin-delegated'],
             storage: {
                 primary: 'local-filesystem',
                 s3CompatibleAvailable: false,

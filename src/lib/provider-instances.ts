@@ -8,6 +8,7 @@ import {
     type ImageProviderId,
     type StoredCustomImageModel
 } from '@/lib/model-registry';
+import type { ProviderEndpointSource } from '@/lib/provider-model-catalog';
 
 export type ProviderInstance = {
     id: string;
@@ -17,6 +18,7 @@ export type ProviderInstance = {
     apiBaseUrl: string;
     models: string[];
     isDefault?: boolean;
+    source?: ProviderEndpointSource;
 };
 
 export type ProviderInstanceCredentialOverrides = {

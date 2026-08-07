@@ -1,4 +1,5 @@
 import { AboutDialog } from '@/components/about-dialog';
+import { AccountStatusButton } from '@/components/account/account-status-button';
 import { PromoSlot } from '@/components/promo-slot';
 import { SettingsDialog } from '@/components/settings-dialog';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -41,6 +42,7 @@ export function WorkbenchHeader({ onConfigChange, settingsOpenTarget, promoProfi
                     </div>
                 </div>
                 <div className='flex shrink-0 items-center gap-1 sm:gap-2 [&_[data-slot=button]]:size-9'>
+                    <AccountStatusButton />
                     <ThemeToggle />
                     <AboutDialog />
                     <SettingsDialog onConfigChange={onConfigChange} openTarget={settingsOpenTarget} />

@@ -20,6 +20,8 @@ const desktopState = vi.hoisted(() => ({
     isTauriDesktop: false
 }));
 
+const originalAccountGatewayUrl = process.env.NEXT_PUBLIC_ACCOUNT_GATEWAY_URL;
+
 vi.mock('openai', () => ({
     default: class MockOpenAI {
         images = {
@@ -91,6 +93,8 @@ describe('executeTask image streaming', () => {
     });
 
     afterEach(() => {
+        if (originalAccountGatewayUrl === undefined) delete process.env.NEXT_PUBLIC_ACCOUNT_GATEWAY_URL;
+        else process.env.NEXT_PUBLIC_ACCOUNT_GATEWAY_URL = originalAccountGatewayUrl;
         vi.restoreAllMocks();
     });
 
@@ -161,6 +165,126 @@ describe('executeTask image streaming', () => {
         expect(dbState.putImage).toHaveBeenCalledWith(
             expect.objectContaining({ filename: expect.stringMatching(/\.png$/) })
         );
+    });
+});
+
+describe('executeTask account-managed provider', () => {
+    beforeEach(() => {
+        configState.config = {};
+        desktopState.isTauriDesktop = false;
+        desktopState.invokeDesktopCommand.mockReset();
+        desktopState.invokeDesktopStreamingCommand.mockReset();
+        dbState.putImage.mockReset();
+        dbState.putImage.mockResolvedValue(undefined);
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:account-image');
+    });
+
+    afterEach(() => {
+        desktopState.isTauriDesktop = false;
+        if (originalAccountGatewayUrl === undefined) delete process.env.NEXT_PUBLIC_ACCOUNT_GATEWAY_URL;
+        else process.env.NEXT_PUBLIC_ACCOUNT_GATEWAY_URL = originalAccountGatewayUrl;
+        vi.restoreAllMocks();
+    });
+
+    it('submits account-managed credentials without an API Key and falls back to the Account Gateway relay', async () => {
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+            if (input === '/api/managed-tasks/submit') {
+                return new Response(
+                    JSON.stringify({ accepted: false, resolution: { mode: 'proxy', reason: 'policy_not_matched' } }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                );
+            }
+            if (input === '/api/account/images') {
+                return new Response(
+                    JSON.stringify({
+                        images: [
+                            {
+                                filename: 'account.png',
+                                b64_json: Buffer.from('account-image').toString('base64'),
+                                output_format: 'png'
+                            }
+                        ]
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                );
+            }
+            throw new Error(`Unexpected fetch: ${String(input)}`);
+        });
+
+        const result = await executeTask(
+            baseParams({
+                connectionMode: 'proxy',
+                enableStreaming: false,
+                providerInstanceId: 'account-managed:integration-a:3',
+                providerEndpointSource: 'account-managed',
+                providerEndpointName: 'Workspace Account',
+                providerEndpointProvider: 'openai-compatible',
+                providerEndpointProtocol: 'openai-images',
+                apiKey: undefined,
+                apiBaseUrl: undefined,
+                clientTaskId: 'account-task'
+            })
+        );
+
+        expect(typeof result).toBe('object');
+        if (typeof result === 'string') throw new Error(result);
+        const submitCall = fetchMock.mock.calls.find((call) => call[0] === '/api/managed-tasks/submit');
+        const submitBody = JSON.parse(String(submitCall?.[1]?.body)) as Record<string, unknown>;
+        expect(submitBody.credential).toEqual({ mode: 'account-managed' });
+        expect(JSON.stringify(submitBody)).not.toContain('sk-test');
+        expect(fetchMock).not.toHaveBeenCalledWith('/api/managed-tasks/resolve', expect.anything());
+        const relayCall = fetchMock.mock.calls.find((call) => call[0] === '/api/account/images');
+        const relayBody = relayCall?.[1]?.body as FormData;
+        expect(relayBody.get('x_config_api_key')).toBeNull();
+        expect(result.images[0]?.filename).toBe('account.png');
+    });
+
+    it('uses the remote Account Gateway from Tauri instead of the Rust provider proxy', async () => {
+        desktopState.isTauriDesktop = true;
+        process.env.NEXT_PUBLIC_ACCOUNT_GATEWAY_URL = 'https://gateway.example.test';
+        desktopState.invokeDesktopCommand.mockResolvedValue('device-session-token');
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+            if (input === 'https://gateway.example.test/api/managed-tasks/submit') {
+                return new Response(
+                    JSON.stringify({ accepted: false, resolution: { mode: 'proxy', reason: 'policy_not_matched' } }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                );
+            }
+            if (input === 'https://gateway.example.test/api/account/images') {
+                return new Response(
+                    JSON.stringify({
+                        images: [
+                            {
+                                filename: 'tauri-account.png',
+                                b64_json: Buffer.from('tauri-account').toString('base64'),
+                                output_format: 'png'
+                            }
+                        ]
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                );
+            }
+            throw new Error(`Unexpected fetch: ${String(input)}`);
+        });
+
+        const result = await executeTask(
+            baseParams({
+                connectionMode: 'proxy',
+                enableStreaming: false,
+                providerInstanceId: 'account-managed:integration-a:3',
+                providerEndpointSource: 'account-managed',
+                apiKey: undefined,
+                clientTaskId: 'tauri-account-task'
+            })
+        );
+
+        expect(typeof result).toBe('object');
+        if (typeof result === 'string') throw new Error(result);
+        expect(result.images[0]?.filename).toBe('tauri-account.png');
+        expect(desktopState.invokeDesktopCommand).not.toHaveBeenCalledWith('proxy_images', expect.anything());
+        const accountCalls = fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/account'));
+        expect(accountCalls[0]?.[1]?.headers).toEqual(expect.any(Headers));
+        expect((accountCalls[0]?.[1]?.headers as Headers).get('x-account-session')).toBe('device-session-token');
     });
 });
 

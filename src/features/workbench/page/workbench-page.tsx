@@ -1,6 +1,7 @@
 'use client';
 
 import { useAppLanguage } from '@/components/app-language-provider';
+import { useAccountSession } from '@/components/account/account-session-provider';
 import { type EditingFormData, type EditingFormHandle, type WorkbenchTaskMode } from '@/components/editing-form';
 import { useNotice } from '@/components/notice-provider';
 import type { ShowcaseGuideSubmission } from '@/components/showcase/showcase-guide-dialog';
@@ -73,6 +74,11 @@ import {
 } from '@/lib/clipboard-images';
 import { CONFIG_CHANGED_EVENT, DEFAULT_CONFIG, loadConfig, saveConfig, type AppConfig } from '@/lib/config';
 import {
+    ACCOUNT_MANAGED_ENDPOINT_PREFIX,
+    buildAccountWorkbenchProvider,
+    withAccountWorkbenchProvider
+} from '@/lib/account-workbench';
+import {
     CONFIGURATION_REQUIRED_ACTION_KEY,
     CONFIGURATION_REQUIRED_MESSAGE_KEY,
     getConfigurationGuidanceTarget,
@@ -144,6 +150,7 @@ import {
     resolveVisionTextCatalogSelection,
     resolvePromptPolishCatalogSelection,
     createVisionTextProviderInstanceFromEndpoint,
+    getProviderEndpointSource,
     resolveVisionTextCredentialsFromCatalog
 } from '@/lib/provider-model-catalog';
 import { mergeProviderOptions } from '@/lib/provider-options';
@@ -393,6 +400,7 @@ if (process.env.NODE_ENV === 'development') {
 export default function HomePage() {
     const { addNotice } = useNotice();
     const { language, t } = useAppLanguage();
+    const accountSession = useAccountSession();
     const [isPasswordRequiredByBackend, setIsPasswordRequiredByBackend] = React.useState<boolean | null>(null);
     const [clientPasswordHash, setClientPasswordHash] = React.useState<string | null>(null);
     const [error, setError] = React.useState<string | null>(null);
@@ -428,6 +436,8 @@ export default function HomePage() {
     const generationAnnouncementTimerRef = React.useRef<number | null>(null);
     const urlInitDoneRef = React.useRef(false);
     const urlConfigOverridesRef = React.useRef<Partial<AppConfig>>({});
+    const initialProviderPreferenceRef = React.useRef<string | null>(null);
+    const appliedAccountEndpointRef = React.useRef<string | null>(null);
     const temporarySharedModelRef = React.useRef<string | null>(null);
     const secureShareUrlRef = React.useRef<string>('');
     const secureShareConsumedRef = React.useRef<ConsumedKeys | null>(null);
@@ -559,7 +569,7 @@ export default function HomePage() {
     const [moderation, setModeration] = React.useState<EditingFormData['moderation']>('low');
     const [formPreferencesLoaded, setFormPreferencesLoaded] = React.useState(false);
 
-    const [appConfig, setAppConfig] = React.useState<AppConfig>(() => ({
+    const [storedAppConfig, setStoredAppConfig] = React.useState<AppConfig>(() => ({
         ...DEFAULT_CONFIG,
         providerInstances: [...DEFAULT_CONFIG.providerInstances],
         visionTextProviderInstances: [...DEFAULT_CONFIG.visionTextProviderInstances],
@@ -567,6 +577,19 @@ export default function HomePage() {
         polishingCustomPrompts: [...DEFAULT_CONFIG.polishingCustomPrompts],
         polishPickerOrder: [...DEFAULT_CONFIG.polishPickerOrder]
     }));
+    const accountWorkbenchProvider = React.useMemo(
+        () =>
+            buildAccountWorkbenchProvider({
+                user: accountSession.user,
+                integration: accountSession.integration,
+                models: accountSession.models
+            }),
+        [accountSession.integration, accountSession.models, accountSession.user]
+    );
+    const appConfig = React.useMemo(
+        () => withAccountWorkbenchProvider(storedAppConfig, accountWorkbenchProvider),
+        [accountWorkbenchProvider, storedAppConfig]
+    );
     const desktopProxyConfig = React.useMemo(() => desktopProxyConfigFromAppConfig(appConfig), [appConfig]);
     const batchFeatureConfig = React.useMemo(
         () => normalizeBatchFeatureConfig(appConfig.batchFeature),
@@ -580,13 +603,14 @@ export default function HomePage() {
     const [clientDirectLinkPriority, setClientDirectLinkPriority] = React.useState(clientDirectLinkPriorityEnv);
 
     const handleConfigChange = (newConfig: Partial<AppConfig>) => {
-        setAppConfig((prev) => {
+        setStoredAppConfig((prev) => {
             const next = { ...prev, ...newConfig };
+            const runtimeNext = withAccountWorkbenchProvider(next, accountWorkbenchProvider);
             const selectedVisionEndpointId =
                 typeof newConfig.selectedVisionTextProviderInstanceId === 'string'
                     ? newConfig.selectedVisionTextProviderInstanceId
-                    : next.selectedVisionTextProviderInstanceId;
-            const visionSelection = resolveVisionTextCatalogSelection(next, {
+                    : runtimeNext.selectedVisionTextProviderInstanceId;
+            const visionSelection = resolveVisionTextCatalogSelection(runtimeNext, {
                 providerEndpointId: selectedVisionEndpointId || undefined
             });
             if (visionSelection.endpoint?.id) {
@@ -913,8 +937,9 @@ export default function HomePage() {
         const visionSelection = resolveVisionTextCatalogSelection(config, {
             providerEndpointId: config.selectedVisionTextProviderInstanceId || undefined
         });
-        setAppConfig(config);
+        setStoredAppConfig(config);
         const preferences = loadImageFormPreferences();
+        initialProviderPreferenceRef.current = preferences.providerInstanceId;
         setProviderInstanceId(preferences.providerInstanceId);
         setEditModel(preferences.model);
         setVisionTextProviderInstanceId(visionSelection.endpoint?.id || config.selectedVisionTextProviderInstanceId);
@@ -946,6 +971,19 @@ export default function HomePage() {
         setPartialImages(preferences.partialImages);
         setFormPreferencesLoaded(true);
     }, []);
+
+    React.useEffect(() => {
+        if (!formPreferencesLoaded || !accountWorkbenchProvider) return;
+        const endpointId = accountWorkbenchProvider.endpoint.id;
+        if (appliedAccountEndpointRef.current === endpointId) return;
+        appliedAccountEndpointRef.current = endpointId;
+        const initialPreference = initialProviderPreferenceRef.current || '';
+        if (!initialPreference || initialPreference.startsWith(ACCOUNT_MANAGED_ENDPOINT_PREFIX)) {
+            setProviderInstanceId(endpointId);
+            const firstModel = accountWorkbenchProvider.providerInstance.models[0];
+            if (firstModel) setEditModel(firstModel);
+        }
+    }, [accountWorkbenchProvider, formPreferencesLoaded]);
 
     React.useEffect(() => {
         if (!formPreferencesLoaded) return;
@@ -1936,7 +1974,10 @@ export default function HomePage() {
 
     const buildSubmitParams = React.useCallback(
         (formData: EditingFormData): SubmitParams => {
-            const cfg = { ...loadConfig(), ...urlConfigOverridesRef.current };
+            const cfg = withAccountWorkbenchProvider(
+                { ...loadConfig(), ...urlConfigOverridesRef.current },
+                accountWorkbenchProvider
+            );
             if (formData.taskMode === 'image-to-text') {
                 const visionSelection = resolveVisionTextCatalogSelection(cfg, {
                     providerEndpointId:
@@ -2023,6 +2064,13 @@ export default function HomePage() {
             const imageModelDefinition = getImageModel(formData.model, cfg.customImageModels);
             const provider = imageModelDefinition.provider;
             const providerConfig = getProviderCredentialConfig(cfg, provider, formData.providerInstanceId);
+            const providerEndpoint = cfg.providerEndpoints.find(
+                (endpoint) => endpoint.id === providerConfig.providerInstanceId
+            );
+            const providerEndpointSource = providerEndpoint
+                ? getProviderEndpointSource(providerEndpoint)
+                : 'external-local';
+            const accountManaged = providerEndpointSource === 'account-managed';
             const submitOpenaiApiKey = provider === 'openai' ? providerConfig.apiKey : cfg.openaiApiKey;
             const submitOpenaiApiBaseUrl = provider === 'openai' ? providerConfig.apiBaseUrl : cfg.openaiApiBaseUrl;
             const submitGeminiApiKey = provider === 'google' ? providerConfig.apiKey : cfg.geminiApiKey;
@@ -2033,11 +2081,14 @@ export default function HomePage() {
             const submitSeedreamApiKey = provider === 'seedream' ? providerConfig.apiKey : cfg.seedreamApiKey;
             const submitSeedreamApiBaseUrl =
                 provider === 'seedream' ? providerConfig.apiBaseUrl : cfg.seedreamApiBaseUrl;
-            const connectionMode = resolveClientDirectLinkConnectionMode(cfg, {
-                clientDirectLinkPriority,
-                model: formData.model,
-                providerInstanceId: formData.providerInstanceId
-            });
+            const connectionMode = accountManaged
+                ? 'proxy'
+                : resolveClientDirectLinkConnectionMode(cfg, {
+                      clientDirectLinkPriority,
+                      model: formData.model,
+                      providerInstanceId: formData.providerInstanceId
+                  });
+            const requestStreamingEnabled = accountManaged ? false : enableStreaming;
             const hasSourceImages = formData.taskMode === 'image-edit' && formData.imageFiles.length > 0;
             const sizeToSend = resolveImageRequestSize(
                 formData.size,
@@ -2062,7 +2113,7 @@ export default function HomePage() {
                 providerLabel: providerConfig.providerLabel,
                 providerInstanceName: providerConfig.providerInstanceName,
                 providerInstanceId: providerConfig.providerInstanceId,
-                apiBaseUrl: providerConfig.apiBaseUrl || getProviderDefaultBaseUrl(provider),
+                apiBaseUrl: accountManaged ? '' : providerConfig.apiBaseUrl || getProviderDefaultBaseUrl(provider),
                 connectionMode,
                 model: formData.model,
                 modelLabel: imageModelDefinition.label,
@@ -2082,12 +2133,16 @@ export default function HomePage() {
                     output_compression: formData.output_compression,
                     background: formData.background,
                     moderation: formData.moderation,
-                    enableStreaming,
+                    enableStreaming: requestStreamingEnabled,
                     partialImages,
                     connectionMode,
                     providerInstanceId: formData.providerInstanceId,
-                    apiKey: submitOpenaiApiKey || undefined,
-                    apiBaseUrl: submitOpenaiApiBaseUrl || undefined,
+                    providerEndpointSource,
+                    providerEndpointName: providerEndpoint?.name,
+                    providerEndpointProvider: providerEndpoint?.provider,
+                    providerEndpointProtocol: providerEndpoint?.protocol,
+                    apiKey: accountManaged ? undefined : submitOpenaiApiKey || undefined,
+                    apiBaseUrl: accountManaged ? undefined : submitOpenaiApiBaseUrl || undefined,
                     geminiApiKey: submitGeminiApiKey || undefined,
                     geminiApiBaseUrl: submitGeminiApiBaseUrl || undefined,
                     sensenovaApiKey: submitSensenovaApiKey || undefined,
@@ -2110,7 +2165,7 @@ export default function HomePage() {
                         outputCompression: formData.output_compression,
                         background: formData.background,
                         moderation: formData.moderation,
-                        enableStreaming,
+                        enableStreaming: requestStreamingEnabled,
                         partialImages
                     })
                 };
@@ -2136,12 +2191,16 @@ export default function HomePage() {
                     quality: formData.quality === 'auto' ? undefined : formData.quality,
                     imageFiles: formData.imageFiles,
                     maskFile: formData.maskFile,
-                    enableStreaming,
+                    enableStreaming: requestStreamingEnabled,
                     partialImages,
                     connectionMode,
                     providerInstanceId: formData.providerInstanceId,
-                    apiKey: submitOpenaiApiKey || undefined,
-                    apiBaseUrl: submitOpenaiApiBaseUrl || undefined,
+                    providerEndpointSource,
+                    providerEndpointName: providerEndpoint?.name,
+                    providerEndpointProvider: providerEndpoint?.provider,
+                    providerEndpointProtocol: providerEndpoint?.protocol,
+                    apiKey: accountManaged ? undefined : submitOpenaiApiKey || undefined,
+                    apiBaseUrl: accountManaged ? undefined : submitOpenaiApiBaseUrl || undefined,
                     geminiApiKey: submitGeminiApiKey || undefined,
                     geminiApiBaseUrl: submitGeminiApiBaseUrl || undefined,
                     sensenovaApiKey: submitSensenovaApiKey || undefined,
@@ -2164,13 +2223,14 @@ export default function HomePage() {
                         outputCompression: formData.output_format === 'png' ? undefined : formData.output_compression,
                         imageCount: formData.imageFiles.length,
                         hasMask: Boolean(formData.maskFile),
-                        enableStreaming,
+                        enableStreaming: requestStreamingEnabled,
                         partialImages
                     })
                 };
             }
         },
         [
+            accountWorkbenchProvider,
             clientDirectLinkPriority,
             clientPasswordHash,
             currentWorkspaceTaskScope,
@@ -3165,7 +3225,7 @@ export default function HomePage() {
             if (Object.keys(configUpdates).length > 0) {
                 if (options.persistConfig) saveConfig(configUpdates);
                 urlConfigOverridesRef.current = { ...urlConfigOverridesRef.current, ...configUpdates };
-                setAppConfig((prev) => ({ ...prev, ...configUpdates }));
+                setStoredAppConfig((prev) => ({ ...prev, ...configUpdates }));
             }
 
             const resolvedProviderInstanceId =
@@ -6728,7 +6788,7 @@ export default function HomePage() {
                         : '';
                     addNotice(`${completeLabel}${skippedText}：${manifestKey}`, 'success');
                     if (!isImageRestore) {
-                        setAppConfig(loadConfig());
+                        setStoredAppConfig(loadConfig());
                     }
                     refreshImageHistoryFromStorage();
                     refreshVisionTextHistoryFromStorage();

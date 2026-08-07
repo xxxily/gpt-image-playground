@@ -7,7 +7,7 @@ import { persistHistorySourceImages } from '@/lib/history-assets';
 import { generateId, generateShortId } from '@/lib/id';
 import type { ManagedTaskClientRecord } from '@/lib/managed-task-types';
 import type { StoredCustomImageModel } from '@/lib/model-registry';
-import type { ProviderProtocol } from '@/lib/provider-model-catalog';
+import type { ProviderEndpointSource, ProviderKind, ProviderProtocol } from '@/lib/provider-model-catalog';
 import type { ProviderOptions } from '@/lib/provider-options';
 import type { ProviderUsage } from '@/lib/provider-types';
 import type { ShowcaseAttribution } from '@/lib/showcase';
@@ -69,6 +69,10 @@ export type ImageSubmitParams = {
     partialImages: 1 | 2 | 3;
     connectionMode: 'proxy' | 'direct';
     providerInstanceId?: string;
+    providerEndpointSource?: ProviderEndpointSource;
+    providerEndpointName?: string;
+    providerEndpointProvider?: ProviderKind;
+    providerEndpointProtocol?: ProviderProtocol;
     apiKey?: string;
     apiBaseUrl?: string;
     geminiApiKey?: string;
@@ -632,6 +636,10 @@ export function useTaskManager(
                 connectionMode: params.connectionMode,
                 clientTaskId: taskId,
                 providerInstanceId: params.providerInstanceId,
+                providerEndpointSource: params.providerEndpointSource,
+                providerEndpointName: params.providerEndpointName,
+                providerEndpointProvider: params.providerEndpointProvider,
+                providerEndpointProtocol: params.providerEndpointProtocol,
                 apiKey: params.apiKey,
                 apiBaseUrl: params.apiBaseUrl,
                 geminiApiKey: params.geminiApiKey,

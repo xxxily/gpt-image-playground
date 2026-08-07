@@ -1,9 +1,13 @@
+import { ACCOUNT_MESSAGES } from './account-messages';
+import { ADMIN_ACCOUNT_MESSAGES } from './admin-account-messages';
 import type { AppLanguage } from './language';
 
 export type I18nMessages = Record<string, string>;
 
 export const APP_MESSAGES: Record<AppLanguage, I18nMessages> = {
     'zh-CN': {
+        ...ACCOUNT_MESSAGES['zh-CN'],
+        ...ADMIN_ACCOUNT_MESSAGES['zh-CN'],
         'app.title': 'GPT Image Playground',
         'app.description': '使用 OpenAI GPT Image 模型生成和编辑图片。',
         'common.settings': '设置',
@@ -25,7 +29,7 @@ export const APP_MESSAGES: Record<AppLanguage, I18nMessages> = {
         'admin.nav.publicActions': '引导位',
         'admin.nav.managedTasks': '任务接管',
         'admin.nav.shortLinks': '短链',
-        'admin.nav.users': '用户',
+        'admin.nav.users': '后台成员',
         'admin.nav.audit': '审计',
         'admin.nav.settings': '设置',
         'admin.showcases.title': '专题案例管理',
@@ -2932,6 +2936,8 @@ export const APP_MESSAGES: Record<AppLanguage, I18nMessages> = {
         'phase4b.youAreOnTheLatestVersion': '当前已是最新版本'
     },
     'en-US': {
+        ...ACCOUNT_MESSAGES['en-US'],
+        ...ADMIN_ACCOUNT_MESSAGES['en-US'],
         'app.title': 'GPT Image Playground',
         'app.description': 'Generate and edit images with OpenAI GPT Image models.',
         'common.settings': 'Settings',
@@ -2953,7 +2959,7 @@ export const APP_MESSAGES: Record<AppLanguage, I18nMessages> = {
         'admin.nav.publicActions': 'Guidance slots',
         'admin.nav.managedTasks': 'Task takeover',
         'admin.nav.shortLinks': 'Short links',
-        'admin.nav.users': 'Users',
+        'admin.nav.users': 'Admin members',
         'admin.nav.audit': 'Audit',
         'admin.nav.settings': 'Settings',
         'admin.showcases.title': 'Showcase management',

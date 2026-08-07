@@ -67,10 +67,14 @@ export type ManagedTaskInputAssetDescriptor = {
 
 export type ManagedTaskClientSource = 'web' | 'tauri-desktop' | 'tauri-mobile';
 
-export type ManagedTaskExecutionCredentialInput = {
-    mode: 'user-delegated' | 'admin-delegated';
-    apiKey?: string;
-};
+export type ManagedTaskExecutionCredentialInput =
+    | {
+          mode: 'account-managed';
+      }
+    | {
+          mode: 'user-delegated' | 'admin-delegated';
+          apiKey?: string;
+      };
 
 export type ManagedTaskResolveRequest = {
     taskType: ManagedGenerationTaskType;

@@ -59,7 +59,7 @@ export type ManagedProviderEndpointRef = {
 };
 
 export type ManagedExecutionCredential = {
-    mode: 'user-delegated' | 'admin-delegated';
+    mode: 'account-managed' | 'user-delegated' | 'admin-delegated';
     keyEnvelope: string;
     expiresAt: string;
     fingerprint: string;

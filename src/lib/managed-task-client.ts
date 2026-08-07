@@ -8,6 +8,7 @@ import type {
     ManagedTaskSubmitRequest,
     ManagedTaskSubmitResponse
 } from '@/lib/managed-task-types';
+import { accountFetch } from '@/lib/account-client';
 
 type PendingStatusRequest = {
     taskServiceId: string;
@@ -53,6 +54,17 @@ export function submitManagedTaskRequest(
     return postJson<ManagedTaskSubmitResponse>('/api/managed-tasks/submit', request, signal);
 }
 
+export function submitAccountManagedTaskRequest(
+    request: ManagedTaskSubmitRequest,
+    signal?: AbortSignal
+): Promise<ManagedTaskSubmitResponse> {
+    return accountFetch<ManagedTaskSubmitResponse>('/api/managed-tasks/submit', {
+        method: 'POST',
+        body: JSON.stringify(request),
+        signal
+    });
+}
+
 export function queryManagedTaskStatuses(
     request: ManagedTaskQueryRequest,
     signal?: AbortSignal
@@ -65,6 +77,28 @@ export function importManagedTaskResult(
     signal?: AbortSignal
 ): Promise<ManagedTaskImportResponse> {
     return postJson<ManagedTaskImportResponse>('/api/managed-tasks/result', request, signal);
+}
+
+export function queryAccountManagedTaskStatuses(
+    request: ManagedTaskQueryRequest,
+    signal?: AbortSignal
+): Promise<ManagedTaskQueryResponse> {
+    return accountFetch<ManagedTaskQueryResponse>('/api/account/tasks/query', {
+        method: 'POST',
+        body: JSON.stringify(request),
+        signal
+    });
+}
+
+export function importAccountManagedTaskResult(
+    request: ManagedTaskImportRequest,
+    signal?: AbortSignal
+): Promise<ManagedTaskImportResponse> {
+    return accountFetch<ManagedTaskImportResponse>('/api/account/tasks/result', {
+        method: 'POST',
+        body: JSON.stringify(request),
+        signal
+    });
 }
 
 function flushPendingStatusRequests(): void {

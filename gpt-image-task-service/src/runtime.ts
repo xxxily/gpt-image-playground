@@ -736,8 +736,9 @@ function hashRequestForIdempotency(request: ManagedGenerationTaskRequest): strin
     const safeRequest = {
         ...request,
         executionCredential: {
-            ...request.executionCredential,
-            keyEnvelope: createHash('sha256').update(request.executionCredential.keyEnvelope).digest('hex')
+            mode: request.executionCredential.mode,
+            fingerprint: request.executionCredential.fingerprint,
+            algorithm: request.executionCredential.algorithm
         }
     };
     return createHash('sha256').update(JSON.stringify(safeRequest)).digest('hex');

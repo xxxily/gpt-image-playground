@@ -83,6 +83,8 @@ export type ModelDiscoverySettings = {
     lastError?: string;
 };
 
+export type ProviderEndpointSource = 'external-local' | 'account-managed';
+
 export type ProviderEndpoint = {
     id: string;
     provider: ProviderKind;
@@ -96,7 +98,18 @@ export type ProviderEndpoint = {
     modelDiscovery?: ModelDiscoverySettings;
     legacyImageProvider?: ImageProviderId;
     legacyVisionTextKind?: VisionTextProviderInstance['kind'];
+    source?: ProviderEndpointSource;
 };
+
+export function getProviderEndpointSource(endpoint: Pick<ProviderEndpoint, 'source'>): ProviderEndpointSource {
+    return endpoint.source === 'account-managed' ? 'account-managed' : 'external-local';
+}
+
+export function isAccountManagedProviderEndpoint(
+    endpoint: Pick<ProviderEndpoint, 'source'> | null | undefined
+): boolean {
+    return Boolean(endpoint && getProviderEndpointSource(endpoint) === 'account-managed');
+}
 
 export type ModelTaskCapability =
     | 'image.generate'
@@ -477,6 +490,7 @@ function mergeGeneratedEndpoint(existing: ProviderEndpoint | undefined, generate
 
     return {
         ...generated,
+        source: 'external-local',
         name: existing.name || generated.name,
         apiKey: existing.apiKey,
         apiBaseUrl: existing.apiBaseUrl,
@@ -491,6 +505,7 @@ function mergeGeneratedEndpoint(existing: ProviderEndpoint | undefined, generate
 function createEndpointFromProviderInstance(instance: ProviderInstance): ProviderEndpoint {
     return {
         id: instance.id,
+        source: 'external-local',
         provider: imageProviderToEndpointProvider(instance.type),
         name: instance.name || getDefaultProviderInstanceName(instance.type, instance.apiBaseUrl),
         apiKey: instance.apiKey,
@@ -516,6 +531,7 @@ function createEndpointFromVisionTextInstance(
     });
     return {
         id: instance.id,
+        source: 'external-local',
         provider:
             instance.kind === 'anthropic'
                 ? 'anthropic'
@@ -563,6 +579,7 @@ function normalizeEndpointRecord(value: unknown): ProviderEndpoint | null {
         : undefined;
     return {
         id,
+        source: 'external-local',
         provider,
         name,
         apiKey,

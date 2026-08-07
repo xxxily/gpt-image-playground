@@ -1,0 +1,26 @@
+import { accountIntegrationLifecycleSchema } from '@/lib/server/account-integration-schemas';
+import { retireAccountIntegrationAdmin, type AccountIntegrationAdminActor } from '@/lib/server/account-integrations';
+import { adminJsonError, parseAdminJson, requireAdminApi } from '@/lib/server/admin-api';
+import { NextRequest, NextResponse } from 'next/server';
+
+type Params = { params: Promise<{ id: string }> };
+
+function toActor(
+    session: Awaited<ReturnType<typeof requireAdminApi>>,
+    request: NextRequest
+): AccountIntegrationAdminActor {
+    return { userId: session.id, email: session.email, role: session.role, request };
+}
+
+export async function POST(request: NextRequest, { params }: Params) {
+    try {
+        const { id } = await params;
+        const session = await requireAdminApi(request, { mutation: true, roles: ['owner'] });
+        const input = await parseAdminJson(request, accountIntegrationLifecycleSchema);
+        const integration = await retireAccountIntegrationAdmin(id, input, toActor(session, request));
+        if (!integration) return NextResponse.json({ error: 'New API 集成不存在。' }, { status: 404 });
+        return NextResponse.json({ integration });
+    } catch (error) {
+        return adminJsonError(error);
+    }
+}

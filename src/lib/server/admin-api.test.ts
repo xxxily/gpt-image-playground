@@ -99,11 +99,20 @@ describe('assertAdminMutationOrigin', () => {
         expect(() => assertAdminMutationOrigin(request)).toThrow(AdminApiError);
     });
 
-    it('rejects cross-site fetch metadata even when the origin is configured', () => {
+    it('allows cross-site fetch metadata when the explicit origin is configured', () => {
         clearConfiguredOrigins();
         process.env.AUTH_BASE_URL = 'https://img-playground.anzz.site';
         const request = makeAdminPostRequest('http://127.0.0.1:3000/api/admin/bootstrap', {
             origin: 'https://img-playground.anzz.site',
+            'sec-fetch-site': 'cross-site'
+        });
+
+        expect(() => assertAdminMutationOrigin(request)).not.toThrow();
+    });
+
+    it('rejects cross-site fetch metadata when no trusted origin is present', () => {
+        clearConfiguredOrigins();
+        const request = makeAdminPostRequest('http://127.0.0.1:3000/api/admin/bootstrap', {
             'sec-fetch-site': 'cross-site'
         });
 

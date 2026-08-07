@@ -6,10 +6,14 @@ const projectRoot = process.cwd();
 const apiDir = path.join(projectRoot, 'src', 'app', 'api');
 const adminDir = path.join(projectRoot, 'src', 'app', 'admin');
 const shortLinkDir = path.join(projectRoot, 'src', 'app', 's');
+const userCallbackDir = path.join(projectRoot, 'src', 'app', 'user');
+const oauthCallbackDir = path.join(projectRoot, 'src', 'app', 'oauth');
 const backupRoot = path.join(projectRoot, '.desktop-build-api-backup');
 const backupApiDir = path.join(backupRoot, 'api');
 const backupAdminDir = path.join(backupRoot, 'admin');
 const backupShortLinkDir = path.join(backupRoot, 's');
+const backupUserCallbackDir = path.join(backupRoot, 'user');
+const backupOauthCallbackDir = path.join(backupRoot, 'oauth');
 
 async function pathExists(filePath) {
     try {
@@ -36,6 +40,8 @@ async function restoreHiddenRouteTrees() {
     await restoreRouteTree(apiDir, backupApiDir);
     await restoreRouteTree(adminDir, backupAdminDir);
     await restoreRouteTree(shortLinkDir, backupShortLinkDir);
+    await restoreRouteTree(userCallbackDir, backupUserCallbackDir);
+    await restoreRouteTree(oauthCallbackDir, backupOauthCallbackDir);
 }
 
 async function hideRouteTree(sourceDir, backupDir) {
@@ -53,6 +59,8 @@ async function hideApiRoutesForDesktopBuild() {
     await hideRouteTree(apiDir, backupApiDir);
     await hideRouteTree(adminDir, backupAdminDir);
     await hideRouteTree(shortLinkDir, backupShortLinkDir);
+    await hideRouteTree(userCallbackDir, backupUserCallbackDir);
+    await hideRouteTree(oauthCallbackDir, backupOauthCallbackDir);
 }
 
 function runDesktopBuild() {
@@ -61,7 +69,7 @@ function runDesktopBuild() {
             cwd: projectRoot,
             env: { ...process.env, DESKTOP_BUILD: '1' },
             shell: process.platform === 'win32',
-            stdio: 'inherit',
+            stdio: 'inherit'
         });
 
         child.on('exit', (code, signal) => {

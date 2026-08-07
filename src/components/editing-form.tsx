@@ -3628,7 +3628,12 @@ function EditingFormBase(
                                                                         {index > 0 && <SelectSeparator />}
                                                                         <SelectGroup>
                                                                             <SelectLabel>
-                                                                                {instance.isDefault
+                                                                                {instance.source ===
+                                                                                'account-managed'
+                                                                                    ? t(
+                                                                                          'account.workbench.accountProvider'
+                                                                                      )
+                                                                                    : instance.isDefault
                                                                                     ? t(
                                                                                           'phase4b.defaultProviderLabel',
                                                                                           {
@@ -3641,7 +3646,17 @@ function EditingFormBase(
                                                                                     : getProviderLabel(instance.type)}
                                                                             </SelectLabel>
                                                                             <SelectItem value={instance.id}>
-                                                                                {instance.name}
+                                                                                <span data-i18n-skip>
+                                                                                    {instance.name}
+                                                                                </span>
+                                                                                {instance.source ===
+                                                                                    'account-managed' && (
+                                                                                    <span className='ml-2 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300'>
+                                                                                        {t(
+                                                                                            'account.workbench.managedBadge'
+                                                                                        )}
+                                                                                    </span>
+                                                                                )}
                                                                                 <span className='text-muted-foreground ml-2 text-xs'>
                                                                                     {models.length}{' '}
                                                                                     <LocalizedMessage id='phase4b.models' />
@@ -3687,17 +3702,25 @@ function EditingFormBase(
                                                     </Select>
                                                 </div>
                                             </div>
-                                            <div className='rounded-xl border border-violet-500/20 bg-violet-500/10 p-3 text-xs text-violet-950/85 dark:text-violet-100/85'>
-                                                <LocalizedMessage id='phase4b.currentlyUsing' />{' '}
-                                                <span className='dark:text-foreground font-medium text-violet-950'>
-                                                    {selectedProviderInstance.name}
-                                                </span>{' '}
-                                                <LocalizedMessage id='phase4b.apiKeyBaseUrlAdvancedParametersAreStill' />{' '}
-                                                <span className='dark:text-foreground font-medium text-violet-950'>
-                                                    {modelDefinition.providerLabel}
-                                                </span>{' '}
-                                                <LocalizedMessage id='phase4b.capabilities' />
-                                            </div>
+                                            {selectedProviderInstance.source === 'account-managed' ? (
+                                                <div className='rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs leading-5 text-emerald-950/85 dark:text-emerald-100/85'>
+                                                    {t('account.workbench.managedEndpointDescription')}
+                                                </div>
+                                            ) : (
+                                                <div className='rounded-xl border border-violet-500/20 bg-violet-500/10 p-3 text-xs text-violet-950/85 dark:text-violet-100/85'>
+                                                    <LocalizedMessage id='phase4b.currentlyUsing' />{' '}
+                                                    <span
+                                                        className='dark:text-foreground font-medium text-violet-950'
+                                                        data-i18n-skip>
+                                                        {selectedProviderInstance.name}
+                                                    </span>{' '}
+                                                    <LocalizedMessage id='phase4b.apiKeyBaseUrlAdvancedParametersAreStill' />{' '}
+                                                    <span className='dark:text-foreground font-medium text-violet-950'>
+                                                        {modelDefinition.providerLabel}
+                                                    </span>{' '}
+                                                    <LocalizedMessage id='phase4b.capabilities' />
+                                                </div>
+                                            )}
                                             {modeUnsupportedMessage && (
                                                 <div className='rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-5 text-amber-900 dark:text-amber-100'>
                                                     {modeUnsupportedMessage}

@@ -1,5 +1,6 @@
 import './globals.css';
 import { AppLanguageProvider } from '@/components/app-language-provider';
+import { AccountSessionProvider } from '@/components/account/account-session-provider';
 import { DisableDevtoolBootstrap } from '@/components/disable-devtool-bootstrap';
 import { DocumentLanguageMetaSync } from '@/components/document-language-meta-sync';
 import { KeyboardInsetWatcher } from '@/components/keyboard-inset-watcher';
@@ -98,11 +99,13 @@ export default function RootLayout({
                         </a>
                         <NoticeProvider>
                             <PublicRuntimeConfigProvider>
-                                <DocumentLanguageMetaSync />
-                                <PreventPageZoom />
-                                <KeyboardInsetWatcher />
-                                <NetworkBanner />
-                                <div className='relative z-10 touch-manipulation'>{children}</div>
+                                <AccountSessionProvider>
+                                    <DocumentLanguageMetaSync />
+                                    <PreventPageZoom />
+                                    <KeyboardInsetWatcher />
+                                    <NetworkBanner />
+                                    <div className='relative z-10 touch-manipulation'>{children}</div>
+                                </AccountSessionProvider>
                             </PublicRuntimeConfigProvider>
                         </NoticeProvider>
                     </AppLanguageProvider>

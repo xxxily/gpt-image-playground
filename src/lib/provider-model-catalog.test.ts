@@ -62,6 +62,19 @@ function catalogEntry(
 }
 
 describe('provider model catalog normalization', () => {
+    it('normalizes legacy endpoint records to external-local source', () => {
+        const config = normalizeUnifiedProviderModelConfig(
+            {
+                providerEndpoints: [endpointA],
+                modelCatalog: [],
+                modelTaskDefaultCatalogEntryIds: {}
+            },
+            {}
+        );
+
+        expect(config.providerEndpoints[0]?.source).toBe('external-local');
+    });
+
     it('migrates legacy image and vision-text config without recreating old prompt-polish connection fields', () => {
         const config = normalizeUnifiedProviderModelConfig(undefined, {
             providerInstances: [

@@ -62,6 +62,7 @@ scripts/*
 !scripts/clean.mjs
 !scripts/secret-scan.mjs
 !scripts/sync-android-icons.mjs
+!scripts/patch-android-account-secure-storage.mjs
 
 .playwright-cli/
 tmp-qa/

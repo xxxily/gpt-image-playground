@@ -1,4 +1,6 @@
 import type { ManagedTaskSubmitRequest } from '@/lib/managed-task-types';
+import { accountJson, accountJsonError, accountOptions, assertAccountMutationOrigin } from '@/lib/server/account-api';
+import { resolveAccountSession } from '@/lib/server/account-session';
 import { submitManagedTaskUserRequest } from '@/lib/server/managed-task-execution';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -7,11 +9,21 @@ function jsonError(error: unknown, status = 400): NextResponse {
 }
 
 export async function POST(request: NextRequest) {
+    let accountMode = false;
     try {
         const body = (await request.json()) as ManagedTaskSubmitRequest;
+        accountMode = body.credential?.mode === 'account-managed';
+        if (accountMode) {
+            assertAccountMutationOrigin(request);
+            const context = await resolveAccountSession(request, { syncUser: false });
+            return accountJson(request, await submitManagedTaskUserRequest(body, { accountContext: context }));
+        }
         return NextResponse.json(await submitManagedTaskUserRequest(body));
     } catch (error) {
+        if (accountMode) return accountJsonError(request, error);
         const message = error instanceof Error ? error.message : '';
         return jsonError(error, message.startsWith('Unauthorized:') ? 401 : 400);
     }
 }
+
+export const OPTIONS = accountOptions;
