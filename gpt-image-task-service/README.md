@@ -4,6 +4,8 @@ Independent managed generation task service for the server-side generation task 
 
 This service is intentionally not a Next.js route and is not imported by the current App. It owns its own dependencies, build, tests, Dockerfile, mock runtime, and Hatchet adapter boundary.
 
+User-facing standalone deployment and current App integration steps are documented in [gpt-image-task-service 独立部署与接入使用手册](../docs/gpt-image-task-service-deployment.md).
+
 ## Phase 1 Scope
 
 - HTTP service skeleton for the P0 contract.

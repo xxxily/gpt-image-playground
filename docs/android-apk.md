@@ -17,6 +17,8 @@ Run once per checkout:
 npm run android:init
 ```
 
+初始化完成后，`postandroid:init` 会自动为生成的 `MainActivity.kt` 注入账户会话安全存储初始化。账户设备会话使用 Android Keystore 保护的凭据存储，不会写入 WebView `localStorage` 或普通明文文件。若重新生成 `src-tauri/gen/android/`，后续 `android:dev` 和 `build:android` 也会在启动前幂等检查并补齐该初始化。
+
 Run a device/emulator debug build:
 
 ```bash
@@ -50,9 +52,9 @@ To add an APK to an existing release tag without rebuilding desktop bundles, run
 - Current workflow pins are `ANDROID_API_LEVEL=35`, `ANDROID_BUILD_TOOLS_VERSION=35.0.0`, and `ANDROID_NDK_VERSION=27.2.12479018`.
 - Release CI builds `--target aarch64` by default, producing an `arm64-v8a` phone APK instead of a very large universal APK.
 - For a release-signed APK, configure all three GitHub Secrets together:
-  - `ANDROID_KEY_BASE64`
-  - `ANDROID_KEY_ALIAS`
-  - `ANDROID_KEY_PASSWORD`
+    - `ANDROID_KEY_BASE64`
+    - `ANDROID_KEY_ALIAS`
+    - `ANDROID_KEY_PASSWORD`
 - If any of those secrets is missing, CI falls back to a debug-signed APK and still uploads the asset to the release.
 - The workflow uploads every APK generated under `src-tauri/gen/android/app/build/outputs/apk/`, so the release assets always mirror the Gradle output tree.
 
