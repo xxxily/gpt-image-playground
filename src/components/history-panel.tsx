@@ -114,7 +114,7 @@ type HistoryPanelProps = {
     onSelectAll: (ids: number[]) => void;
     onReplaceSelectedItems: (ids: number[]) => void;
     onToggleSelectionMode: () => void;
-    onDownloadSingle: (item: HistoryMetadata) => void | Promise<void>;
+    onOpenSingle: (item: HistoryMetadata) => void | Promise<void>;
     onDownloadAllSelected: () => void | Promise<void>;
     workspaces?: CreativeWorkspace[];
     currentWorkspaceScope?: CreativeWorkspaceHistoryScope;
@@ -703,7 +703,7 @@ function HistoryPanelImpl({
     onSelectAll,
     onReplaceSelectedItems,
     onToggleSelectionMode,
-    onDownloadSingle,
+    onOpenSingle,
     onDownloadAllSelected,
     workspaces = [],
     currentWorkspaceScope = '',
@@ -1047,12 +1047,12 @@ function HistoryPanelImpl({
         scrollToEditForm();
     }, [onSendToEdit, previewImage, scrollToEditForm]);
 
-    const handleDownloadItem = React.useCallback(
+    const handleOpenItem = React.useCallback(
         async (item: HistoryMetadata, e: React.MouseEvent) => {
             e.stopPropagation();
-            await onDownloadSingle(item);
+            await onOpenSingle(item);
         },
-        [onDownloadSingle]
+        [onOpenSingle]
     );
 
     const updateDragSelection = React.useCallback(
@@ -1768,7 +1768,9 @@ function HistoryPanelImpl({
                                             className='ml-auto flex min-h-8 shrink-0 items-center gap-0.5 rounded px-2 py-1 text-[11px] text-violet-400/70 hover:text-violet-300'
                                             aria-expanded={statusDetailOpen}
                                             aria-label={
-                                                statusDetailOpen ? t('phase4b.collapseDetails') : t('phase4b.expandDetails')
+                                                statusDetailOpen
+                                                    ? t('phase4b.collapseDetails')
+                                                    : t('phase4b.expandDetails')
                                             }>
                                             {statusDetailOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
                                         </button>
@@ -2207,7 +2209,7 @@ function HistoryPanelImpl({
                                                                     onSelectImage={onSelectImage}
                                                                     onOpenPreview={handleOpenPreview}
                                                                     onCopyPrompt={handleCopy}
-                                                                    onDownloadItem={handleDownloadItem}
+                                                                    onOpenItem={handleOpenItem}
                                                                     onSyncHistoryItem={onSyncHistoryItem}
                                                                     onDeleteItemRequest={onDeleteItemRequest}
                                                                     itemPendingDeleteConfirmation={

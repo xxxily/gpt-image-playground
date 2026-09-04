@@ -308,6 +308,7 @@ describe('executeTask web proxy provider credentials', () => {
                 connectionMode: 'proxy',
                 mode: 'edit',
                 enableStreaming: false,
+                imageStorageMode: 'fs',
                 editImages: [
                     new File(['second'], 'second.png', { type: 'image/png' }),
                     new File(['first'], 'first.png', { type: 'image/png' }),
@@ -324,6 +325,59 @@ describe('executeTask web proxy provider credentials', () => {
         expect((body.get('image_1') as File | null)?.name).toBe('first.png');
         expect((body.get('image_2') as File | null)?.name).toBe('third.png');
     });
+
+    it('downloads Web proxy remote result URLs into IndexedDB before building history', async () => {
+        vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+            const url = String(input);
+            if (url === '/api/managed-tasks/resolve') {
+                return new Response(JSON.stringify({ mode: 'proxy', reason: 'policy_not_matched' }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' }
+                });
+            }
+            if (url === '/api/images') {
+                return new Response(
+                    JSON.stringify({
+                        images: [{ filename: 'remote.png', path: 'https://cdn.example.com/remote.png' }]
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } }
+                );
+            }
+            if (url.startsWith('/api/image-proxy?')) {
+                return new Response(new Blob(['remote-pixels'], { type: 'image/png' }), {
+                    status: 200,
+                    headers: { 'content-type': 'image/png' }
+                });
+            }
+            return new Response('unexpected request', { status: 500 });
+        });
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:remote-image');
+
+        const result = await executeTask(
+            baseParams({
+                connectionMode: 'proxy',
+                enableStreaming: false
+            })
+        );
+
+        expect(typeof result).toBe('object');
+        if (typeof result === 'string') throw new Error(result);
+        expect(result.images).toEqual([
+            expect.objectContaining({ path: 'blob:remote-image', filename: 'remote.png', size: 13 })
+        ]);
+        expect(result.historyEntry.storageModeUsed).toBe('indexeddb');
+        expect(result.historyEntry.images[0]).toEqual(
+            expect.objectContaining({ filename: 'remote.png', size: 13, syncStatus: 'local_only' })
+        );
+        expect(result.historyEntry.images[0].path).toBeUndefined();
+        expect(dbState.putImage).toHaveBeenCalledWith(
+            expect.objectContaining({ filename: 'remote.png', mimeType: 'image/png' })
+        );
+        const proxyCall = vi
+            .mocked(globalThis.fetch)
+            .mock.calls.find((call) => String(call[0]).startsWith('/api/image-proxy?'));
+        expect(proxyCall).toBeTruthy();
+    });
 });
 
 describe('executeTask desktop proxy source image order', () => {
@@ -331,8 +385,24 @@ describe('executeTask desktop proxy source image order', () => {
         configState.config = {};
         desktopState.isTauriDesktop = true;
         desktopState.invokeDesktopCommand.mockReset();
-        desktopState.invokeDesktopCommand.mockResolvedValue({
-            images: [{ filename: 'desktop.png', path: 'https://cdn.example.com/desktop.png', output_format: 'png' }]
+        desktopState.invokeDesktopCommand.mockImplementation(async (command: string) => {
+            if (command === 'proxy_images') {
+                return {
+                    images: [
+                        { filename: 'desktop.png', path: 'https://cdn.example.com/desktop.png', output_format: 'png' }
+                    ]
+                };
+            }
+            if (command === 'proxy_remote_image_with_type') {
+                return {
+                    bytes: Array.from(Buffer.from('desktop-pixels')),
+                    contentType: 'image/png'
+                };
+            }
+            if (command === 'save_local_image') {
+                return { path: 'D:\\local\\generated-images\\desktop.png', filename: 'desktop.png' };
+            }
+            throw new Error(`unexpected command: ${command}`);
         });
         desktopState.invokeDesktopStreamingCommand.mockReset();
     });
@@ -348,6 +418,7 @@ describe('executeTask desktop proxy source image order', () => {
                 connectionMode: 'proxy',
                 mode: 'edit',
                 enableStreaming: false,
+                imageStorageMode: 'fs',
                 editImages: [
                     new File(['second'], 'second.png', { type: 'image/png' }),
                     new File(['first'], 'first.png', { type: 'image/png' }),
@@ -370,5 +441,10 @@ describe('executeTask desktop proxy source image order', () => {
                 })
             })
         );
+
+        expect(result.historyEntry.images[0]).toEqual(
+            expect.objectContaining({ filename: 'desktop.png', path: 'D:\\local\\generated-images\\desktop.png' })
+        );
+        expect(result.historyEntry.storageModeUsed).toBe('fs');
     });
 });

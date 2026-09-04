@@ -33,6 +33,7 @@ import {
     DollarSign,
     Download,
     FileImage,
+    FolderOpen,
     Layers,
     Pencil,
     Sparkles as SparklesIcon,
@@ -127,7 +128,7 @@ export type HistoryImageCardProps = {
     onSelectImage: (item: HistoryMetadata) => void;
     onOpenPreview: (image: HistoryImage, storageMode: ImageStorageMode) => void;
     onCopyPrompt: (text: string | null | undefined, timestamp: number) => void | Promise<void>;
-    onDownloadItem: (item: HistoryMetadata, event: React.MouseEvent) => void | Promise<void>;
+    onOpenItem: (item: HistoryMetadata, event: React.MouseEvent) => void | Promise<void>;
     onSyncHistoryItem?: (item: HistoryMetadata) => void | Promise<void>;
 
     onDeleteItemRequest: (item: HistoryMetadata) => void;
@@ -160,7 +161,7 @@ function HistoryImageCardImpl({
     onSelectImage,
     onOpenPreview,
     onCopyPrompt,
-    onDownloadItem,
+    onOpenItem,
     onSyncHistoryItem,
     onDeleteItemRequest,
     itemPendingDeleteConfirmation,
@@ -214,6 +215,7 @@ function HistoryImageCardImpl({
     const originalStorageMode = item.storageModeUsed || 'fs';
     const outputFormat = item.output_format || 'png';
     const isExampleItem = isExampleHistoryItem(item);
+    const isDesktopRuntime = isTauriDesktop();
 
     const directUrl = firstImage ? resolveDirectThumbnailUrl(firstImage, originalStorageMode) : undefined;
     const idbFilename = !directUrl && firstImage ? firstImage.filename : null;
@@ -598,11 +600,21 @@ function HistoryImageCardImpl({
                         variant='ghost'
                         size='sm'
                         className='text-muted-foreground hover:text-foreground h-7 w-7 p-0 sm:h-6 sm:w-auto sm:px-1.5 sm:text-[11px]'
-                        onClick={(e) => onDownloadItem(item, e)}
-                        aria-label={t('phase4b.downloadThisImage')}>
-                        <Download size={13} className='shrink-0 opacity-60 sm:mr-1' />
+                        onClick={(e) => onOpenItem(item, e)}
+                        aria-label={
+                            isDesktopRuntime ? t('history.action.openFolderAria') : t('phase4b.downloadThisImage')
+                        }>
+                        {isDesktopRuntime ? (
+                            <FolderOpen size={13} className='shrink-0 opacity-60 sm:mr-1' />
+                        ) : (
+                            <Download size={13} className='shrink-0 opacity-60 sm:mr-1' />
+                        )}
                         <span className='sr-only sm:not-sr-only sm:inline'>
-                            <LocalizedMessage id='assets.action.download' />
+                            {isDesktopRuntime ? (
+                                <LocalizedMessage id='history.action.openFolder' />
+                            ) : (
+                                <LocalizedMessage id='assets.action.download' />
+                            )}
                         </span>
                     </Button>
                     <Dialog

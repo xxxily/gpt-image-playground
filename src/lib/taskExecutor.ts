@@ -193,6 +193,11 @@ type DesktopLocalImageSaveResult = {
     filename: string;
 };
 
+type DesktopRemoteImageResponse = {
+    bytes: number[];
+    contentType: string;
+};
+
 type DesktopStreamingEventPayload = {
     eventType: string;
     data: Record<string, unknown>;
@@ -365,11 +370,106 @@ function bytesToNumberArray(bytes: Uint8Array): number[] {
     return Array.from(bytes);
 }
 
+function isRemoteHttpUrl(pathOrUrl: string | undefined): boolean {
+    if (!pathOrUrl || pathOrUrl.startsWith('/api/')) return false;
+
+    try {
+        if (typeof window === 'undefined') {
+            const url = new URL(pathOrUrl);
+            return url.protocol === 'http:' || url.protocol === 'https:';
+        }
+
+        const url = new URL(pathOrUrl, window.location.href);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== window.location.origin;
+    } catch {
+        return false;
+    }
+}
+
 async function fileToDesktopProxyImage(file: File): Promise<DesktopProxyImageFile> {
     return {
         name: file.name,
         mimeType: file.type || 'application/octet-stream',
         bytes: bytesToNumberArray(new Uint8Array(await file.arrayBuffer()))
+    };
+}
+
+async function fetchRemoteImageAsBlob(
+    img: { path?: string; output_format?: string },
+    passwordHash?: string
+): Promise<Blob> {
+    const remoteUrl = img.path;
+    if (!remoteUrl) throw new Error('远程图片 URL 不存在。');
+    const fallbackMimeType = getMimeTypeFromFormat(img.output_format || 'png');
+
+    if (isTauriDesktop()) {
+        const remoteImage = await invokeDesktopCommand<DesktopRemoteImageResponse>('proxy_remote_image_with_type', {
+            url: remoteUrl,
+            proxyConfig: desktopProxyConfigFromAppConfig(loadConfig())
+        });
+        const blob = new Blob([new Uint8Array(remoteImage.bytes)], {
+            type: remoteImage.contentType || fallbackMimeType
+        });
+        if (blob.size === 0) throw new Error('远程图片返回内容为空。');
+        return blob;
+    }
+
+    const proxyParams = new URLSearchParams({ url: remoteUrl });
+    if (passwordHash) proxyParams.set('passwordHash', passwordHash);
+    const response = await fetch(`/api/image-proxy?${proxyParams.toString()}`);
+    if (!response.ok) {
+        throw new Error(`远程图片下载失败：HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    if (blob.size === 0) throw new Error('远程图片返回内容为空。');
+    return new Blob([blob], { type: blob.type || fallbackMimeType });
+}
+
+async function persistTaskImageBlob(
+    img: { filename: string },
+    blob: Blob,
+    storageMode: 'fs' | 'indexeddb',
+    options: { desktopStoragePath?: string } = {}
+): Promise<{
+    path: string;
+    filePath?: string;
+    filename: string;
+    size?: number;
+    usedDesktopFilesystem: boolean;
+    usedFallback: boolean;
+}> {
+    const byteArray = new Uint8Array(await blob.arrayBuffer());
+
+    if (storageMode === 'fs' && isTauriDesktop()) {
+        const saveResult = await invokeDesktopCommand<DesktopLocalImageSaveResult>('save_local_image', {
+            filename: img.filename,
+            bytes: bytesToNumberArray(byteArray),
+            customStoragePath: options.desktopStoragePath?.trim() || undefined
+        });
+        return {
+            path: URL.createObjectURL(blob),
+            filePath: saveResult.path,
+            filename: saveResult.filename,
+            size: byteArray.length,
+            usedDesktopFilesystem: true,
+            usedFallback: false
+        };
+    }
+
+    await db.images.put({
+        filename: img.filename,
+        blob,
+        size: blob.size,
+        mimeType: blob.type || 'application/octet-stream',
+        syncStatus: 'local_only',
+        lastModifiedLocal: Date.now()
+    });
+    return {
+        path: URL.createObjectURL(blob),
+        filename: img.filename,
+        size: blob.size,
+        usedDesktopFilesystem: false,
+        usedFallback: storageMode !== 'indexeddb'
     };
 }
 
@@ -532,7 +632,7 @@ async function buildDesktopProxyImagesRequest(
 async function processImagesForTask(
     inputImages: { filename: string; b64_json?: string; path?: string; output_format?: string; size?: number }[],
     storageMode: 'fs' | 'indexeddb',
-    options: { desktopStoragePath?: string } = {}
+    options: { desktopStoragePath?: string; passwordHash?: string } = {}
 ): Promise<{ results: { path: string; filename: string; size?: number }[]; actualStorageMode: ImageStorageMode }> {
     console.log(
         `[TaskExecutor] processImagesForTask: Input ${inputImages.length} images, requested storageMode: ${storageMode}`
@@ -547,6 +647,33 @@ async function processImagesForTask(
 
     for (const img of inputImages) {
         if (img.path) {
+            if (isRemoteHttpUrl(img.path)) {
+                console.log(`  → Downloading remote result before storing locally: ${img.filename}`);
+                try {
+                    const remoteBlob = await fetchRemoteImageAsBlob(img, options.passwordHash);
+                    const persisted = await persistTaskImageBlob(img, remoteBlob, storageMode, options);
+                    img.filename = persisted.filename;
+                    img.size = persisted.size;
+
+                    if (persisted.usedDesktopFilesystem) {
+                        img.path = persisted.filePath || persisted.filename;
+                        usedDesktopFilesystem = true;
+                    } else {
+                        delete img.path;
+                        usedFallback = usedFallback || persisted.usedFallback;
+                    }
+
+                    results.push({
+                        path: persisted.path,
+                        filename: persisted.filename,
+                        size: persisted.size
+                    });
+                    continue;
+                } catch (error) {
+                    throw new Error(`云端图片已生成，但本地保存失败：${img.filename}`, { cause: error });
+                }
+            }
+
             console.log(`  ✓ Using existing path for ${img.filename}: ${img.path}`);
             results.push({
                 path: img.path,
@@ -882,7 +1009,8 @@ async function importManagedTaskImages(
         }));
         const storageMode = getStorageMode(params);
         const { results: paths, actualStorageMode } = await processImagesForTask(completionImages, storageMode, {
-            desktopStoragePath: params.imageStoragePath
+            desktopStoragePath: params.imageStoragePath,
+            passwordHash: params.passwordHash
         });
         const durationMs = getManagedTaskDurationMs(status, startTime);
         const historyEntry = buildHistoryEntry(
@@ -1154,7 +1282,8 @@ async function executeGeminiMode(params: TaskExecutionParams, startTime: number)
 
     const durationMs = Math.round(performance.now() - startTime);
     const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-        desktopStoragePath: params.imageStoragePath
+        desktopStoragePath: params.imageStoragePath,
+        passwordHash: params.passwordHash
     });
     const historyEntry = buildHistoryEntry(
         completedImages,
@@ -1249,7 +1378,8 @@ async function executeOpenAICompatibleProviderMode(
 
     const durationMs = Math.round(performance.now() - startTime);
     const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-        desktopStoragePath: params.imageStoragePath
+        desktopStoragePath: params.imageStoragePath,
+        passwordHash: params.passwordHash
     });
     const historyEntry = buildHistoryEntry(
         completedImages,
@@ -1372,7 +1502,8 @@ async function executeDirectMode(params: TaskExecutionParams, startTime: number)
             }
 
             const { results: paths, actualStorageMode } = await processImagesForTask(finalImages, storageMode, {
-                desktopStoragePath: params.imageStoragePath
+                desktopStoragePath: params.imageStoragePath,
+                passwordHash: params.passwordHash
             });
             const historyEntry = buildHistoryEntry(
                 finalImages,
@@ -1404,7 +1535,8 @@ async function executeDirectMode(params: TaskExecutionParams, startTime: number)
         if (completedImages.length === 0) return 'API 响应中没有有效的图片数据。';
 
         const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-            desktopStoragePath: params.imageStoragePath
+            desktopStoragePath: params.imageStoragePath,
+            passwordHash: params.passwordHash
         });
         const historyEntry = buildHistoryEntry(
             completedImages,
@@ -1498,7 +1630,8 @@ async function executeDirectMode(params: TaskExecutionParams, startTime: number)
             if (finalImages.length === 0) return '未生成任何图片';
 
             const { results: paths, actualStorageMode } = await processImagesForTask(finalImages, storageMode, {
-                desktopStoragePath: params.imageStoragePath
+                desktopStoragePath: params.imageStoragePath,
+                passwordHash: params.passwordHash
             });
             const historyEntry = buildHistoryEntry(
                 finalImages,
@@ -1530,7 +1663,8 @@ async function executeDirectMode(params: TaskExecutionParams, startTime: number)
         if (completedImages.length === 0) return 'API 响应中没有有效的图片数据。';
 
         const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-            desktopStoragePath: params.imageStoragePath
+            desktopStoragePath: params.imageStoragePath,
+            passwordHash: params.passwordHash
         });
         const historyEntry = buildHistoryEntry(
             completedImages,
@@ -1707,7 +1841,7 @@ async function executeProxyMode(params: TaskExecutionParams, startTime: number):
                             const { results: paths, actualStorageMode } = await processImagesForTask(
                                 completionImages,
                                 storageMode,
-                                { desktopStoragePath: params.imageStoragePath }
+                                { desktopStoragePath: params.imageStoragePath, passwordHash: params.passwordHash }
                             );
                             const historyEntry = buildHistoryEntry(
                                 completionImages,
@@ -1768,7 +1902,8 @@ async function executeProxyMode(params: TaskExecutionParams, startTime: number):
     }));
 
     const { results: paths, actualStorageMode } = await processImagesForTask(completionImages, storageMode, {
-        desktopStoragePath: params.imageStoragePath
+        desktopStoragePath: params.imageStoragePath,
+        passwordHash: params.passwordHash
     });
     const historyEntry = buildHistoryEntry(
         completionImages,
@@ -1823,7 +1958,8 @@ async function executeDesktopRustProxyMode(
     }));
     const storageMode = getStorageMode(params);
     const { results: paths, actualStorageMode } = await processImagesForTask(completionImages, storageMode, {
-        desktopStoragePath: params.imageStoragePath
+        desktopStoragePath: params.imageStoragePath,
+        passwordHash: params.passwordHash
     });
     const historyEntry = buildHistoryEntry(
         completionImages,
@@ -1965,7 +2101,8 @@ async function executeDesktopStreamingProxyMode(
 
     const storageMode = getStorageMode(params);
     const { results: paths, actualStorageMode } = await processImagesForTask(completionImages, storageMode, {
-        desktopStoragePath: params.imageStoragePath
+        desktopStoragePath: params.imageStoragePath,
+        passwordHash: params.passwordHash
     });
     const historyEntry = buildHistoryEntry(
         completionImages,

@@ -5129,55 +5129,80 @@ export default function HomePage() {
         []
     );
 
-    const handleDownloadSingle = React.useCallback(
+    const handleOpenSingle = React.useCallback(
         async (item: HistoryMetadata) => {
             const storageMode = item.storageModeUsed || 'fs';
             const ext = item.output_format || 'png';
             const timestamp = item.timestamp;
+            const image = item.images[0];
 
             setError(null);
-            const totalImages = item.images.length;
-            if (totalImages > 0) {
-                addNotice(`开始下载 ${totalImages} 张图片...`, 'info');
+
+            if (!image) {
+                addNotice(t('history.openFolder.noImage'), 'warning');
+                return;
             }
 
             try {
-                let downloadedCount = 0;
-                for (let i = 0; i < item.images.length; i++) {
-                    const image = item.images[i];
+                if (!isTauriDesktop()) {
+                    const itemIndex = item.images.indexOf(image);
+                    const downloadName = `history-${timestamp}-${itemIndex + 1}.${ext}`;
                     const blob = await resolveHistoryImageBlob(image, storageMode);
-                    const downloadName = `history-${timestamp}-${i + 1}.${ext}`;
-
-                    if (isTauriDesktop()) {
-                        const saveResult = await saveImageToDesktopDownloads(
-                            Array.from(new Uint8Array(await blob.arrayBuffer())),
-                            downloadName
-                        );
-                        if (saveResult) {
-                            console.log(`Saved to downloads: ${saveResult.path}`);
-                        } else {
-                            triggerBrowserDownload(blob, downloadName);
-                        }
-                    } else {
-                        triggerBrowserDownload(blob, downloadName);
-                    }
-                    downloadedCount += 1;
-                    await new Promise((resolve) => setTimeout(resolve, 200));
+                    triggerBrowserDownload(blob, downloadName);
+                    addNotice(t('history.downloadTriggered'), 'success');
+                    return;
                 }
+
+                const localImages: Array<{ path: string; filename: string }> = [];
+                for (const entryImage of item.images) {
+                    if (entryImage.path && !isBrowserAddressableImagePath(entryImage.path)) {
+                        localImages.push({ path: entryImage.path, filename: entryImage.filename });
+                        continue;
+                    }
+
+                    const blob = await resolveHistoryImageBlob(entryImage, storageMode);
+                    const savedImage = await invokeDesktopCommand<{ path: string; filename: string }>(
+                        'save_local_image',
+                        {
+                            filename: entryImage.filename,
+                            bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
+                            customStoragePath: appConfig.imageStoragePath || undefined
+                        }
+                    );
+                    localImages.push(savedImage);
+                }
+
+                setHistory((prev) =>
+                    prev.map((entry) => {
+                        if (entry.timestamp !== item.timestamp) return entry;
+                        return {
+                            ...entry,
+                            images: entry.images.map((entryImage, index) => ({
+                                ...entryImage,
+                                filename: localImages[index]?.filename ?? entryImage.filename,
+                                path: localImages[index]?.path
+                            })),
+                            storageModeUsed: 'fs'
+                        };
+                    })
+                );
+
+                const revealResult = await invokeDesktopCommand<{ copied: boolean }>('reveal_local_image', {
+                    filename: localImages[0]?.filename ?? image.filename,
+                    customStoragePath: appConfig.imageStoragePath || undefined
+                });
                 addNotice(
-                    isTauriDesktop()
-                        ? `已保存 ${downloadedCount} 张图片到系统下载目录。`
-                        : `已触发 ${downloadedCount} 张图片下载。`,
+                    revealResult.copied ? t('history.openFolder.copied') : t('history.openFolder.openedOnly'),
                     'success'
                 );
             } catch (e: unknown) {
-                console.error('Error downloading history item:', e);
-                const message = e instanceof Error ? e.message : '下载图片时发生未知错误。';
+                console.error('Error opening local history image:', e);
+                const message = e instanceof Error ? e.message : t('history.openFolder.unknownError');
                 setError(message);
                 addNotice(message, 'error');
             }
         },
-        [addNotice, resolveHistoryImageBlob, triggerBrowserDownload, saveImageToDesktopDownloads]
+        [addNotice, appConfig.imageStoragePath, resolveHistoryImageBlob, setHistory, triggerBrowserDownload, t]
     );
 
     const handleDownloadAllSelected = React.useCallback(async () => {
@@ -7668,7 +7693,7 @@ export default function HomePage() {
                 onSelectAll: handleSelectAll,
                 onReplaceSelectedItems: handleReplaceSelectedItems,
                 onToggleSelectionMode: handleToggleSelectionMode,
-                onDownloadSingle: handleDownloadSingle,
+                onOpenSingle: handleOpenSingle,
                 onDownloadAllSelected: handleDownloadAllSelected,
                 workspaces: creativeWorkspaces.workspaces,
                 currentWorkspaceScope: historyWorkspaceScope,
