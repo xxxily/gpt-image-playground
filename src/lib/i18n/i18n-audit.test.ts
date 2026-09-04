@@ -1,7 +1,7 @@
+import { parse } from '@babel/parser';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const PROJECT_ROOT = process.cwd();
@@ -9,8 +9,15 @@ const CJK_PATTERN = /[\u4e00-\u9fff]/u;
 const IGNORED_TEXT_PATTERN = /^(?:[\s:：,，.。;；!！?？/|()（）[\]{}·•+\-*#]+|[0-9]+|[A-Z0-9_./:-]+)$/u;
 const VISIBLE_ATTRIBUTE_NAMES = new Set(['aria-label', 'title', 'placeholder', 'alt', 'label', 'description']);
 
-function getJsxAttributeName(name: ts.JsxAttributeName): string | null {
-    return ts.isIdentifier(name) ? name.text : null;
+type BabelNode = {
+    type: string;
+    start?: number | null;
+    end?: number | null;
+    [key: string]: unknown;
+};
+
+function getJsxAttributeName(name: BabelNode | undefined): string | null {
+    return name?.type === 'JSXIdentifier' ? (name.name as string) : null;
 }
 
 function listTrackedTsxFiles(): string[] {
@@ -24,22 +31,13 @@ function listTrackedTsxFiles(): string[] {
         .filter((file) => !file.startsWith('src/app/api/') && !file.endsWith('.test.tsx'));
 }
 
-function hasI18nSkipAttribute(attributes: ts.JsxAttributes | undefined): boolean {
-    return Boolean(
-        attributes?.properties.some(
-            (property) => ts.isJsxAttribute(property) && getJsxAttributeName(property.name) === 'data-i18n-skip'
-        )
+function hasI18nSkipAttribute(attributes: unknown): boolean {
+    if (!Array.isArray(attributes)) return false;
+    return attributes.some(
+        (property) =>
+            (property as BabelNode).type === 'JSXAttribute' &&
+            getJsxAttributeName((property as BabelNode).name as BabelNode) === 'data-i18n-skip'
     );
-}
-
-function isInsideI18nSkippedElement(node: ts.Node): boolean {
-    let current: ts.Node | undefined = node.parent;
-    while (current) {
-        if (ts.isJsxElement(current) && hasI18nSkipAttribute(current.openingElement.attributes)) return true;
-        if (ts.isJsxSelfClosingElement(current) && hasI18nSkipAttribute(current.attributes)) return true;
-        current = current.parent;
-    }
-    return false;
 }
 
 function normalizeCandidate(text: string): string | null {
@@ -48,65 +46,112 @@ function normalizeCandidate(text: string): string | null {
     return CJK_PATTERN.test(normalized) ? normalized : null;
 }
 
+function computeLineOffsets(source: string): number[] {
+    const offsets = [0];
+    for (let i = 0; i < source.length; i += 1) {
+        if (source.charCodeAt(i) === 10) offsets.push(i + 1);
+    }
+    return offsets;
+}
+
+function getLineNumber(position: number, lineOffsets: number[]): number {
+    let low = 0;
+    let high = lineOffsets.length - 1;
+    while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (lineOffsets[mid] <= position) low = mid;
+        else high = mid - 1;
+    }
+    return low + 1;
+}
+
+function walkNode(
+    node: unknown,
+    insideSkip: boolean,
+    context: { source: string; lineOffsets: number[]; findings: string[]; file: string }
+): void {
+    if (Array.isArray(node)) {
+        for (const item of node) walkNode(item, insideSkip, context);
+        return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const babelNode = node as BabelNode;
+    if (typeof babelNode.type !== 'string') return;
+
+    let childSkip = insideSkip;
+    let kind: string | null = null;
+    let text: string | null = null;
+
+    if (babelNode.type === 'JSXElement' && hasI18nSkipAttribute(babelNode.openingElement)) {
+        childSkip = true;
+    }
+
+    if (!insideSkip) {
+        const nodeStart = babelNode.start;
+        const nodeEnd = babelNode.end;
+
+        if (babelNode.type === 'JSXText' && typeof nodeStart === 'number' && typeof nodeEnd === 'number') {
+            kind = 'text';
+            text = normalizeCandidate(context.source.slice(nodeStart, nodeEnd));
+        } else if (
+            babelNode.type === 'JSXExpressionContainer' &&
+            (babelNode.expression as BabelNode | undefined)?.type === 'StringLiteral'
+        ) {
+            kind = 'expression';
+            text = normalizeCandidate((babelNode.expression as BabelNode).value as string);
+        } else if (babelNode.type === 'JSXAttribute') {
+            const attrName = getJsxAttributeName(babelNode.name as BabelNode) ?? '';
+            if (VISIBLE_ATTRIBUTE_NAMES.has(attrName)) {
+                kind = `attribute:${attrName}`;
+                const initializer = babelNode.value as BabelNode | undefined;
+                if (initializer?.type === 'StringLiteral') {
+                    text = normalizeCandidate(initializer.value as string);
+                } else if (
+                    initializer?.type === 'JSXExpressionContainer' &&
+                    (initializer.expression as BabelNode | undefined)?.type === 'StringLiteral'
+                ) {
+                    text = normalizeCandidate((initializer.expression as BabelNode).value as string);
+                }
+            }
+        } else if (babelNode.type === 'StringLiteral') {
+            kind = 'string';
+            text = normalizeCandidate(babelNode.value as string);
+        } else if (babelNode.type === 'TemplateLiteral') {
+            const expressions = babelNode.expressions as unknown[];
+            const quasis = babelNode.quasis as BabelNode[];
+            kind = 'template';
+            if (expressions.length === 0 && quasis.length === 1) {
+                const cooked = (quasis[0].value as Record<string, unknown> | undefined)?.cooked;
+                text = typeof cooked === 'string' ? normalizeCandidate(cooked) : null;
+            } else if (typeof nodeStart === 'number' && typeof nodeEnd === 'number') {
+                text = normalizeCandidate(context.source.slice(nodeStart, nodeEnd));
+            }
+        }
+    }
+
+    if (kind && text) {
+        const line = getLineNumber(babelNode.start ?? 0, context.lineOffsets);
+        context.findings.push(`${context.file}:${line}:${kind}: ${text}`);
+    }
+
+    for (const key of Object.keys(babelNode)) {
+        if (['type', 'start', 'end', 'loc', 'range', 'leadingComments', 'trailingComments'].includes(key)) continue;
+        const value = babelNode[key];
+        if (value && typeof value === 'object') walkNode(value, childSkip, context);
+    }
+}
+
 function collectHardCodedJsxCopy(file: string): string[] {
     const absolutePath = path.join(PROJECT_ROOT, file);
     if (!existsSync(absolutePath)) return [];
 
     const source = readFileSync(absolutePath, 'utf8');
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const ast = parse(source, { sourceType: 'module', plugins: ['typescript', 'jsx'] });
+    const lineOffsets = computeLineOffsets(source);
     const findings: string[] = [];
+    const context = { source, lineOffsets, findings, file };
 
-    const visit = (node: ts.Node) => {
-        let kind: string | null = null;
-        let text: string | null = null;
-
-        if (ts.isJsxText(node) && !isInsideI18nSkippedElement(node)) {
-            kind = 'text';
-            text = normalizeCandidate(node.getText(sourceFile));
-        } else if (
-            ts.isJsxExpression(node) &&
-            node.expression &&
-            ts.isStringLiteral(node.expression) &&
-            !isInsideI18nSkippedElement(node)
-        ) {
-            kind = 'expression';
-            text = normalizeCandidate(node.expression.text);
-        } else if (
-            ts.isJsxAttribute(node) &&
-            VISIBLE_ATTRIBUTE_NAMES.has(getJsxAttributeName(node.name) ?? '') &&
-            node.initializer &&
-            !isInsideI18nSkippedElement(node)
-        ) {
-            kind = `attribute:${getJsxAttributeName(node.name) ?? 'unknown'}`;
-            if (ts.isStringLiteral(node.initializer)) {
-                text = normalizeCandidate(node.initializer.text);
-            } else if (
-                ts.isJsxExpression(node.initializer) &&
-                node.initializer.expression &&
-                ts.isStringLiteral(node.initializer.expression)
-            ) {
-                text = normalizeCandidate(node.initializer.expression.text);
-            }
-        } else if (ts.isStringLiteral(node) && !isInsideI18nSkippedElement(node)) {
-            kind = 'string';
-            text = normalizeCandidate(node.text);
-        } else if (ts.isNoSubstitutionTemplateLiteral(node) && !isInsideI18nSkippedElement(node)) {
-            kind = 'template';
-            text = normalizeCandidate(node.text);
-        } else if (ts.isTemplateExpression(node) && !isInsideI18nSkippedElement(node)) {
-            kind = 'template';
-            text = normalizeCandidate(node.getText(sourceFile));
-        }
-
-        if (kind && text) {
-            const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-            findings.push(`${file}:${position.line + 1}:${kind}: ${text}`);
-        }
-
-        ts.forEachChild(node, visit);
-    };
-
-    visit(sourceFile);
+    walkNode(ast.program, false, context);
     return findings;
 }
 

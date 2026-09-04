@@ -15,7 +15,7 @@ import {
     type DesktopUpdate,
     type DesktopUpdateDownloadEvent
 } from '@/lib/desktop-runtime';
-import { Download, Github, Globe, Info, Mail, RefreshCw, Tag, UserRound, XCircle } from 'lucide-react';
+import { Download, GitFork, Globe, Info, Mail, RefreshCw, Tag, UserRound, XCircle } from 'lucide-react';
 import Image from 'next/image';
 import type { ComponentType, ReactNode } from 'react';
 import * as React from 'react';
@@ -257,7 +257,7 @@ export function AboutDialog() {
                                 {appInfo.websiteDisplay}
                             </ExternalLink>
                         </InfoRow>
-                        <InfoRow icon={Github} label='GitHub'>
+                        <InfoRow icon={GitFork} label='GitHub'>
                             <ExternalLink
                                 href={appInfo.githubUrl}
                                 className='break-all text-violet-600 underline underline-offset-2 transition-colors hover:text-violet-500 dark:text-violet-300 dark:hover:text-violet-200'>
