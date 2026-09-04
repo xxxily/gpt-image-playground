@@ -279,7 +279,7 @@ function HistoryImageCardImpl({
                             width={150}
                             height={150}
                             className={cn(
-                                'h-full w-full object-cover transition-[opacity,transform] duration-300 ease-out group-hover/history-thumbnail:scale-[1.02]',
+                                'h-full w-full object-cover transition-[opacity,transform,scale] duration-300 ease-out group-hover/history-thumbnail:scale-[1.02]',
                                 thumbnailImageReady ? 'opacity-100' : 'opacity-0'
                             )}
                             loading={shouldEagerLoadThumbnail ? 'eager' : 'lazy'}
