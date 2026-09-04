@@ -3,10 +3,11 @@ use std::path::Path;
 use tauri::ipc::Channel;
 use tauri::Manager;
 use tauri::State;
+use tauri_plugin_opener::OpenerExt;
 use tokio::fs;
 
-use crate::proxy::error::ProxyError;
 use crate::proxy::batch_plan::{BatchPlanRequest, BatchPlanResponse};
+use crate::proxy::error::ProxyError;
 use crate::proxy::local_image::{
     image_base_dir, resolve_image_path, resolve_storage_base_dir, validate_filename,
 };
@@ -456,6 +457,50 @@ pub async fn save_image_to_downloads(
         path,
         filename: final_filename,
     })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealLocalImageResult {
+    pub copied: bool,
+}
+
+#[tauri::command]
+pub async fn reveal_local_image(
+    filename: String,
+    custom_storage_path: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<RevealLocalImageResult, ProxyError> {
+    validate_filename(&filename)?;
+    let image_path = resolve_image_path(&app, &filename, custom_storage_path.as_deref())?;
+
+    if !image_path.is_file() {
+        return Err(ProxyError::bad_request("本地图片文件不存在。"));
+    }
+
+    #[cfg(target_os = "windows")]
+    let copied = {
+        use clipboard_win::formats;
+        use clipboard_win::{Clipboard, Setter};
+
+        let clipboard = Clipboard::new_attempts(10)
+            .map_err(|e| ProxyError::network(format!("无法访问系统剪贴板: {e}")))?;
+        let path_text = image_path.to_string_lossy().to_string();
+        formats::FileList
+            .write_clipboard(&[path_text.as_str()])
+            .map_err(|e| ProxyError::network(format!("无法复制图片文件到剪贴板: {e}")))?;
+        drop(clipboard);
+        true
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let copied = false;
+
+    app.opener()
+        .reveal_item_in_dir(&image_path)
+        .map_err(|e| ProxyError::network(format!("无法打开图片所在目录: {e}")))?;
+
+    Ok(RevealLocalImageResult { copied })
 }
 
 #[tauri::command]

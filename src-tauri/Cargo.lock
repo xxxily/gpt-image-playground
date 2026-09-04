@@ -69,6 +69,7 @@ name = "app"
 version = "2.15.12"
 dependencies = [
  "base64 0.22.1",
+ "clipboard-win",
  "futures-util",
  "log",
  "reqwest 0.12.28",
