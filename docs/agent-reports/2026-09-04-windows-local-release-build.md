@@ -7,7 +7,7 @@
 | 相关请求 | 使用当前修改做本地 Windows 编译，产物遵循 GitHub Release 命名 |
 | 相关文档 | [RELEASE_PROCESS.md](../../RELEASE_PROCESS.md)、[2026-09-03-local-image-persistence-open-folder.md](./2026-09-03-local-image-persistence-open-folder.md) |
 | 改动范围 | 未修改业务代码；生成本地发行产物和本报告                      |
-| 提交状态 | 本报告将随 `HuaHua/local-image-persistence-open-folder` 提交；本地构建产物不入库 |
+| 提交状态 | 本报告随 `HuaHua/local-image-persistence-open-folder` 提交；PR：https://github.com/xxxily/gpt-image-playground/pull/2；本地构建产物不入库 |
 
 ## 范围核对
 

@@ -7,7 +7,7 @@
 | 相关请求 | 云端返回图片未能本地落地；要求本地预存落地，并把桌面历史卡片“下载”改为“打开”并复制图片文件 |
 | 相关文档 | [history-and-assets.md](../../history-and-assets.md)、[CHANGELOG.md](../../../CHANGELOG.md) |
 | 改动范围 | 图片任务执行器、Tauri 桌面命令、历史卡片 UI、i18n、文档                                   |
-| 提交状态 | 将随 `HuaHua/local-image-persistence-open-folder` 提交；PR 编号待创建                         |
+| 提交状态 | 已提交到 `HuaHua/local-image-persistence-open-folder`；PR：https://github.com/xxxily/gpt-image-playground/pull/2 |
 
 ## 范围核对
 
