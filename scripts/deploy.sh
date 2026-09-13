@@ -2,10 +2,14 @@
 set -euo pipefail
 
 # ============================================================
-# GPT Image Playground - 一键部署脚本
-# 部署目标: 142 Oracle Cloud ARM64 服务器
+# GPT Image Playground - 一键部署脚本 (已废弃)
+# 部署目标: 142 Oracle Cloud ARM64 服务器 (已永久停用下线)
 # 域名: img-playground.ora.anzz.top
 # ============================================================
+
+echo "错误: 142 服务器已停用下线，scripts/deploy.sh 脚本已废弃。请使用 scripts/deploy-129.sh 部署 129 服务器。" >&2
+exit 1
+
 
 # ------------------- 可配置项 -------------------
 SERVER_IP="146.56.184.142"

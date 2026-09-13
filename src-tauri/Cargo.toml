@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.15.12"
+version = "2.15.13"
 description = "GPT Image Playground desktop app"
 authors = ["Blaze"]
 license = "MIT"

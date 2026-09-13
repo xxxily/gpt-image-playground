@@ -9,7 +9,7 @@
 - Tauri Android APK tag 驱动构建发布。
 - 服务器 `129`（生产 / systemd + 本地运行包）部署。
 
-`142`（Oracle / Docker）服务器当前暂停发版。在用户明确通知 `142` 已恢复、要求恢复发布流程或要求单独补发前，标准发布流程不得执行 `scripts/deploy.sh`，也不验证 `img-playground.ora.anzz.top`。
+`142`（Oracle / Docker）服务器已永久停用下线，对应脚本 `scripts/deploy.sh` 已废弃。标准发布部署流程仅针对 `129` 生产服务器，后续所有发版均不得执行 `scripts/deploy.sh`，也不再部署或验证 `img-playground.ora.anzz.top`。
 
 ## 关键文件
 
@@ -205,7 +205,7 @@ Android APK 产物规则：
 | ----------------------- | ----------------------- | -------------------------- | ---------------------------------- |
 | `scripts/deploy-129.sh` | `129` / `159.75.70.129` | `img-playground.anzz.site` | Linux x64 运行包 + systemd + Caddy |
 
-`142` 暂停发版期间，不执行 `scripts/deploy.sh`，不创建 `gpt-image-playground-deploy-142` worktree，也不把 `img-playground.ora.anzz.top` 作为发布验收项。用户明确通知恢复或补发后，再从对应 tag 单独执行 `142` 补发和验证。
+`142` 服务器已下线停用，不再执行 `scripts/deploy.sh`，不创建 `gpt-image-playground-deploy-142` worktree，也不把 `img-playground.ora.anzz.top` 作为发布验收项。生产部署仅执行 `129` 服务器部署。
 
 推荐从已验证的 release commit/tag 建独立 worktree 运行部署，避免当前工作区的脏文件或构建产物影响发布：
 
@@ -278,7 +278,7 @@ curl -sI https://img-playground.anzz.site | grep -i '^cache-control:'
 | macOS DMG 提示应用已损坏          | 这是未签名/未公证包被 Gatekeeper 拦截；按 Release notes 执行 `xattr -dr com.apple.quarantine "/Applications/GPT Image Playground.app"` 后右键打开          |
 | Android APK 未产出                | 先确认 `Build and upload Android APK` job 是否成功；如 tag 已发布，使用 `workflow_dispatch` + `android_only` 补产物                                        |
 | Android release 签名失败          | 检查 `ANDROID_KEY_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 是否一致；必要时先删除错误 APK asset 后重跑 `android_only`                          |
-| `142` 恢复后需要补发              | 等用户明确通知恢复或补发后，从目标 tag 单独运行 `scripts/deploy.sh`，再补做 `img-playground.ora.anzz.top` 根页面、后台和缓存头验证                         |
+| `142` 服务器已被停用              | `142` 已永久下线，废弃 `scripts/deploy.sh`，后续发版跳过该服务器，无需补发或验证                                             |
 | `129` systemd 部署失败            | 查看 `journalctl -u gpt-image-playground -n 100 --no-pager`；必要时把 `current` 软链切回上一版 `releases/` 目录并 `systemctl restart gpt-image-playground` |
 | HTTPS 检查失败                    | 等待 Caddy 证书签发 1-2 分钟；仍失败则检查 Caddyfile 和域名解析                                                                                            |
 
