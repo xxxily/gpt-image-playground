@@ -129,7 +129,6 @@ export async function parseAccountImageFormData(
         if (done) break;
         totalBytes += value.byteLength;
         if (totalBytes > maximumBytes) {
-            await reader.cancel().catch(() => undefined);
             throw new AccountGatewayError('图片请求体超过大小限制。', 413, 'invalid_request', false);
         }
         chunks.push(Buffer.from(value));
