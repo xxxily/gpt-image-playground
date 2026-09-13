@@ -96,6 +96,26 @@ describe('model registry provider metadata', () => {
         );
         expect(getFirstImageModelForProvider('sensenova')?.id).toBe(SENSENOVA_U1_FAST_MODEL);
     });
+
+    it('registers gpt-image-2.5-flare and gpt-image-2.5-sunburst with capabilities matching gpt-image-2', () => {
+        const base = getImageModel('gpt-image-2');
+        const flare = getImageModel('gpt-image-2.5-flare');
+        const sunburst = getImageModel('gpt-image-2.5-sunburst');
+
+        for (const model of [flare, sunburst]) {
+            expect(model.provider).toBe('openai');
+            expect(model.providerLabel).toBe('OpenAI');
+            expect(model.supportsStreaming).toBe(base.supportsStreaming);
+            expect(model.supportsEditing).toBe(base.supportsEditing);
+            expect(model.supportsMask).toBe(base.supportsMask);
+            expect(model.supportsCustomSize).toBe(base.supportsCustomSize);
+            expect(model.supportsQuality).toBe(base.supportsQuality);
+            expect(model.supportsOutputFormat).toBe(base.supportsOutputFormat);
+            expect(model.supportsBackground).toBe(base.supportsBackground);
+            expect(model.supportsModeration).toBe(base.supportsModeration);
+            expect(model.supportsCompression).toBe(base.supportsCompression);
+        }
+    });
 });
 
 describe('custom image model normalization', () => {

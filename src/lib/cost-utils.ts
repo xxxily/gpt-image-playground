@@ -84,7 +84,7 @@ export function getModelRates(model: GptImageModel): ModelRates {
             imageOutputPerMillion: 32
         };
     }
-    if (model === 'gpt-image-2') {
+    if (model === 'gpt-image-2' || model === 'gpt-image-2.5-flare' || model === 'gpt-image-2.5-sunburst') {
         return {
             textInputPerToken: GPT_IMAGE_2_TEXT_INPUT_COST_PER_TOKEN,
             imageInputPerToken: GPT_IMAGE_2_IMAGE_INPUT_COST_PER_TOKEN,
@@ -146,7 +146,7 @@ export function calculateApiCost(
         textInputCost = GPT_IMAGE_1_5_TEXT_INPUT_COST_PER_TOKEN;
         imageInputCost = GPT_IMAGE_1_5_IMAGE_INPUT_COST_PER_TOKEN;
         imageOutputCost = GPT_IMAGE_1_5_IMAGE_OUTPUT_COST_PER_TOKEN;
-    } else if (model === 'gpt-image-2') {
+    } else if (model === 'gpt-image-2' || model === 'gpt-image-2.5-flare' || model === 'gpt-image-2.5-sunburst') {
         textInputCost = GPT_IMAGE_2_TEXT_INPUT_COST_PER_TOKEN;
         imageInputCost = GPT_IMAGE_2_IMAGE_INPUT_COST_PER_TOKEN;
         imageOutputCost = GPT_IMAGE_2_IMAGE_OUTPUT_COST_PER_TOKEN;

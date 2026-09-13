@@ -1586,7 +1586,7 @@ function HistoryPanelImpl({
                                             </DialogDescription>
                                         </DialogHeader>
                                         <div className='text-muted-foreground space-y-1 pt-1 text-xs'>
-                                            <p className='font-medium'>gpt-image-2:</p>
+                                            <p className='font-medium'>gpt-image-2 / gpt-image-2.5-flare / gpt-image-2.5-sunburst:</p>
                                             <ul className='list-disc pl-4'>
                                                 <li>{t('phase4b.textInputTokenPrice', { price: '$5' })}</li>
                                                 <li>{t('phase4b.imageInputTokenPrice', { price: '$8' })}</li>

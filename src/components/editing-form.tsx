@@ -3732,7 +3732,9 @@ function EditingFormBase(
                                                 </div>
                                             )}
                                             <div className='flex flex-wrap items-center gap-4'>
-                                                {modelDefinition.id === 'gpt-image-2' && (
+                                                {(modelDefinition.id === 'gpt-image-2' ||
+                                                    modelDefinition.id === 'gpt-image-2.5-flare' ||
+                                                    modelDefinition.id === 'gpt-image-2.5-sunburst') && (
                                                     <Tooltip>
                                                         <TooltipTrigger asChild>
                                                             <Info className='text-muted-foreground hover:text-foreground/70 h-4 w-4 cursor-help' />

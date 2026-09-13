@@ -194,7 +194,7 @@ export function getImageReferenceConstraints(
     const outputCount = normalizePositiveInteger(options.outputCount, 1);
     const modelId = String(modelDefinition.id);
 
-    if (modelId === 'gpt-image-2') {
+    if (modelId === 'gpt-image-2' || modelId === 'gpt-image-2.5-flare' || modelId === 'gpt-image-2.5-sunburst') {
         return {
             provider: modelDefinition.provider,
             model: modelId,

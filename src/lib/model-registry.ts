@@ -3,7 +3,13 @@ import { isProviderOptions, type ProviderOptions } from '@/lib/provider-options'
 export type ImageProviderId = 'openai' | 'google' | 'sensenova' | 'seedream';
 export const IMAGE_PROVIDER_ORDER: readonly ImageProviderId[] = ['openai', 'google', 'seedream', 'sensenova'];
 
-export type OpenAIImageModel = 'gpt-image-1' | 'gpt-image-1-mini' | 'gpt-image-1.5' | 'gpt-image-2';
+export type OpenAIImageModel =
+    | 'gpt-image-2.5-flare'
+    | 'gpt-image-2.5-sunburst'
+    | 'gpt-image-2'
+    | 'gpt-image-1.5'
+    | 'gpt-image-1'
+    | 'gpt-image-1-mini';
 export type GeminiImageModel = 'gemini-3.1-flash-image-preview';
 export type SenseNovaImageModel = 'sensenova-u1-fast';
 export type SeedreamImageModel =
@@ -82,6 +88,36 @@ export const SEEDREAM_5_MODEL: SeedreamImageModel = 'doubao-seedream-5-0-260128'
 export const SEEDREAM_5_LITE_MODEL: SeedreamImageModel = 'doubao-seedream-5.0-lite';
 
 export const IMAGE_MODELS: readonly ImageModelDefinition[] = [
+    {
+        id: asKnownImageModelId('gpt-image-2.5-flare'),
+        label: 'gpt-image-2.5-flare',
+        provider: 'openai',
+        providerLabel: 'OpenAI',
+        supportsStreaming: true,
+        supportsEditing: true,
+        supportsMask: true,
+        supportsCustomSize: true,
+        supportsQuality: true,
+        supportsOutputFormat: true,
+        supportsBackground: false,
+        supportsModeration: true,
+        supportsCompression: true
+    },
+    {
+        id: asKnownImageModelId('gpt-image-2.5-sunburst'),
+        label: 'gpt-image-2.5-sunburst',
+        provider: 'openai',
+        providerLabel: 'OpenAI',
+        supportsStreaming: true,
+        supportsEditing: true,
+        supportsMask: true,
+        supportsCustomSize: true,
+        supportsQuality: true,
+        supportsOutputFormat: true,
+        supportsBackground: false,
+        supportsModeration: true,
+        supportsCompression: true
+    },
     {
         id: asKnownImageModelId('gpt-image-2'),
         label: 'gpt-image-2',

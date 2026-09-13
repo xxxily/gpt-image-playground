@@ -242,7 +242,14 @@ fn validate_streaming_request(request: &ProxyImagesRequest) -> Result<(), ProxyE
     if request.mode == ProxyImageMode::Edit && request.edit_images.is_empty() {
         return Err(ProxyError::bad_request("No image file provided for editing."));
     }
-    let max_reference_images = if request.model == "gpt-image-2" { 16 } else { 10 };
+    let max_reference_images = if matches!(
+        request.model.as_str(),
+        "gpt-image-2" | "gpt-image-2.5-flare" | "gpt-image-2.5-sunburst"
+    ) {
+        16
+    } else {
+        10
+    };
     if request.mode == ProxyImageMode::Edit && request.edit_images.len() > max_reference_images {
         return Err(ProxyError::bad_request(format!(
             "当前模型最多上传 {max_reference_images} 张参考图。"

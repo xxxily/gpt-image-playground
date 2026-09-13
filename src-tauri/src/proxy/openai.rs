@@ -129,7 +129,14 @@ fn reference_image_limit(request: &ProxyImagesRequest) -> usize {
             }
             14
         }
-        ProxyProvider::Openai if request.model == "gpt-image-2" => 16,
+        ProxyProvider::Openai
+            if matches!(
+                request.model.as_str(),
+                "gpt-image-2" | "gpt-image-2.5-flare" | "gpt-image-2.5-sunburst"
+            ) =>
+        {
+            16
+        }
         ProxyProvider::Openai | ProxyProvider::Sensenova | ProxyProvider::Google => 10,
     }
 }
@@ -692,5 +699,18 @@ mod tests {
         request.provider_options = json!({});
 
         assert_eq!(output_format_for_response(&request), "jpeg");
+    }
+
+    #[test]
+    fn max_reference_images_for_gpt_image_2_and_2_5() {
+        for model in ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] {
+            let mut request = generate_request();
+            request.model = model.to_string();
+            assert_eq!(super::reference_image_limit(&request), 16);
+        }
+
+        let mut request = generate_request();
+        request.model = "gpt-image-1".to_string();
+        assert_eq!(super::reference_image_limit(&request), 10);
     }
 }

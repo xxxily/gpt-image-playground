@@ -36,6 +36,23 @@ describe('image reference model limits', () => {
         });
     });
 
+    it('allows gpt-image-2.5-flare and gpt-image-2.5-sunburst to use 16 PNG/JPEG/WebP references up to 50MB each', () => {
+        for (const model of ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'] as const) {
+            const constraints = getImageReferenceConstraints(model);
+
+            expect(constraints.maxImages).toBe(16);
+            expect(constraints.maxFileBytes).toBe(50 * BYTES_PER_MEGABYTE);
+            expect(constraints.allowedMimeTypes).toEqual(['image/png', 'image/jpeg', 'image/webp']);
+
+            expect(
+                validateImageReferenceFiles(
+                    Array.from({ length: 16 }, (_, index) => imageFile(`ref-${index}.png`, 49, 'image/png')),
+                    constraints
+                )
+            ).toEqual({ valid: true });
+        }
+    });
+
     it('applies Seedream reference format, size, pixel, ratio, and count limits', () => {
         const constraints = getImageReferenceConstraints(SEEDREAM_5_MODEL);
 
