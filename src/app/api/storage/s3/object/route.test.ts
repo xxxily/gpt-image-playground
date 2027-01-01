@@ -13,7 +13,9 @@ vi.mock('@/lib/s3-server', async () => {
     };
 });
 
-import { GET, MAX_S3_OBJECT_BYTES, PUT } from './route';
+import { GET, PUT } from './route';
+
+const MAX_S3_OBJECT_BYTES = 100 * 1024 * 1024;
 
 const ENV_KEYS = [
     'CLIENT_DIRECT_LINK_PRIORITY',

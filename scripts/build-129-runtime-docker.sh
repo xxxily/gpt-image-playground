@@ -91,8 +91,8 @@ install_dependencies() {
 }
 
 build_next_app() {
-    log "Building Next.js standalone server output"
-    NEXT_STANDALONE_BUILD=1 npm run build
+    log "Building Next.js standalone server output (webpack for Debian 10 glibc 2.28)"
+    NEXT_STANDALONE_BUILD=1 npx --no-install next build --webpack
 
     if [ ! -f ".next/standalone/server.js" ]; then
         die ".next/standalone/server.js was not produced"

@@ -13,7 +13,8 @@ vi.mock('@/lib/server/upstream-fetch', async () => {
     };
 });
 
-import { GET, parseRemoteImageUrl } from './route';
+import { parseRemoteImageUrl } from '@/lib/server/image-proxy-policy';
+import { GET } from './route';
 
 const ENV_KEYS = [
     'CLIENT_DIRECT_LINK_PRIORITY',

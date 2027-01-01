@@ -8,7 +8,7 @@ import {
 } from '@/lib/s3-server';
 import { validateObjectKey } from '@/lib/sync/key-validation';
 
-export const MAX_S3_OBJECT_BYTES = 100 * 1024 * 1024; // 100MB
+const MAX_S3_OBJECT_BYTES = 100 * 1024 * 1024; // 100MB
 
 type ObjectRequestBody = {
     operation?: 'HEAD';

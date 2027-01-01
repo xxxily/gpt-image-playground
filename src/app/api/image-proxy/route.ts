@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isEnabledEnvFlag } from '@/lib/connection-policy';
+import { MAX_IMAGE_PROXY_BYTES, parseRemoteImageUrl } from '@/lib/server/image-proxy-policy';
 import { safeServerFetch, UpstreamFetchError } from '@/lib/server/upstream-fetch';
-import { validatePublicHttpUrl } from '@/lib/server-url-safety';
 
 export const runtime = 'nodejs';
 
-export const MAX_IMAGE_PROXY_BYTES = 30 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 20_000;
 
@@ -28,26 +27,6 @@ function bufferToArrayBuffer(buffer: Buffer): ArrayBuffer {
     const body = new ArrayBuffer(buffer.byteLength);
     new Uint8Array(body).set(buffer);
     return body;
-}
-
-export function parseRemoteImageUrl(rawUrl: string | null): URL | string {
-    if (!rawUrl || rawUrl.length > 8192) return '缺少或无效的图片 URL。';
-
-    const safety = validatePublicHttpUrl(rawUrl, {
-        allowImplicitHttps: false,
-        allowedProtocols: ['https:', 'http:'],
-        allowedPorts: ['80', '443'],
-        maxLength: 8192
-    });
-    if (!safety.ok) {
-        return safety.reason;
-    }
-
-    try {
-        return new URL(rawUrl);
-    } catch {
-        return '图片 URL 格式无效。';
-    }
 }
 
 function looksLikeActiveMarkup(buffer: Buffer): boolean {
