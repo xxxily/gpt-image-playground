@@ -6,6 +6,7 @@
     "type": "module",
     "scripts": {
         "build": "tsc -p tsconfig.json",
+        "typecheck": "tsc --noEmit",
         "dev": "node --watch dist/index.js",
         "start": "node dist/index.js",
         "test": "npm run build && node --test dist/__tests__/*.test.js",
@@ -18,15 +19,15 @@
         "hatchet:live-verify": "npm run build && node dist/hatchet/live-verify.js"
     },
     "dependencies": {
-        "@grpc/grpc-js": "^1.14.3",
-        "@hatchet-dev/typescript-sdk": "1.23.1",
-        "zod": "^4.4.3"
+        "@grpc/grpc-js": "^1.14.7",
+        "@hatchet-dev/typescript-sdk": "^1.53.1",
+        "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/node": "^20.19.41",
+        "@types/node": "^22.20.8",
         "typescript": "^5.9.3"
     },
     "engines": {
-        "node": ">=20.0.0"
+        "node": ">=22.0.0"
     }
 }

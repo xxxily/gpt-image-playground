@@ -269,6 +269,75 @@ test('simulated worker crash preserves task record and reschedules retry', async
     await waitForTask(runtime, accepted.taskId, 'succeeded');
 });
 
+test('runtime bounds in-memory task store by evicting oldest terminal tasks', async () => {
+    const assetRootDir = await mkdtemp(join(tmpdir(), 'gpt-image-task-bounded-'));
+    try {
+        const runtime = new ManagedTaskRuntime({ assetRootDir, maxTasks: 3, maxAssets: 3 });
+        const ids: string[] = [];
+        for (let index = 0; index < 5; index += 1) {
+            const accepted = runtime.createTask(
+                sampleTaskRequest({
+                    idempotencyKey: `bounded-${index}`,
+                    clientContext: { appInstanceId: 'app-test', clientTaskId: `bounded-${index}`, source: 'web' }
+                })
+            );
+            ids.push(accepted.taskId);
+            await waitForTask(runtime, accepted.taskId, 'succeeded');
+        }
+
+        const stats = runtime.getStoreStats();
+        assert.equal(stats.tasks <= 3, true);
+        assert.equal(stats.idempotencyKeys <= 3, true);
+        assert.equal(stats.storedAssets <= 3, true);
+        assert.equal(runtime.getTask(ids[0]), undefined);
+        assert.equal(runtime.getTask(ids[1]), undefined);
+        assert.equal(runtime.getTask(ids[4])?.status, 'succeeded');
+    } finally {
+        await rm(assetRootDir, { recursive: true, force: true });
+    }
+});
+
+test('runtime rejects new tasks with queue_full when all bounded slots are active', () => {
+    const runtime = new ManagedTaskRuntime({
+        maxTasks: 2,
+        endpointConcurrency: { fp_gateway_example: 0 },
+        defaultEndpointConcurrency: 0
+    });
+    runtime.createTask(sampleTaskRequest({ idempotencyKey: 'active-1' }));
+    runtime.createTask(sampleTaskRequest({ idempotencyKey: 'active-2' }));
+
+    assert.throws(() => runtime.createTask(sampleTaskRequest({ idempotencyKey: 'active-3' })), {
+        code: 'queue_full'
+    });
+});
+
+test('runtime evicts expired terminal tasks after taskRetentionMs', async () => {
+    const assetRootDir = await mkdtemp(join(tmpdir(), 'gpt-image-task-ttl-'));
+    try {
+        const runtime = new ManagedTaskRuntime({
+            assetRootDir,
+            taskRetentionMs: 25,
+            resultRetentionMs: 25
+        });
+        const first = runtime.createTask(sampleTaskRequest({ idempotencyKey: 'ttl-task-1' }));
+        await waitForTask(runtime, first.taskId, 'succeeded');
+
+        await new Promise((resolve) => setTimeout(resolve, 40));
+
+        assert.equal(runtime.getTask(first.taskId), undefined);
+        assert.equal(runtime.listTaskSummaries().tasks.length, 0);
+
+        // Once expired and evicted, the idempotency key can be accepted again cleanly.
+        const second = runtime.createTask(
+            sampleTaskRequest({ idempotencyKey: 'ttl-task-1', prompt: 'Fresh prompt after expiry' })
+        );
+        assert.notEqual(second.taskId, first.taskId);
+        await waitForTask(runtime, second.taskId, 'succeeded');
+    } finally {
+        await rm(assetRootDir, { recursive: true, force: true });
+    }
+});
+
 async function waitForTask(runtime: ManagedTaskRuntime, taskId: string, expectedStatus: string) {
     for (let index = 0; index < 400; index += 1) {
         const task = runtime.getTask(taskId);

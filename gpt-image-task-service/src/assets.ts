@@ -1,6 +1,7 @@
+import { timingSafeStringEqual } from './auth.js';
 import { ManagedTaskErrorCode } from './types.js';
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -9,6 +10,7 @@ export type LocalFileAssetStoreOptions = {
     downloadBaseUrl?: string;
     retentionMs?: number;
     maxOutputAssetBytes?: number;
+    maxAssets?: number;
 };
 
 export type StoredLocalAsset = {
@@ -40,6 +42,7 @@ export type LocalAssetStoreSummary = {
     provider: 'local-filesystem';
     rootDir: string;
     storedAssets: number;
+    maxStoredAssets: number;
     retentionHours: number;
     maxOutputAssetBytes: number;
     s3CompatibleAvailable: false;
@@ -65,12 +68,14 @@ export class LocalFileAssetStore {
     private readonly downloadBaseUrl: string;
     private readonly retentionMs: number;
     private readonly maxOutputAssetBytes: number;
+    private readonly maxAssets: number;
 
     constructor(options: LocalFileAssetStoreOptions = {}) {
         this.rootDir = options.rootDir ?? join(tmpdir(), 'gpt-image-task-service-assets');
         this.downloadBaseUrl = trimTrailingSlash(options.downloadBaseUrl ?? '');
-        this.retentionMs = options.retentionMs ?? 24 * 60 * 60 * 1000;
-        this.maxOutputAssetBytes = options.maxOutputAssetBytes ?? 25 * 1024 * 1024;
+        this.retentionMs = Math.max(1, Math.trunc(options.retentionMs ?? 24 * 60 * 60 * 1000));
+        this.maxOutputAssetBytes = Math.max(1, Math.trunc(options.maxOutputAssetBytes ?? 25 * 1024 * 1024));
+        this.maxAssets = Math.max(1, Math.trunc(options.maxAssets ?? 1_000));
     }
 
     async saveTextOutput(input: {
@@ -90,13 +95,16 @@ export class LocalFileAssetStore {
         }
 
         const now = Date.now();
+        this.pruneExpired(now);
+        this.evictToCapacity(this.maxAssets - 1);
+
         const assetId = `asset_${randomUUID()}`;
         const outputId = `out_${randomUUID()}`;
         const filename = sanitizeFilename(input.filename);
         const taskDir = join(this.rootDir, sanitizePathSegment(input.taskId));
         const filePath = join(taskDir, `${assetId}-${filename}`);
         const sha256 = createHash('sha256').update(body).digest('hex');
-        const downloadToken = randomUUID().replaceAll('-', '');
+        const downloadToken = randomBytes(32).toString('hex');
         const expiresAt = new Date(now + this.retentionMs).toISOString();
 
         await mkdir(taskDir, { recursive: true });
@@ -123,15 +131,17 @@ export class LocalFileAssetStore {
 
     async getDownload(assetId: string, token: string | null): Promise<LocalAssetDownload> {
         const asset = this.assets.get(assetId);
-        if (!asset || !token || token !== asset.downloadToken) {
+        if (!asset || !token || !timingSafeStringEqual(token, asset.downloadToken)) {
             throw new AssetStorageError('task_not_found', 'Result asset is not available.', false);
         }
         if (Date.parse(asset.expiresAt) <= Date.now()) {
+            this.removeAsset(assetId, asset);
             throw new AssetStorageError('asset_retention_expired', 'Result asset retention has expired.', false);
         }
 
         const fileStat = await stat(asset.filePath).catch(() => undefined);
         if (!fileStat?.isFile()) {
+            this.assets.delete(assetId);
             throw new AssetStorageError('asset_download_failed', 'Result asset file is missing.', false);
         }
 
@@ -145,11 +155,24 @@ export class LocalFileAssetStore {
         };
     }
 
+    pruneExpired(now = Date.now()): number {
+        let removed = 0;
+        for (const [assetId, asset] of this.assets.entries()) {
+            if (Date.parse(asset.expiresAt) <= now) {
+                this.removeAsset(assetId, asset);
+                removed += 1;
+            }
+        }
+        return removed;
+    }
+
     summary(): LocalAssetStoreSummary {
+        this.pruneExpired();
         return {
             provider: 'local-filesystem',
             rootDir: this.rootDir,
             storedAssets: this.assets.size,
+            maxStoredAssets: this.maxAssets,
             retentionHours: Math.round((this.retentionMs / (60 * 60 * 1000)) * 100) / 100,
             maxOutputAssetBytes: this.maxOutputAssetBytes,
             s3CompatibleAvailable: false,
@@ -164,6 +187,20 @@ export class LocalFileAssetStore {
                 'signedUrlExpiresSeconds'
             ]
         };
+    }
+
+    private evictToCapacity(targetMaxSize: number): void {
+        while (this.assets.size > targetMaxSize) {
+            const oldestEntry = this.assets.entries().next().value;
+            if (!oldestEntry) break;
+            const [assetId, asset] = oldestEntry;
+            this.removeAsset(assetId, asset);
+        }
+    }
+
+    private removeAsset(assetId: string, asset: StoredLocalAsset): void {
+        this.assets.delete(assetId);
+        void unlink(asset.filePath).catch(() => undefined);
     }
 }
 

@@ -20,6 +20,9 @@ import { validatePublicHttpBaseUrl } from './url-safety.js';
 import { createHash, randomUUID } from 'node:crypto';
 
 const TERMINAL_STATUSES = new Set(['succeeded', 'failed', 'cancelled', 'expired']);
+const DEFAULT_MAX_TASKS = 2_000;
+const DEFAULT_TASK_RETENTION_MS = 24 * 60 * 60 * 1000;
+const MAX_EVENTS_PER_TASK = 100;
 
 export type RuntimeOptions = {
     baseUrl?: string;
@@ -27,6 +30,9 @@ export type RuntimeOptions = {
     assetRootDir?: string;
     resultRetentionMs?: number;
     maxOutputAssetBytes?: number;
+    maxAssets?: number;
+    maxTasks?: number;
+    taskRetentionMs?: number;
     endpointConcurrency?: Record<string, number>;
     defaultEndpointConcurrency?: number;
     maxAttempts?: number;
@@ -76,10 +82,18 @@ export class EndpointLimiter {
         this.active.set(key, (this.active.get(key) ?? 0) + 1);
         void entry.run().finally(() => {
             const active = Math.max(0, (this.active.get(key) ?? 1) - 1);
-            this.active.set(key, active);
-            const next = this.queues.get(key)?.shift();
+            const queue = this.queues.get(key);
+            const next = queue?.shift();
             if (next) {
+                this.active.set(key, active);
                 this.start(key, next);
+            } else if (active === 0) {
+                this.active.delete(key);
+                if (!queue || queue.length === 0) {
+                    this.queues.delete(key);
+                }
+            } else {
+                this.active.set(key, active);
             }
         });
     }
@@ -94,11 +108,18 @@ export class ManagedTaskRuntime {
     private readonly baseUrl: string;
     private readonly assetStore: LocalFileAssetStore;
     private readonly maxAttempts: number;
+    private readonly maxTasks: number;
+    private readonly taskRetentionMs: number;
     private retryPolicy: ManagedTaskRetryPolicy;
 
     constructor(options: RuntimeOptions = {}) {
         this.baseUrl = options.baseUrl ?? 'http://localhost:8787';
         this.maxAttempts = options.maxAttempts ?? 2;
+        this.maxTasks = Math.max(1, Math.trunc(options.maxTasks ?? DEFAULT_MAX_TASKS));
+        this.taskRetentionMs = Math.max(
+            1,
+            Math.trunc(options.taskRetentionMs ?? options.resultRetentionMs ?? DEFAULT_TASK_RETENTION_MS)
+        );
         this.limiter = new EndpointLimiter(options.endpointConcurrency ?? {}, options.defaultEndpointConcurrency ?? 1);
         this.assetStore =
             options.assetStore ??
@@ -106,28 +127,40 @@ export class ManagedTaskRuntime {
                 rootDir: options.assetRootDir,
                 downloadBaseUrl: options.baseUrl,
                 retentionMs: options.resultRetentionMs,
-                maxOutputAssetBytes: options.maxOutputAssetBytes
+                maxOutputAssetBytes: options.maxOutputAssetBytes,
+                maxAssets: options.maxAssets
             });
         this.retryPolicy = normalizeRetryPolicy(options.retryPolicy, this.maxAttempts);
     }
 
     createTask(request: ManagedGenerationTaskRequest): ManagedGenerationTaskAccepted {
         this.validateTaskRequest(request);
+        const nowMs = Date.now();
+        this.pruneExpired(nowMs);
         const requestHash = hashRequestForIdempotency(request);
         const existingTaskId = this.idempotency.get(request.idempotencyKey);
         if (existingTaskId) {
-            const existing = this.mustGetTask(existingTaskId);
-            if (existing.requestHash !== requestHash) {
-                throw taskError(
-                    'idempotency_conflict',
-                    'Idempotency key was already used with a different request.',
-                    false
-                );
+            const existing = this.tasks.get(existingTaskId);
+            if (existing && !this.isExpiredTerminalTask(existing, nowMs)) {
+                if (existing.requestHash !== requestHash) {
+                    throw taskError(
+                        'idempotency_conflict',
+                        'Idempotency key was already used with a different request.',
+                        false
+                    );
+                }
+                return this.toAccepted(existing);
             }
-            return this.toAccepted(existing);
+            if (existing) {
+                this.evictTask(existingTaskId, existing);
+            } else {
+                this.idempotency.delete(request.idempotencyKey);
+            }
         }
 
-        const now = new Date().toISOString();
+        this.ensureTaskCapacity(nowMs);
+
+        const now = new Date(nowMs).toISOString();
         const taskId = `mgt_${randomUUID()}`;
         const record: TaskRecord = {
             taskId,
@@ -154,7 +187,12 @@ export class ManagedTaskRuntime {
 
     getTask(taskId: string): ManagedGenerationTaskStatusResponse | undefined {
         const record = this.tasks.get(taskId);
-        return record ? this.toStatus(record) : undefined;
+        if (!record) return undefined;
+        if (this.isExpiredTerminalTask(record, Date.now())) {
+            this.evictTask(taskId, record);
+            return undefined;
+        }
+        return this.toStatus(record);
     }
 
     queryTasks(taskIds: string[]): {
@@ -240,6 +278,7 @@ export class ManagedTaskRuntime {
     }
 
     listTaskSummaries(limit = 100): { tasks: ManagedTaskAdminSummary[]; requestedAt: string } {
+        this.pruneExpired();
         const boundedLimit = Math.min(Math.max(Math.trunc(limit) || 100, 1), 500);
         return {
             tasks: [...this.tasks.values()]
@@ -247,6 +286,37 @@ export class ManagedTaskRuntime {
                 .slice(0, boundedLimit)
                 .map((record) => this.toAdminSummary(record)),
             requestedAt: new Date().toISOString()
+        };
+    }
+
+    pruneExpired(nowMs = Date.now()): { evictedTasks: number; evictedAssets: number } {
+        let evictedTasks = 0;
+        for (const [endpointKey, untilMs] of this.endpointBackoffUntil.entries()) {
+            if (untilMs <= nowMs) {
+                this.endpointBackoffUntil.delete(endpointKey);
+            }
+        }
+        for (const [taskId, record] of this.tasks.entries()) {
+            if (this.isExpiredTerminalTask(record, nowMs)) {
+                this.evictTask(taskId, record);
+                evictedTasks += 1;
+            }
+        }
+        const evictedAssets = this.assetStore.pruneExpired(nowMs);
+        return { evictedTasks, evictedAssets };
+    }
+
+    getStoreStats(): {
+        tasks: number;
+        maxTasks: number;
+        idempotencyKeys: number;
+        storedAssets: number;
+    } {
+        return {
+            tasks: this.tasks.size,
+            maxTasks: this.maxTasks,
+            idempotencyKeys: this.idempotency.size,
+            storedAssets: this.assetStore.summary().storedAssets
         };
     }
 
@@ -567,6 +637,9 @@ export class ManagedTaskRuntime {
             createdAt: new Date().toISOString(),
             safeMessage
         });
+        if (record.events.length > MAX_EVENTS_PER_TASK) {
+            record.events.splice(0, record.events.length - MAX_EVENTS_PER_TASK);
+        }
     }
 
     private appendAudit(action: string, targetType: string, targetId: string, metadata: Record<string, unknown>): void {
@@ -703,7 +776,49 @@ export class ManagedTaskRuntime {
         if (!record) {
             throw taskError('task_not_found', 'Task not found.', false);
         }
+        if (this.isExpiredTerminalTask(record, Date.now())) {
+            this.evictTask(taskId, record);
+            throw taskError('task_not_found', 'Task not found.', false);
+        }
         return record;
+    }
+
+    private isExpiredTerminalTask(record: TaskRecord, nowMs: number): boolean {
+        if (!TERMINAL_STATUSES.has(record.status)) return false;
+        const retentionAnchor = Date.parse(record.completedAt ?? record.updatedAt);
+        if (Number.isFinite(retentionAnchor) && retentionAnchor + this.taskRetentionMs <= nowMs) {
+            return true;
+        }
+        if (record.expiresAt) {
+            const explicitExpiry = Date.parse(record.expiresAt);
+            if (Number.isFinite(explicitExpiry) && explicitExpiry <= nowMs) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private ensureTaskCapacity(nowMs: number): void {
+        if (this.tasks.size < this.maxTasks) return;
+        this.pruneExpired(nowMs);
+        if (this.tasks.size < this.maxTasks) return;
+
+        for (const [taskId, record] of this.tasks.entries()) {
+            if (!TERMINAL_STATUSES.has(record.status)) continue;
+            this.evictTask(taskId, record);
+            if (this.tasks.size < this.maxTasks) return;
+        }
+
+        if (this.tasks.size >= this.maxTasks) {
+            throw taskError('queue_full', 'In-memory task store capacity limit reached; retry later.', true);
+        }
+    }
+
+    private evictTask(taskId: string, record: TaskRecord): void {
+        this.tasks.delete(taskId);
+        if (this.idempotency.get(record.idempotencyKey) === taskId) {
+            this.idempotency.delete(record.idempotencyKey);
+        }
     }
 }
 

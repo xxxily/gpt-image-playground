@@ -20,12 +20,19 @@ export async function readJsonBody(request: IncomingMessage, maxBytes = 1024 * 1
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function sendJson(response: ServerResponse, statusCode: number, value: unknown): void {
+export function sendJson(
+    response: ServerResponse,
+    statusCode: number,
+    value: unknown,
+    extraHeaders?: Record<string, string>
+): void {
     const body = JSON.stringify(value);
     response.writeHead(statusCode, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
-        'content-length': Buffer.byteLength(body)
+        'x-content-type-options': 'nosniff',
+        'content-length': Buffer.byteLength(body),
+        ...extraHeaders
     });
     response.end(body);
 }

@@ -52,6 +52,7 @@ Phase 6 is a P0 acceptance and regression layer over the mock runtime. Real prov
 
 ```bash
 npm install
+npm run typecheck
 npm run build
 npm test
 npm run smoke
@@ -59,24 +60,37 @@ npm run phase6:drill
 npm run start
 ```
 
-The service listens on `TASK_SERVICE_PORT` or `8787`.
+The service listens on `HOST` (or `TASK_SERVICE_HOST`, defaulting to `127.0.0.1`) and `TASK_SERVICE_PORT` (defaulting to `8787`).
+
+## Security & Authentication Contract
+
+- Only `GET /healthz` and `GET /health` are unauthenticated liveness probes.
+- All `/v1/tasks/*`, `/v1/admin/*`, and `/v1/assets/*/download` endpoints require `Authorization: Bearer <token>` verified via `crypto.timingSafeEqual`.
+- Configure either:
+  - Distinct static tokens: `TASK_SERVICE_AUTH_TOKEN` (runtime plane: `/v1/tasks/*`, `/v1/assets/*`), `TASK_SERVICE_ADMIN_TOKEN` (admin plane: `/v1/admin/*` summary & policy), and optionally `TASK_SERVICE_OWNER_TOKEN` (admin plane including `visibility=full` diagnostics); or
+  - `TASK_SERVICE_AUTH_SECRET` (>= 32 bytes) to verify HMAC-SHA256 signed role tokens (`tsv1.<base64url-payload>.<base64url-sig>`) carrying `{ role: "runtime" | "admin" | "owner", iat, exp }`.
+- In non-test environments (`NODE_ENV !== "test"`), missing, weak, or duplicated credentials fail closed at startup.
+- Plaintext `x-managed-task-admin-role` headers are ignored; `visibility=full` is only granted to verified `owner` tokens.
+- The fault-injection route `/v1/admin/test/simulate-worker-crash` has been removed from HTTP routing and returns `404`.
+- The container image runs on Node 22 LTS as non-root user `tasksvc` and defaults to `HOST=127.0.0.1` (override explicitly via environment variables when binding to an internal bridge/network).
 
 ## Phase 2 API Notes
 
 ```bash
-curl http://localhost:8787/v1/admin/health
-curl http://localhost:8787/v1/admin/capabilities
-curl http://localhost:8787/v1/admin/queues
-curl http://localhost:8787/v1/admin/tasks
-curl "http://localhost:8787/v1/admin/tasks/<taskId>?visibility=summary"
-curl -H "x-managed-task-admin-role: owner" "http://localhost:8787/v1/admin/tasks/<taskId>?visibility=full"
-curl http://localhost:8787/v1/admin/audit-events
-curl http://localhost:8787/v1/admin/retry-policy
+curl http://127.0.0.1:8787/healthz
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" http://127.0.0.1:8787/v1/admin/health
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" http://127.0.0.1:8787/v1/admin/capabilities
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" http://127.0.0.1:8787/v1/admin/queues
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" http://127.0.0.1:8787/v1/admin/tasks
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" "http://127.0.0.1:8787/v1/admin/tasks/<taskId>?visibility=summary"
+curl -H "Authorization: Bearer $TASK_SERVICE_OWNER_TOKEN" "http://127.0.0.1:8787/v1/admin/tasks/<taskId>?visibility=full"
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" http://127.0.0.1:8787/v1/admin/audit-events
+curl -H "Authorization: Bearer $TASK_SERVICE_ADMIN_TOKEN" http://127.0.0.1:8787/v1/admin/retry-policy
 ```
 
-Successful mock tasks write result assets under the service-owned local filesystem root. Download URLs are served through `/v1/assets/{assetId}/download?token=...`; callers should use the manifest URL instead of reading the local directory directly.
+Successful mock tasks write result assets under the service-owned local filesystem root. Download URLs are served through `/v1/assets/{assetId}/download?token=...` and require both runtime Bearer authentication and a valid per-asset download token (verified in constant time); callers should use the manifest URL instead of reading the local directory directly.
 
-`visibility=full` requires the `x-managed-task-admin-role: owner` header. Summary visibility is intended for regular admin surfaces and does not include execution credentials, raw provider URLs, raw prompts, or download tokens. Full diagnostics add troubleshooting context, but still redact `keyEnvelope` and any direct download URL token values.
+`visibility=full` requires a verified `owner` token (`TASK_SERVICE_OWNER_TOKEN` or an HMAC-signed token with `role: "owner"`). Summary visibility is intended for regular admin surfaces and does not include execution credentials, raw provider URLs, raw prompts, or download tokens. Full diagnostics add troubleshooting context, but still redact `keyEnvelope` and any direct download URL token values.
 
 The task service applies its own URL safety checks for provider base URLs. The current App must still keep its independent task-service URL validation and same-origin result download restrictions; the two checks are intentionally defense-in-depth rather than interchangeable.
 
