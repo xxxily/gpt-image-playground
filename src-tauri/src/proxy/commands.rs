@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::path::Path;
 
 use tauri::ipc::Channel;
@@ -5,26 +6,34 @@ use tauri::Manager;
 use tauri::State;
 use tokio::fs;
 
-use crate::proxy::error::ProxyError;
 use crate::proxy::batch_plan::{BatchPlanRequest, BatchPlanResponse};
+use crate::proxy::dispatch;
+use crate::proxy::error::ProxyError;
 use crate::proxy::local_image::{
-    image_base_dir, resolve_image_path, resolve_storage_base_dir, validate_filename,
+    delete_safe_image_in_dir, get_authorized_storage_dir, image_base_dir,
+    resolve_existing_image_path, resolve_storage_base_dir, set_authorized_storage_dir,
+    validate_image_filename, write_safe_image_bytes_in_dir, MAX_SAVE_IMAGE_BYTES,
 };
 use crate::proxy::prompt_polish::{PromptPolishRequest, PromptPolishResponse};
 use crate::proxy::remote_image::fetch_remote_image_with_proxy_check;
 use crate::proxy::s3::{S3GetResponse, S3HeadResponse};
 use crate::proxy::types::{
-    DesktopProxyConfig, ProxyImageMode, ProxyImagesRequest, ProxyImagesResponse, ProxyProvider,
-    ProxyProviderModelsRequest, ProxyProviderModelsResponse, ProxyVisionTextRequest,
-    ProxyVisionTextResponse,
+    DesktopProxyConfig, ProxyImagesRequest, ProxyImagesResponse, ProxyProviderModelsRequest,
+    ProxyProviderModelsResponse, ProxyVisionTextRequest, ProxyVisionTextResponse,
 };
 use crate::proxy::ProxyState;
 
 fn log_image_debug(request: &ProxyImagesRequest, command: &str) {
     if request.debug_mode {
+        let protocol = request
+            .endpoint
+            .as_ref()
+            .and_then(|e| e.protocol.as_deref())
+            .or(request.protocol.as_deref())
+            .unwrap_or("legacy");
         log::info!(
             target: "desktop_proxy",
-            "{command}: provider={:?} mode={:?} streaming={} proxyMode={}",
+            "{command}: protocol={protocol} provider={:?} mode={:?} streaming={} proxyMode={}",
             request.provider,
             request.mode,
             request.enable_streaming,
@@ -62,16 +71,7 @@ pub async fn proxy_images(
 ) -> Result<ProxyImagesResponse, ProxyError> {
     log_image_debug(&request, "proxy_images");
     let client = state.client_for_config(&request.proxy_config)?;
-
-    match request.provider {
-        ProxyProvider::Google => match request.mode {
-            ProxyImageMode::Generate => crate::proxy::gemini::generate(&client, &request).await,
-            ProxyImageMode::Edit => crate::proxy::gemini::edit(&client, &request).await,
-        },
-        ProxyProvider::Openai | ProxyProvider::Sensenova | ProxyProvider::Seedream => {
-            crate::proxy::openai::proxy_images(&client, request).await
-        }
-    }
+    dispatch::dispatch_images(&client, request).await
 }
 
 #[derive(serde::Serialize)]
@@ -88,16 +88,8 @@ pub async fn proxy_images_streaming(
     state: State<'_, ProxyState>,
 ) -> Result<(), ProxyError> {
     log_image_debug(&request, "proxy_images_streaming");
-
-    if !matches!(request.provider, ProxyProvider::Openai) {
-        return Err(ProxyError::bad_request(
-            "流式预览当前仅支持 OpenAI，请关闭流式预览后重试。",
-        ));
-    }
-
     let client = state.client_for_config(&request.proxy_config)?;
-
-    crate::proxy::openai_streaming::proxy_images_streaming(&client, &request, channel).await
+    dispatch::dispatch_images_streaming(&client, request, channel).await
 }
 
 #[tauri::command]
@@ -107,8 +99,7 @@ pub async fn proxy_prompt_polish(
 ) -> Result<PromptPolishResponse, ProxyError> {
     log_prompt_debug(&request);
     let client = state.client_for_config(&request.proxy_config)?;
-
-    crate::proxy::prompt_polish::prompt_polish(&client, request).await
+    dispatch::dispatch_prompt_polish(&client, request).await
 }
 
 #[tauri::command]
@@ -118,8 +109,7 @@ pub async fn proxy_batch_plan(
 ) -> Result<BatchPlanResponse, ProxyError> {
     log_batch_plan_debug(&request);
     let client = state.client_for_config(&request.proxy_config)?;
-
-    crate::proxy::batch_plan::batch_plan(&client, request).await
+    dispatch::dispatch_batch_plan(&client, request).await
 }
 
 #[derive(serde::Serialize)]
@@ -149,7 +139,7 @@ pub async fn proxy_image_to_text(
 ) -> Result<ProxyVisionTextResponse, ProxyError> {
     log_vision_text_debug(&request, "proxy_image_to_text");
     let client = state.client_for_config(&request.proxy_config)?;
-    crate::proxy::vision_text::proxy_image_to_text(&client, request).await
+    dispatch::dispatch_vision_text(&client, request).await
 }
 
 #[tauri::command]
@@ -160,7 +150,7 @@ pub async fn proxy_image_to_text_streaming(
 ) -> Result<(), ProxyError> {
     log_vision_text_debug(&request, "proxy_image_to_text_streaming");
     let client = state.client_for_config(&request.proxy_config)?;
-    crate::proxy::vision_text::proxy_image_to_text_streaming(&client, request, channel).await
+    dispatch::dispatch_vision_text_streaming(&client, request, channel).await
 }
 
 #[tauri::command]
@@ -192,6 +182,23 @@ pub struct RemoteImageResponse {
 #[tauri::command]
 pub fn get_default_image_storage_dir(app: tauri::AppHandle) -> Result<String, ProxyError> {
     Ok(image_base_dir(&app)?.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn get_authorized_image_storage_dir(
+    app: tauri::AppHandle,
+) -> Result<Option<String>, ProxyError> {
+    Ok(get_authorized_storage_dir(&app)?
+        .map(|dir| dir.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+pub fn set_authorized_image_storage_dir(
+    path: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<Option<String>, ProxyError> {
+    Ok(set_authorized_storage_dir(&app, path.as_deref())?
+        .map(|dir| dir.to_string_lossy().to_string()))
 }
 
 #[tauri::command]
@@ -270,15 +277,9 @@ pub async fn serve_local_image(
     custom_storage_path: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<Vec<u8>, ProxyError> {
-    validate_filename(&filename)?;
-    let image_path = resolve_image_path(&app, &filename, custom_storage_path.as_deref())?;
+    let image_path = resolve_existing_image_path(&app, &filename, custom_storage_path.as_deref())?;
 
-    let file_path = Path::new(&image_path);
-    if !file_path.exists() {
-        return Err(ProxyError::bad_request("Image not found."));
-    }
-
-    fs::read(file_path)
+    fs::read(&image_path)
         .await
         .map_err(|e| ProxyError::network(format!("Failed to read image: {e}")))
 }
@@ -289,6 +290,7 @@ pub async fn delete_local_images(
     custom_storage_path: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<Vec<ImageDeletionResult>, ProxyError> {
+    let base_dir = resolve_storage_base_dir(&app, custom_storage_path.as_deref())?;
     let mut results = Vec::new();
 
     for filename in filenames {
@@ -301,31 +303,16 @@ pub async fn delete_local_images(
             continue;
         }
 
-        match validate_filename(&filename) {
-            Ok(()) => {}
-            Err(e) => {
-                results.push(ImageDeletionResult {
-                    filename: filename.clone(),
-                    success: false,
-                    error: Some(e.to_string()),
-                });
-                continue;
-            }
-        }
-
-        let image_path = resolve_image_path(&app, &filename, custom_storage_path.as_deref())?;
-        let file_path = Path::new(&image_path);
-
-        if !file_path.exists() {
+        if let Err(e) = validate_image_filename(&filename) {
             results.push(ImageDeletionResult {
                 filename: filename.clone(),
                 success: false,
-                error: Some("File not found.".to_string()),
+                error: Some(e.to_string()),
             });
             continue;
         }
 
-        match fs::remove_file(file_path).await {
+        match delete_safe_image_in_dir(&base_dir, &filename) {
             Ok(()) => {
                 results.push(ImageDeletionResult {
                     filename: filename.clone(),
@@ -337,7 +324,7 @@ pub async fn delete_local_images(
                 results.push(ImageDeletionResult {
                     filename: filename.clone(),
                     success: false,
-                    error: Some(format!("Failed to delete file: {e}")),
+                    error: Some(e.to_string()),
                 });
             }
         }
@@ -361,25 +348,10 @@ pub async fn save_local_image(
     custom_storage_path: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<SaveToDownloadsResult, ProxyError> {
-    validate_filename(&filename)?;
-
-    const MAX_SAVE_BYTES: usize = 50 * 1024 * 1024;
-    if bytes.len() > MAX_SAVE_BYTES {
-        return Err(ProxyError::bad_request("Image file too large (max 50MB)."));
-    }
-
+    validate_image_filename(&filename)?;
     let base_dir = resolve_storage_base_dir(&app, custom_storage_path.as_deref())?;
-    if !base_dir.exists() {
-        fs::create_dir_all(&base_dir)
-            .await
-            .map_err(|e| ProxyError::network(format!("Failed to create image directory: {e}")))?;
-    }
-
-    let final_filename = collision_safe_filename(&base_dir, &filename);
-    let file_path = base_dir.join(&final_filename);
-    fs::write(&file_path, bytes)
-        .await
-        .map_err(|e| ProxyError::network(format!("Failed to save image: {e}")))?;
+    let (file_path, final_filename) =
+        write_safe_image_bytes_in_dir(&base_dir, &filename, &bytes, MAX_SAVE_IMAGE_BYTES)?;
 
     Ok(SaveToDownloadsResult {
         path: file_path.to_string_lossy().to_string(),
@@ -394,6 +366,7 @@ pub struct SaveToDownloadsResult {
     pub filename: String,
 }
 
+#[cfg(test)]
 fn collision_safe_filename(base_dir: &Path, filename: &str) -> String {
     let target = base_dir.join(filename);
     if !target.exists() {
@@ -425,35 +398,18 @@ pub async fn save_image_to_downloads(
     bytes: Vec<u8>,
     app: tauri::AppHandle,
 ) -> Result<SaveToDownloadsResult, ProxyError> {
-    validate_filename(&filename)?;
-
-    const MAX_SAVE_BYTES: usize = 50 * 1024 * 1024;
-    if bytes.len() > MAX_SAVE_BYTES {
-        return Err(ProxyError::bad_request("图片文件过大（最大 50MB）。"));
-    }
+    validate_image_filename(&filename)?;
 
     let download_dir = app
         .path()
         .download_dir()
         .map_err(|e| ProxyError::network(format!("无法获取下载目录: {e}")))?;
 
-    if !download_dir.exists() {
-        fs::create_dir_all(&download_dir).await.map_err(|e| {
-            ProxyError::network(format!("Failed to create download directory: {e}"))
-        })?;
-    }
-
-    let final_filename = collision_safe_filename(&download_dir, &filename);
-    let file_path = download_dir.join(&final_filename);
-
-    fs::write(&file_path, bytes)
-        .await
-        .map_err(|e| ProxyError::network(format!("Failed to save to downloads: {e}")))?;
-
-    let path = file_path.to_string_lossy().to_string();
+    let (file_path, final_filename) =
+        write_safe_image_bytes_in_dir(&download_dir, &filename, &bytes, MAX_SAVE_IMAGE_BYTES)?;
 
     Ok(SaveToDownloadsResult {
-        path,
+        path: file_path.to_string_lossy().to_string(),
         filename: final_filename,
     })
 }
@@ -463,7 +419,7 @@ pub async fn proxy_video_create(
     request: crate::proxy::video::ProxyVideoCreateRequest,
     state: State<'_, ProxyState>,
 ) -> Result<crate::proxy::video::ProxyVideoSubmitResponse, ProxyError> {
-    crate::proxy::video::proxy_video_create(&state, request)
+    dispatch::dispatch_video_create(&state, request).await
 }
 
 #[tauri::command]
@@ -471,7 +427,7 @@ pub async fn proxy_video_poll(
     request: crate::proxy::video::ProxyVideoPollRequest,
     state: State<'_, ProxyState>,
 ) -> Result<crate::proxy::video::ProxyVideoPollResponse, ProxyError> {
-    crate::proxy::video::proxy_video_poll(&state, request)
+    dispatch::dispatch_video_poll(&state, request).await
 }
 
 #[tauri::command]
@@ -479,7 +435,7 @@ pub async fn proxy_video_download(
     request: crate::proxy::video::ProxyVideoDownloadRequest,
     state: State<'_, ProxyState>,
 ) -> Result<crate::proxy::video::ProxyVideoDownloadResponse, ProxyError> {
-    crate::proxy::video::proxy_video_download(&state, request)
+    dispatch::dispatch_video_download(&state, request).await
 }
 
 #[tauri::command]
@@ -487,7 +443,7 @@ pub async fn proxy_video_cancel(
     request: crate::proxy::video::ProxyVideoCancelRequest,
     state: State<'_, ProxyState>,
 ) -> Result<crate::proxy::video::ProxyVideoCancelResponse, ProxyError> {
-    crate::proxy::video::proxy_video_cancel(&state, request)
+    dispatch::dispatch_video_cancel(&state, request).await
 }
 
 #[cfg(test)]

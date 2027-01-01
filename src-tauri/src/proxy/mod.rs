@@ -1,8 +1,10 @@
-pub mod commands;
 pub mod batch_plan;
+pub mod commands;
+pub mod dispatch;
 pub mod error;
 pub mod gemini;
 pub mod local_image;
+pub mod model_specs;
 pub mod openai;
 pub mod openai_streaming;
 pub mod prompt_polish;
@@ -34,6 +36,7 @@ impl ProxyState {
 
     pub fn build_client(proxy_url: Option<&str>) -> Result<reqwest::Client, reqwest::Error> {
         let mut builder = reqwest::Client::builder()
+            .no_proxy()
             .connect_timeout(Duration::from_secs(20))
             .timeout(Duration::from_secs(180))
             .redirect(reqwest::redirect::Policy::none());

@@ -1,13 +1,14 @@
 mod account_secure_storage;
+mod external_url;
 mod proxy;
+mod secret_store;
 
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_clipboard_manager::init());
 
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_process::init());
@@ -35,6 +36,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             account_secure_storage::get_account_session_token,
             account_secure_storage::set_account_session_token,
+            secret_store::secret_store_get,
+            secret_store::secret_store_set,
+            secret_store::secret_store_delete,
+            secret_store::secret_store_clear_prefix,
+            external_url::open_external_url,
             proxy::commands::proxy_images,
             proxy::commands::proxy_images_streaming,
             proxy::commands::proxy_prompt_polish,
@@ -49,6 +55,8 @@ pub fn run() {
             proxy::commands::proxy_s3_put,
             proxy::commands::proxy_s3_delete,
             proxy::commands::get_default_image_storage_dir,
+            proxy::commands::get_authorized_image_storage_dir,
+            proxy::commands::set_authorized_image_storage_dir,
             proxy::commands::serve_local_image,
             proxy::commands::delete_local_images,
             proxy::commands::save_local_image,

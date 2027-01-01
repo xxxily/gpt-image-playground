@@ -8,7 +8,7 @@ const MAX_ACCOUNT_SESSION_TOKEN_BYTES: usize = 4 * 1024;
 static STORE_INITIALIZED: OnceLock<()> = OnceLock::new();
 static STORE_INITIALIZATION_LOCK: Mutex<()> = Mutex::new(());
 
-fn initialize_store() -> Result<(), String> {
+pub(crate) fn initialize_store() -> Result<(), String> {
     if STORE_INITIALIZED.get().is_some() {
         return Ok(());
     }

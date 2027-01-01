@@ -7,6 +7,7 @@ use tauri::ipc::Channel;
 
 use crate::proxy::commands::StreamingVisionTextEventPayload;
 use crate::proxy::error::ProxyError;
+use crate::proxy::gemini::{build_gemini_endpoint_url, GEMINI_DEFAULT_BASE_URL};
 use crate::proxy::security::validate_public_http_base_url;
 use crate::proxy::types::{ProxyImageFile, ProxyVisionTextRequest, ProxyVisionTextResponse};
 use crate::proxy::CONFIGURATION_REQUIRED_MESSAGE;
@@ -29,8 +30,11 @@ pub async fn proxy_image_to_text(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ProxyError::bad_request(CONFIGURATION_REQUIRED_MESSAGE))?;
     let uses_anthropic_messages = is_anthropic_request(&request);
+    let uses_gemini_generate_content = is_gemini_request(&request);
     let default_base_url = if uses_anthropic_messages {
         DEFAULT_ANTHROPIC_BASE_URL
+    } else if uses_gemini_generate_content {
+        GEMINI_DEFAULT_BASE_URL
     } else {
         DEFAULT_OPENAI_BASE_URL
     };
@@ -46,6 +50,8 @@ pub async fn proxy_image_to_text(
 
     let (text, structured, usage) = if uses_anthropic_messages {
         execute_anthropic_messages(client, &request, api_key, &base_url).await?
+    } else if uses_gemini_generate_content {
+        execute_gemini_generate_content(client, &request, api_key, &base_url).await?
     } else if request.api_compatibility == "chat-completions" {
         execute_chat_completions(client, &request, api_key, &base_url).await?
     } else {
@@ -76,8 +82,11 @@ pub async fn proxy_image_to_text_streaming(
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ProxyError::bad_request(CONFIGURATION_REQUIRED_MESSAGE))?;
     let uses_anthropic_messages = is_anthropic_request(&request);
+    let uses_gemini_generate_content = is_gemini_request(&request);
     let default_base_url = if uses_anthropic_messages {
         DEFAULT_ANTHROPIC_BASE_URL
+    } else if uses_gemini_generate_content {
+        GEMINI_DEFAULT_BASE_URL
     } else {
         DEFAULT_OPENAI_BASE_URL
     };
@@ -91,6 +100,14 @@ pub async fn proxy_image_to_text_streaming(
     )
     .await?;
 
+    let effective_compat = if uses_anthropic_messages {
+        "anthropic-messages"
+    } else if uses_gemini_generate_content {
+        "gemini-generate-content"
+    } else {
+        &request.api_compatibility
+    };
+
     send_channel_event(
         &channel,
         "meta",
@@ -99,13 +116,15 @@ pub async fn proxy_image_to_text_streaming(
             "providerInstanceId": request.provider_instance_id,
             "model": request.model,
             "taskType": request.task_type,
-            "apiCompatibility": if uses_anthropic_messages { "anthropic-messages" } else { &request.api_compatibility },
+            "apiCompatibility": effective_compat,
             "providerProtocol": request.provider_protocol.as_deref()
         }),
     )?;
 
     if uses_anthropic_messages {
         stream_anthropic_messages(client, &request, api_key, &base_url, channel).await
+    } else if uses_gemini_generate_content {
+        stream_gemini_generate_content(client, &request, api_key, &base_url, channel).await
     } else if request.api_compatibility == "chat-completions" {
         stream_chat_completions(client, &request, api_key, &base_url, channel).await
     } else {
@@ -148,6 +167,133 @@ fn is_anthropic_request(request: &ProxyVisionTextRequest) -> bool {
         request.provider_protocol.as_deref().map(str::trim),
         Some("anthropic-messages" | "anthropic-compatible-messages")
     )
+}
+
+fn is_gemini_request(request: &ProxyVisionTextRequest) -> bool {
+    matches!(
+        request.provider_kind.trim().to_ascii_lowercase().as_str(),
+        "google" | "google-gemini" | "gemini"
+    ) || matches!(
+        request
+            .provider_protocol
+            .as_deref()
+            .or(request.protocol.as_deref())
+            .map(str::trim),
+        Some("gemini-generate-content" | "google-gemini")
+    ) || request
+        .api_compatibility
+        .trim()
+        .eq_ignore_ascii_case("gemini-generate-content")
+}
+
+async fn execute_gemini_generate_content(
+    client: &reqwest::Client,
+    request: &ProxyVisionTextRequest,
+    api_key: &str,
+    base_url: &str,
+) -> Result<(String, Option<Value>, Option<Value>), ProxyError> {
+    let url = build_gemini_endpoint_url(base_url, &request.model, "generateContent", None)?;
+    let body = build_gemini_vision_body(request);
+    let response = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("x-goog-api-key", api_key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| ProxyError::network(error.to_string()))?;
+    let value = read_json_response(response, "图生文请求失败。").await?;
+    let text = extract_gemini_text(&value)
+        .ok_or_else(|| ProxyError::provider("图生文失败：模型未返回有效文本。", None))?;
+    let structured = parse_structured(&text, request);
+    let usage = value.get("usageMetadata").cloned();
+    Ok((text, structured, usage))
+}
+
+async fn stream_gemini_generate_content(
+    client: &reqwest::Client,
+    request: &ProxyVisionTextRequest,
+    api_key: &str,
+    base_url: &str,
+    channel: Channel<StreamingVisionTextEventPayload>,
+) -> Result<(), ProxyError> {
+    let url = build_gemini_endpoint_url(
+        base_url,
+        &request.model,
+        "streamGenerateContent",
+        Some("alt=sse"),
+    )?;
+    let body = build_gemini_vision_body(request);
+    let response = client
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .header("x-goog-api-key", api_key)
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| ProxyError::network(error.to_string()))?;
+
+    read_vision_text_stream(response, channel, request).await
+}
+
+fn build_gemini_vision_body(request: &ProxyVisionTextRequest) -> Value {
+    let mut parts = vec![json!({ "text": build_user_instruction(request) })];
+    for image in &request.images {
+        parts.push(json!({
+            "inlineData": {
+                "mimeType": image_mime_type(image),
+                "data": general_purpose::STANDARD.encode(&image.bytes)
+            }
+        }));
+    }
+
+    let mut generation_config = serde_json::Map::new();
+    generation_config.insert(
+        "maxOutputTokens".to_string(),
+        json!(normalized_max_output_tokens(request.max_output_tokens)),
+    );
+    if request.structured_output_enabled || request.response_format == "json_schema" {
+        generation_config.insert(
+            "responseMimeType".to_string(),
+            json!("application/json"),
+        );
+    }
+
+    json!({
+        "systemInstruction": {
+            "parts": [{ "text": build_system_instructions(request) }]
+        },
+        "contents": [{
+            "role": "user",
+            "parts": parts
+        }],
+        "generationConfig": Value::Object(generation_config)
+    })
+}
+
+fn extract_gemini_text(value: &Value) -> Option<String> {
+    let mut parts = Vec::new();
+    for candidate in value.get("candidates").and_then(Value::as_array).into_iter().flatten() {
+        for part in candidate
+            .get("content")
+            .and_then(|c| c.get("parts"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(text) = part.get("text").and_then(Value::as_str) {
+                if !text.is_empty() {
+                    parts.push(text);
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("").trim().to_string())
+    }
 }
 
 async fn execute_anthropic_messages(
@@ -587,6 +733,19 @@ fn handle_stream_block(
         return Ok(());
     }
 
+    if is_gemini_request(request) {
+        if let Some(delta) = extract_gemini_text(&data) {
+            if !delta.is_empty() {
+                text.push_str(&delta);
+                send_channel_event(channel, "text_delta", json!({ "delta": delta }))?;
+            }
+        }
+        if let Some(usage) = data.get("usageMetadata") {
+            send_channel_event(channel, "usage", usage.clone())?;
+        }
+        return Ok(());
+    }
+
     if is_anthropic_request(request) {
         if data.get("type").and_then(Value::as_str) == Some("content_block_delta") {
             if let Some(delta) = data
@@ -816,4 +975,73 @@ fn response_schema() -> Value {
             "warnings"
         ]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_gemini_vision_body, extract_gemini_text, is_gemini_request};
+    use crate::proxy::types::{DesktopProxyConfig, ProxyImageFile, ProxyVisionTextRequest};
+    use serde_json::json;
+
+    fn gemini_vision_request() -> ProxyVisionTextRequest {
+        ProxyVisionTextRequest {
+            endpoint: None,
+            protocol: Some("gemini-generate-content".to_string()),
+            provider_kind: "google-gemini".to_string(),
+            provider_protocol: Some("gemini-generate-content".to_string()),
+            provider_instance_id: "ep-gemini".to_string(),
+            model: "gemini-4-neon".to_string(),
+            prompt: "Describe this image".to_string(),
+            system_prompt: "Be concise".to_string(),
+            task_type: "image_description".to_string(),
+            detail: "auto".to_string(),
+            response_format: "json_schema".to_string(),
+            streaming_enabled: false,
+            structured_output_enabled: true,
+            max_output_tokens: 2048,
+            api_compatibility: "gemini-generate-content".to_string(),
+            api_key: Some("AIza-test".to_string()),
+            api_base_url: None,
+            images: vec![ProxyImageFile {
+                name: "sample.png".to_string(),
+                mime_type: "image/png".to_string(),
+                bytes: vec![1, 2, 3, 4],
+            }],
+            proxy_config: DesktopProxyConfig::Disabled,
+            debug_mode: false,
+        }
+    }
+
+    #[test]
+    fn builds_native_gemini_vision_text_request_and_extracts_text() {
+        let req = gemini_vision_request();
+        assert!(is_gemini_request(&req));
+
+        let body = build_gemini_vision_body(&req);
+        assert_eq!(
+            body["contents"][0]["parts"][0]["text"],
+            "Describe this image"
+        );
+        assert_eq!(
+            body["contents"][0]["parts"][1]["inlineData"]["mimeType"],
+            "image/png"
+        );
+        assert_eq!(
+            body["generationConfig"]["responseMimeType"],
+            "application/json"
+        );
+        assert_eq!(body["generationConfig"]["maxOutputTokens"], 2048);
+
+        let response = json!({
+            "candidates": [{
+                "content": {
+                    "parts": [{ "text": "{\"summary\":\"A sunset\"}" }]
+                }
+            }]
+        });
+        assert_eq!(
+            extract_gemini_text(&response).as_deref(),
+            Some("{\"summary\":\"A sunset\"}")
+        );
+    }
 }

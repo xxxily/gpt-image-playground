@@ -2,8 +2,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::proxy::error::ProxyError;
+use crate::proxy::gemini::{
+    build_gemini_generate_content_url, extract_gemini_error_message, GEMINI_DEFAULT_BASE_URL,
+};
 use crate::proxy::security::validate_public_http_base_url;
-use crate::proxy::types::DesktopProxyConfig;
+use crate::proxy::types::{DesktopProxyConfig, ResolvedEndpointPayload};
 use crate::proxy::CONFIGURATION_REQUIRED_MESSAGE;
 
 const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -12,20 +15,33 @@ const DEFAULT_ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com/v1";
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptPolishRequest {
+    #[serde(default)]
+    pub endpoint: Option<ResolvedEndpointPayload>,
     pub prompt: String,
+    #[serde(default)]
     pub api_key: Option<String>,
+    #[serde(default)]
     pub api_base_url: Option<String>,
+    #[serde(default)]
     pub model_id: Option<String>,
+    #[serde(default)]
     pub protocol: Option<String>,
+    #[serde(default)]
     pub system_prompt: Option<String>,
+    #[serde(default)]
     pub thinking_enabled: Option<bool>,
+    #[serde(default)]
     pub thinking_effort: Option<String>,
+    #[serde(default)]
     pub thinking_effort_format: Option<String>,
     #[serde(default)]
     pub proxy_config: DesktopProxyConfig,
     #[serde(default)]
     pub debug_mode: bool,
 }
+
+#[allow(dead_code)]
+pub type ProxyPromptPolishRequest = PromptPolishRequest;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,8 +66,11 @@ pub async fn prompt_polish(
         .ok_or_else(|| ProxyError::bad_request(CONFIGURATION_REQUIRED_MESSAGE))?;
 
     let uses_anthropic_messages = is_anthropic_protocol(request.protocol.as_deref());
+    let uses_gemini_generate_content = is_gemini_protocol(request.protocol.as_deref());
     let default_base_url = if uses_anthropic_messages {
         DEFAULT_ANTHROPIC_BASE_URL
+    } else if uses_gemini_generate_content {
+        GEMINI_DEFAULT_BASE_URL
     } else {
         DEFAULT_OPENAI_BASE_URL
     };
@@ -78,6 +97,29 @@ pub async fn prompt_polish(
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .unwrap_or(DEFAULT_SYSTEM_PROMPT);
+
+    if uses_gemini_generate_content {
+        let url = build_gemini_generate_content_url(&base_url, model)?;
+        let body = build_gemini_body(
+            prompt,
+            system_prompt,
+            0.7,
+            1200,
+            request.thinking_enabled.unwrap_or(false),
+            request.thinking_effort.as_deref(),
+        );
+
+        let response = client
+            .post(&url)
+            .header("Content-Type", "application/json")
+            .header("x-goog-api-key", api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| ProxyError::network(error.to_string()))?;
+
+        return parse_gemini_response(response).await;
+    }
 
     if uses_anthropic_messages {
         let url = build_anthropic_messages_url(&base_url)?;
@@ -131,6 +173,114 @@ fn is_anthropic_protocol(protocol: Option<&str>) -> bool {
         protocol.map(str::trim),
         Some("anthropic-messages" | "anthropic-compatible-messages")
     )
+}
+
+fn is_gemini_protocol(protocol: Option<&str>) -> bool {
+    matches!(
+        protocol.map(str::trim),
+        Some("gemini-generate-content" | "google-gemini")
+    )
+}
+
+fn normalize_gemini_thinking_level(effort: Option<&str>) -> &'static str {
+    match effort
+        .map(str::trim)
+        .unwrap_or("medium")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "minimal" | "none" => "minimal",
+        "low" => "low",
+        "high" | "xhigh" | "max" => "high",
+        _ => "medium",
+    }
+}
+
+fn build_gemini_body(
+    prompt: &str,
+    system_prompt: &str,
+    temperature: f64,
+    max_tokens: i64,
+    thinking_enabled: bool,
+    thinking_effort: Option<&str>,
+) -> Value {
+    let user_content = format!(
+        "用户原始输入（可能是提示词、长文、文案或关键词）：\n{}\n\n请只输出润色后的最终提示词。",
+        prompt
+    );
+    let mut gen_cfg = serde_json::Map::new();
+    gen_cfg.insert("temperature".to_string(), json!(temperature));
+    gen_cfg.insert("maxOutputTokens".to_string(), json!(max_tokens));
+    if thinking_enabled {
+        gen_cfg.insert(
+            "thinkingConfig".to_string(),
+            json!({ "thinkingLevel": normalize_gemini_thinking_level(thinking_effort) }),
+        );
+    }
+
+    json!({
+        "systemInstruction": {
+            "parts": [{ "text": system_prompt }]
+        },
+        "contents": [{
+            "role": "user",
+            "parts": [{ "text": user_content }]
+        }],
+        "generationConfig": Value::Object(gen_cfg)
+    })
+}
+
+async fn parse_gemini_response(
+    response: reqwest::Response,
+) -> Result<PromptPolishResponse, ProxyError> {
+    let status = response.status();
+    let text = response
+        .text()
+        .await
+        .map_err(|error| ProxyError::network(error.to_string()))?;
+
+    if !status.is_success() {
+        return Err(ProxyError::provider_code(
+            "provider_http_error",
+            extract_gemini_error_message(&text),
+            Some(status.as_u16()),
+        ));
+    }
+
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|error| ProxyError::parse(format!("润色响应解析失败: {error}")))?;
+
+    let polished_prompt = extract_gemini_text(&value)
+        .ok_or_else(|| ProxyError::provider("提示词润色失败：模型未返回有效内容。", None))?;
+
+    Ok(PromptPolishResponse {
+        polished_prompt: normalize_polished_prompt(&polished_prompt),
+    })
+}
+
+fn extract_gemini_text(value: &Value) -> Option<String> {
+    let mut parts = Vec::new();
+    for candidate in value.get("candidates").and_then(Value::as_array).into_iter().flatten() {
+        for part in candidate
+            .get("content")
+            .and_then(|c| c.get("parts"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(text) = part.get("text").and_then(Value::as_str) {
+                if !text.is_empty() {
+                    parts.push(text);
+                }
+            }
+        }
+    }
+    let joined = parts.join("");
+    if joined.trim().is_empty() {
+        None
+    } else {
+        Some(joined)
+    }
 }
 
 fn build_chat_completions_url(base_url: &str) -> Result<String, ProxyError> {
@@ -519,5 +669,25 @@ mod tests {
         let input = "  A clean prompt  ";
         let normalized = normalize_polished_prompt(input);
         assert_eq!(normalized, "A clean prompt");
+    }
+
+    #[test]
+    fn test_gemini_prompt_polish_body_and_extraction() {
+        assert!(is_gemini_protocol(Some("gemini-generate-content")));
+        let body = build_gemini_body("a cat", "polish it", 0.7, 1200, true, Some("high"));
+        assert_eq!(body["systemInstruction"]["parts"][0]["text"], "polish it");
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+            "high"
+        );
+        let resp = serde_json::json!({
+            "candidates": [{
+                "content": { "parts": [{ "text": "A cinematic portrait of a cat" }] }
+            }]
+        });
+        assert_eq!(
+            extract_gemini_text(&resp).as_deref(),
+            Some("A cinematic portrait of a cat")
+        );
     }
 }

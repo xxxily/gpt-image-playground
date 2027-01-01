@@ -5,11 +5,13 @@ use reqwest::multipart;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::proxy::dispatch::{resolve_image_protocol, ProxyProtocol};
 use crate::proxy::error::ProxyError;
+use crate::proxy::model_specs;
 use crate::proxy::security::validate_public_http_base_url;
 use crate::proxy::types::{
     CompletedImage, ProviderUsage, ProxyImageFile, ProxyImageMode, ProxyImagesRequest,
-    ProxyImagesResponse, ProxyProvider,
+    ProxyImagesResponse,
 };
 use crate::proxy::CONFIGURATION_REQUIRED_MESSAGE;
 
@@ -25,128 +27,213 @@ struct OpenAIImageData {
     url: Option<String>,
 }
 
+#[allow(dead_code)]
 pub async fn proxy_images(
     client: &reqwest::Client,
     request: ProxyImagesRequest,
 ) -> Result<ProxyImagesResponse, ProxyError> {
-    validate_request(&request)?;
+    let protocol = resolve_image_protocol(&request)?;
+    proxy_images_with_protocol(client, protocol, request).await
+}
+
+pub async fn proxy_images_with_protocol(
+    client: &reqwest::Client,
+    protocol: ProxyProtocol,
+    request: ProxyImagesRequest,
+) -> Result<ProxyImagesResponse, ProxyError> {
+    validate_request(&request, protocol)?;
     let api_key = request
         .api_key
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| ProxyError::bad_request(missing_api_key_message(&request.provider)))?;
+        .ok_or_else(|| {
+            ProxyError::bad_request_code("missing_api_key", CONFIGURATION_REQUIRED_MESSAGE)
+        })?;
     let base_url = validate_public_http_base_url(request.api_base_url.as_deref()).await?;
 
     let response = match request.mode {
-        ProxyImageMode::Generate => generate_image(client, &request, api_key, &base_url).await?,
-        ProxyImageMode::Edit => edit_image(client, &request, api_key, &base_url).await?,
+        ProxyImageMode::Generate => {
+            generate_image(client, protocol, &request, api_key, &base_url).await?
+        }
+        ProxyImageMode::Edit => edit_image(client, protocol, &request, api_key, &base_url).await?,
     };
 
-    normalize_response(response, output_format_for_response(&request))
+    normalize_response(response, output_format_for_response(protocol, &request))
 }
 
 const OPENAI_REFERENCE_MAX_BYTES: usize = 50 * 1024 * 1024;
 const SEEDREAM_REFERENCE_MAX_BYTES: usize = 30 * 1024 * 1024;
 const DEFAULT_REFERENCE_MAX_BYTES: usize = 30 * 1024 * 1024;
 
-fn validate_request(request: &ProxyImagesRequest) -> Result<(), ProxyError> {
+fn validate_request(request: &ProxyImagesRequest, protocol: ProxyProtocol) -> Result<(), ProxyError> {
     if request.prompt.trim().is_empty() {
-        return Err(ProxyError::bad_request(
+        return Err(ProxyError::bad_request_code(
+            "missing_prompt",
             "Missing required parameter: prompt",
         ));
     }
     if request.model.trim().is_empty() {
-        return Err(ProxyError::bad_request("Missing required parameter: model"));
+        return Err(ProxyError::bad_request_code(
+            "missing_model",
+            "Missing required parameter: model",
+        ));
     }
     if request.mode == ProxyImageMode::Edit && request.edit_images.is_empty() {
-        return Err(ProxyError::bad_request(
+        return Err(ProxyError::bad_request_code(
+            "missing_edit_image",
             "No image file provided for editing.",
         ));
     }
 
+    validate_background_and_format_compatibility(protocol, request)?;
+
     if request.mode == ProxyImageMode::Edit {
-        validate_reference_images(request)?;
+        validate_reference_images(request, protocol)?;
     }
     if let Some(mask) = &request.edit_mask_file {
         if mask.bytes.len() > OPENAI_REFERENCE_MAX_BYTES {
-            return Err(ProxyError::bad_request(format!(
-                "Mask file '{}' too large ({}MB > 50MB limit).",
-                mask.name,
-                mask.bytes.len() / (1024 * 1024)
-            )));
+            return Err(ProxyError::bad_request_code(
+                "mask_too_large",
+                format!(
+                    "Mask file '{}' too large ({}MB > 50MB limit).",
+                    mask.name,
+                    mask.bytes.len() / (1024 * 1024)
+                ),
+            ));
         }
     }
 
     Ok(())
 }
 
-fn validate_reference_images(request: &ProxyImagesRequest) -> Result<(), ProxyError> {
-    let max_images = reference_image_limit(request);
-    if request.edit_images.len() > max_images {
-        if request.provider == ProxyProvider::Seedream
-            && request.model == "doubao-seedream-5.0-lite"
-        {
-            return Err(ProxyError::bad_request(format!(
-                "当前模型最多上传 {max_images} 张参考图（参考图 + 输出图数量不能超过 15，当前输出图数量为 {}）。",
-                request.n.clamp(1, 15)
-            )));
-        }
-        return Err(ProxyError::bad_request(format!(
-            "当前模型最多上传 {max_images} 张参考图。"
-        )));
+fn effective_background(request: &ProxyImagesRequest) -> Option<&str> {
+    optional_text(request.background.as_deref()).or_else(|| {
+        request
+            .provider_options
+            .get("background")
+            .and_then(Value::as_str)
+            .and_then(|v| optional_text(Some(v)))
+    })
+}
+
+fn effective_complexity(request: &ProxyImagesRequest) -> Option<&str> {
+    optional_text(request.complexity.as_deref()).or_else(|| {
+        request
+            .provider_options
+            .get("complexity")
+            .and_then(Value::as_str)
+            .and_then(|v| optional_text(Some(v)))
+    })
+}
+
+fn validate_background_and_format_compatibility(
+    protocol: ProxyProtocol,
+    request: &ProxyImagesRequest,
+) -> Result<(), ProxyError> {
+    let Some(bg) = effective_background(request) else {
+        return Ok(());
+    };
+    if !bg.eq_ignore_ascii_case("transparent") {
+        return Ok(());
     }
 
-    let max_bytes = reference_image_max_bytes(&request.provider);
+    // For ArkImages (Seedream 5.5), transparent automatically forces output_format="png".
+    if protocol == ProxyProtocol::ArkImages {
+        return Ok(());
+    }
+
+    // For OpenAI Images, validate transparent is paired with a compatible format (png/webp).
+    if let Some(compatible) = model_specs::image_transparent_compatible_formats(&request.model) {
+        let chosen_format = request
+            .provider_options
+            .get("output_format")
+            .and_then(Value::as_str)
+            .or(request.output_format.as_deref())
+            .map(validate_output_format)
+            .unwrap_or_else(|| model_specs::image_default_output_format(&request.model, "png"));
+        if !compatible
+            .iter()
+            .any(|fmt| fmt.eq_ignore_ascii_case(chosen_format))
+        {
+            return Err(ProxyError::bad_request_code(
+                "incompatible_transparent_format",
+                format!(
+                    "Transparent background requires one of [{}] output formats (got \"{chosen_format}\").",
+                    compatible.join(", ")
+                ),
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_reference_images(
+    request: &ProxyImagesRequest,
+    protocol: ProxyProtocol,
+) -> Result<(), ProxyError> {
+    let max_images = reference_image_limit(request, protocol);
+    if request.edit_images.len() > max_images {
+        if let Some(combined_limit) = model_specs::image_reference_combined_limit(&request.model) {
+            return Err(ProxyError::bad_request_code(
+                "too_many_reference_images",
+                format!(
+                    "当前模型最多上传 {max_images} 张参考图（参考图 + 输出图数量不能超过 {combined_limit}，当前输出图数量为 {}）。",
+                    request.n.clamp(1, combined_limit as u32)
+                ),
+            ));
+        }
+        return Err(ProxyError::bad_request_code(
+            "too_many_reference_images",
+            format!("当前模型最多上传 {max_images} 张参考图。"),
+        ));
+    }
+
+    let max_bytes = reference_image_max_bytes(&request.model, protocol);
     for image in &request.edit_images {
         if image.bytes.len() > max_bytes {
-            return Err(ProxyError::bad_request(format!(
-                "参考图 {} 超过当前模型单图 {}MB 限制。",
-                image.name,
-                max_bytes / (1024 * 1024)
-            )));
+            return Err(ProxyError::bad_request_code(
+                "reference_image_too_large",
+                format!(
+                    "参考图 {} 超过当前模型单图 {}MB 限制。",
+                    image.name,
+                    max_bytes / (1024 * 1024)
+                ),
+            ));
         }
 
         let mime_type = normalized_reference_mime_type(image);
-        if !is_allowed_reference_mime_type(&request.provider, &mime_type) {
-            return Err(ProxyError::bad_request(format!(
-                "参考图 {} 的格式不受当前模型支持，请使用 {}。",
-                image.name,
-                allowed_reference_type_label(&request.provider)
-            )));
+        if !is_allowed_reference_mime_type(&request.model, protocol, &mime_type) {
+            return Err(ProxyError::bad_request_code(
+                "unsupported_reference_image_format",
+                format!(
+                    "参考图 {} 的格式不受当前模型支持，请使用 {}。",
+                    image.name,
+                    allowed_reference_type_label(protocol)
+                ),
+            ));
         }
     }
 
     Ok(())
 }
 
-fn reference_image_limit(request: &ProxyImagesRequest) -> usize {
-    match request.provider {
-        ProxyProvider::Seedream => {
-            if request.model == "doubao-seedream-5.0-lite" {
-                let remaining = 15_u32.saturating_sub(request.n.clamp(1, 15));
-                return remaining.min(14) as usize;
-            }
-            14
-        }
-        ProxyProvider::Openai
-            if matches!(
-                request.model.as_str(),
-                "gpt-image-2" | "gpt-image-2.5-flare" | "gpt-image-2.5-sunburst"
-            ) =>
-        {
-            16
-        }
-        ProxyProvider::Openai | ProxyProvider::Sensenova | ProxyProvider::Google => 10,
-    }
+fn reference_image_limit(request: &ProxyImagesRequest, protocol: ProxyProtocol) -> usize {
+    let fallback = match protocol {
+        ProxyProtocol::ArkImages => 14,
+        _ => 10,
+    };
+    model_specs::image_reference_max_count(&request.model, request.n, fallback)
 }
 
-fn reference_image_max_bytes(provider: &ProxyProvider) -> usize {
-    match provider {
-        ProxyProvider::Openai => OPENAI_REFERENCE_MAX_BYTES,
-        ProxyProvider::Seedream => SEEDREAM_REFERENCE_MAX_BYTES,
-        ProxyProvider::Sensenova | ProxyProvider::Google => DEFAULT_REFERENCE_MAX_BYTES,
-    }
+fn reference_image_max_bytes(model: &str, protocol: ProxyProtocol) -> usize {
+    let fallback = match protocol {
+        ProxyProtocol::OpenaiImages => OPENAI_REFERENCE_MAX_BYTES,
+        ProxyProtocol::ArkImages => SEEDREAM_REFERENCE_MAX_BYTES,
+        _ => DEFAULT_REFERENCE_MAX_BYTES,
+    };
+    model_specs::image_reference_max_file_bytes(model, fallback)
 }
 
 fn normalized_reference_mime_type(file: &ProxyImageFile) -> String {
@@ -178,9 +265,15 @@ fn normalized_reference_mime_type(file: &ProxyImageFile) -> String {
     }
 }
 
-fn is_allowed_reference_mime_type(provider: &ProxyProvider, mime_type: &str) -> bool {
-    match provider {
-        ProxyProvider::Seedream => matches!(
+fn is_allowed_reference_mime_type(model: &str, protocol: ProxyProtocol, mime_type: &str) -> bool {
+    if let Some(allowed) = model_specs::image_reference_allowed_mime_types(model) {
+        return allowed
+            .iter()
+            .any(|item| item.eq_ignore_ascii_case(mime_type));
+    }
+
+    match protocol {
+        ProxyProtocol::ArkImages => matches!(
             mime_type,
             "image/jpeg"
                 | "image/png"
@@ -191,27 +284,26 @@ fn is_allowed_reference_mime_type(provider: &ProxyProvider, mime_type: &str) -> 
                 | "image/heic"
                 | "image/heif"
         ),
-        ProxyProvider::Openai | ProxyProvider::Sensenova | ProxyProvider::Google => {
-            matches!(mime_type, "image/png" | "image/jpeg" | "image/webp")
-        }
+        _ => matches!(mime_type, "image/png" | "image/jpeg" | "image/webp"),
     }
 }
 
-fn allowed_reference_type_label(provider: &ProxyProvider) -> &'static str {
-    match provider {
-        ProxyProvider::Seedream => "JPEG/PNG/WebP/BMP/TIFF/GIF/HEIC/HEIF",
-        ProxyProvider::Openai | ProxyProvider::Sensenova | ProxyProvider::Google => "PNG/JPEG/WebP",
+fn allowed_reference_type_label(protocol: ProxyProtocol) -> &'static str {
+    match protocol {
+        ProxyProtocol::ArkImages => "JPEG/PNG/WebP/BMP/TIFF/GIF/HEIC/HEIF",
+        _ => "PNG/JPEG/WebP",
     }
 }
 
 async fn generate_image(
     client: &reqwest::Client,
+    protocol: ProxyProtocol,
     request: &ProxyImagesRequest,
     api_key: &str,
     base_url: &str,
 ) -> Result<OpenAIImagesResponse, ProxyError> {
     let url = format!("{base_url}/images/generations");
-    let body = build_generate_body(request)?;
+    let body = build_generate_body(protocol, request)?;
 
     let response = client
         .post(url)
@@ -226,19 +318,21 @@ async fn generate_image(
 
 async fn edit_image(
     client: &reqwest::Client,
+    protocol: ProxyProtocol,
     request: &ProxyImagesRequest,
     api_key: &str,
     base_url: &str,
 ) -> Result<OpenAIImagesResponse, ProxyError> {
-    if request.provider == ProxyProvider::Seedream {
-        return edit_image_as_generation_json(client, request, api_key, base_url).await;
+    if protocol == ProxyProtocol::ArkImages {
+        return edit_image_as_generation_json(client, protocol, request, api_key, base_url).await;
     }
 
     let url = format!("{base_url}/images/edits");
+    let max_n = protocol_max_images(&request.model, protocol);
     let mut form = multipart::Form::new()
         .text("model", request.model.clone())
         .text("prompt", request.prompt.clone())
-        .text("n", normalized_image_count(request.n, 10).to_string());
+        .text("n", normalized_image_count(request.n, max_n).to_string());
 
     if let Some(size) = optional_text(request.size.as_deref()) {
         if size != "auto" {
@@ -248,6 +342,32 @@ async fn edit_image(
     if let Some(quality) = optional_text(request.quality.as_deref()) {
         if quality != "auto" {
             form = form.text("quality", quality.to_string());
+        }
+    }
+    if protocol == ProxyProtocol::OpenaiImages {
+        if let Some(complexity) = effective_complexity(request) {
+            if model_specs::image_supports_complexity(&request.model)
+                || model_specs::resolve_model_spec(&request.model).is_none()
+            {
+                form = form.text("complexity", complexity.to_string());
+            }
+        }
+        if let Some(output_format) = optional_text(request.output_format.as_deref()) {
+            form = form.text(
+                "output_format",
+                validate_output_format(output_format).to_string(),
+            );
+        }
+        if let Some(compression) = request.output_compression {
+            if matches!(request.output_format.as_deref(), Some("jpeg" | "webp")) {
+                form = form.text("output_compression", compression.min(100).to_string());
+            }
+        }
+        if let Some(background) = optional_text(request.background.as_deref()) {
+            form = form.text("background", background.to_string());
+        }
+        if let Some(moderation) = optional_text(request.moderation.as_deref()) {
+            form = form.text("moderation", moderation.to_string());
         }
     }
 
@@ -286,12 +406,13 @@ async fn edit_image(
 
 async fn edit_image_as_generation_json(
     client: &reqwest::Client,
+    protocol: ProxyProtocol,
     request: &ProxyImagesRequest,
     api_key: &str,
     base_url: &str,
 ) -> Result<OpenAIImagesResponse, ProxyError> {
     let url = format!("{base_url}/images/generations");
-    let body = build_generation_edit_body(request)?;
+    let body = build_generation_edit_body(protocol, request)?;
 
     let response = client
         .post(url)
@@ -304,11 +425,36 @@ async fn edit_image_as_generation_json(
     read_provider_response(response).await
 }
 
-fn build_generate_body(request: &ProxyImagesRequest) -> Result<Value, ProxyError> {
+fn apply_seedream_protocol_rules(fields: &mut Map<String, Value>, request: &ProxyImagesRequest) {
+    if model_specs::image_supports_background(&request.model) {
+        if let Some(bg) = effective_background(request) {
+            fields.insert("background".to_string(), json!(bg));
+            if bg.eq_ignore_ascii_case("transparent") {
+                if let Some(required_fmt) =
+                    model_specs::image_transparent_requires_format(&request.model)
+                {
+                    fields.insert("output_format".to_string(), json!(required_fmt));
+                }
+            }
+        }
+    }
+
+    // Never emit `sequential_image_generation*` for models that forbid it (e.g. Seedream 5.5 -> HTTP 400).
+    if !model_specs::seedream_allows_sequential_generation(&request.model) {
+        fields.remove("sequential_image_generation");
+        fields.remove("sequential_image_generation_options");
+    }
+}
+
+fn build_generate_body(
+    protocol: ProxyProtocol,
+    request: &ProxyImagesRequest,
+) -> Result<Value, ProxyError> {
     let provider_options = match request.provider_options.as_object() {
         Some(options) => options,
         None => {
-            return Err(ProxyError::bad_request(
+            return Err(ProxyError::bad_request_code(
+                "invalid_provider_options",
                 "providerOptions must be a JSON object.",
             ))
         }
@@ -322,16 +468,23 @@ fn build_generate_body(request: &ProxyImagesRequest) -> Result<Value, ProxyError
         "n",
         json!(normalized_image_count(
             request.n,
-            provider_max_images(&request.provider)
+            protocol_max_images(&request.model, protocol)
         )),
     );
 
     if let Some(size) = optional_text(request.size.as_deref()) {
         insert_json_field(&mut fields, "size", json!(size));
     }
-    if request.provider == ProxyProvider::Openai {
+    if protocol == ProxyProtocol::OpenaiImages {
         if let Some(quality) = optional_text(request.quality.as_deref()) {
             insert_json_field(&mut fields, "quality", json!(quality));
+        }
+        if let Some(complexity) = optional_text(request.complexity.as_deref()) {
+            if model_specs::image_supports_complexity(&request.model)
+                || model_specs::resolve_model_spec(&request.model).is_none()
+            {
+                insert_json_field(&mut fields, "complexity", json!(complexity));
+            }
         }
         if let Some(output_format) = optional_text(request.output_format.as_deref()) {
             insert_json_field(
@@ -356,7 +509,12 @@ fn build_generate_body(request: &ProxyImagesRequest) -> Result<Value, ProxyError
             insert_json_field(&mut fields, "moderation", json!(moderation));
         }
     }
+
     merge_json_fields(&mut fields, provider_options);
+
+    if protocol == ProxyProtocol::ArkImages {
+        apply_seedream_protocol_rules(&mut fields, request);
+    }
 
     Ok(Value::Object(fields))
 }
@@ -367,7 +525,16 @@ fn append_provider_options_to_multipart(
 ) -> multipart::Form {
     if let Some(options) = provider_options.as_object() {
         for (key, value) in options {
-            if key == "image" || key == "mask" {
+            if matches!(
+                key.as_str(),
+                "image"
+                    | "mask"
+                    | "complexity"
+                    | "output_format"
+                    | "output_compression"
+                    | "background"
+                    | "moderation"
+            ) {
                 continue;
             }
             form = form.text(key.clone(), multipart_value_to_string(value));
@@ -376,11 +543,15 @@ fn append_provider_options_to_multipart(
     form
 }
 
-fn build_generation_edit_body(request: &ProxyImagesRequest) -> Result<Value, ProxyError> {
+fn build_generation_edit_body(
+    protocol: ProxyProtocol,
+    request: &ProxyImagesRequest,
+) -> Result<Value, ProxyError> {
     let provider_options = match request.provider_options.as_object() {
         Some(options) => options,
         None => {
-            return Err(ProxyError::bad_request(
+            return Err(ProxyError::bad_request_code(
+                "invalid_provider_options",
                 "providerOptions must be a JSON object.",
             ))
         }
@@ -394,7 +565,7 @@ fn build_generation_edit_body(request: &ProxyImagesRequest) -> Result<Value, Pro
         "n",
         json!(normalized_image_count(
             request.n,
-            provider_max_images(&request.provider)
+            protocol_max_images(&request.model, protocol)
         )),
     );
     insert_json_field(
@@ -412,6 +583,10 @@ fn build_generation_edit_body(request: &ProxyImagesRequest) -> Result<Value, Pro
         }
     }
     merge_json_fields(&mut fields, provider_options);
+
+    if protocol == ProxyProtocol::ArkImages {
+        apply_seedream_protocol_rules(&mut fields, request);
+    }
 
     fields.remove("mask");
     Ok(Value::Object(fields))
@@ -447,7 +622,8 @@ async fn read_provider_response(
         .map_err(|error| ProxyError::network(error.to_string()))?;
 
     if !status.is_success() {
-        return Err(ProxyError::provider(
+        return Err(ProxyError::provider_code(
+            "provider_http_error",
             extract_error_message(&text),
             Some(status.as_u16()),
         ));
@@ -518,43 +694,57 @@ fn normalized_image_count(n: u32, max_images: u32) -> u32 {
     n.clamp(1, max_images.max(1))
 }
 
-fn provider_max_images(provider: &ProxyProvider) -> u32 {
-    match provider {
-        ProxyProvider::Seedream => 15,
-        ProxyProvider::Openai | ProxyProvider::Sensenova | ProxyProvider::Google => 10,
-    }
+fn protocol_max_images(model: &str, protocol: ProxyProtocol) -> u32 {
+    let fallback = match protocol {
+        ProxyProtocol::ArkImages => 15,
+        _ => 10,
+    };
+    model_specs::image_max_output_count(model, fallback)
 }
 
-fn missing_api_key_message(_provider: &ProxyProvider) -> &'static str {
-    CONFIGURATION_REQUIRED_MESSAGE
-}
-
-fn validate_output_format(value: &str) -> &str {
-    match value {
-        "jpeg" | "webp" | "png" => value,
-        "jpg" => "jpeg",
+pub(crate) fn validate_output_format(value: &str) -> &str {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "jpeg" | "jpg" => "jpeg",
+        "webp" => "webp",
+        "svg" => "svg",
+        "gif" => "gif",
         _ => "png",
     }
 }
 
-fn output_format_for_response(request: &ProxyImagesRequest) -> String {
+fn output_format_for_response(protocol: ProxyProtocol, request: &ProxyImagesRequest) -> String {
+    if protocol == ProxyProtocol::ArkImages
+        && effective_background(request).is_some_and(|bg| bg.eq_ignore_ascii_case("transparent"))
+    {
+        if let Some(required_fmt) =
+            model_specs::image_transparent_requires_format(&request.model)
+        {
+            return required_fmt.to_string();
+        }
+    }
+
     let provider_output_format = request
         .provider_options
         .get("output_format")
         .and_then(Value::as_str)
         .map(validate_output_format);
 
-    if request.provider == ProxyProvider::Seedream {
-        return provider_output_format.unwrap_or("jpeg").to_string();
+    if protocol == ProxyProtocol::ArkImages {
+        return provider_output_format
+            .unwrap_or_else(|| model_specs::image_default_output_format(&request.model, "jpeg"))
+            .to_string();
     }
 
     if request.mode == ProxyImageMode::Edit {
-        return provider_output_format.unwrap_or("png").to_string();
+        return provider_output_format
+            .or(request.output_format.as_deref().map(validate_output_format))
+            .unwrap_or("png")
+            .to_string();
     }
 
     provider_output_format
         .or(request.output_format.as_deref().map(validate_output_format))
-        .unwrap_or("png")
+        .unwrap_or_else(|| model_specs::image_default_output_format(&request.model, "png"))
         .to_string()
 }
 
@@ -617,22 +807,29 @@ fn current_timestamp_millis() -> u128 {
 mod tests {
     use serde_json::json;
 
-    use super::{build_generate_body, output_format_for_response};
-    use crate::proxy::types::{ProxyImageMode, ProxyImagesRequest, ProxyProvider};
+    use super::{
+        build_generate_body, build_generation_edit_body, output_format_for_response,
+        reference_image_limit, validate_request,
+    };
+    use crate::proxy::dispatch::ProxyProtocol;
+    use crate::proxy::types::{ProxyImageFile, ProxyImageMode, ProxyImagesRequest, ProxyProvider};
 
     fn generate_request() -> ProxyImagesRequest {
         ProxyImagesRequest {
             mode: ProxyImageMode::Generate,
-            model: "gpt-image-2".to_string(),
+            model: "gpt-image-2.6-sunburst".to_string(),
             prompt: "A test image".to_string(),
             n: 2,
             size: Some("1024x1024".to_string()),
-            quality: Some("auto".to_string()),
+            quality: Some("xhigh".to_string()),
+            complexity: Some("high".to_string()),
             output_format: Some("webp".to_string()),
             output_compression: Some(80),
             background: Some("auto".to_string()),
             moderation: Some("auto".to_string()),
-            provider: ProxyProvider::Openai,
+            endpoint: None,
+            protocol: Some("openai-images".to_string()),
+            provider: Some(ProxyProvider::Openai),
             api_key: Some("sk-test".to_string()),
             api_base_url: None,
             provider_options: json!({ "custom": true, "output_format": "jpeg" }),
@@ -646,10 +843,45 @@ mod tests {
     }
 
     #[test]
+    fn gpt_image_2_6_supports_xhigh_max_complexity_transparent_svg_gif_and_16_refs() {
+        let mut request = generate_request();
+        request.quality = Some("max".to_string());
+        request.complexity = Some("medium".to_string());
+        request.background = Some("transparent".to_string());
+        request.output_format = Some("png".to_string());
+        request.provider_options = json!({});
+
+        assert!(validate_request(&request, ProxyProtocol::OpenaiImages).is_ok());
+        let body = build_generate_body(ProxyProtocol::OpenaiImages, &request).unwrap();
+        assert_eq!(body["model"], "gpt-image-2.6-sunburst");
+        assert_eq!(body["quality"], "max");
+        assert_eq!(body["complexity"], "medium");
+        assert_eq!(body["background"], "transparent");
+        assert_eq!(body["output_format"], "png");
+
+        // Transparent + jpeg MUST be rejected
+        request.output_format = Some("jpeg".to_string());
+        let err = validate_request(&request, ProxyProtocol::OpenaiImages).unwrap_err();
+        assert_eq!(err.code(), Some("incompatible_transparent_format"));
+
+        // SVG & GIF pass through at protocol layer
+        request.background = Some("auto".to_string());
+        request.output_format = Some("svg".to_string());
+        let svg_body = build_generate_body(ProxyProtocol::OpenaiImages, &request).unwrap();
+        assert_eq!(svg_body["output_format"], "svg");
+
+        request.output_format = Some("gif".to_string());
+        let gif_body = build_generate_body(ProxyProtocol::OpenaiImages, &request).unwrap();
+        assert_eq!(gif_body["output_format"], "gif");
+
+        assert_eq!(reference_image_limit(&request, ProxyProtocol::OpenaiImages), 16);
+    }
+
+    #[test]
     fn build_generate_body_allows_provider_options_to_override_base_fields() {
         let request = generate_request();
-        let body = build_generate_body(&request).unwrap();
-        assert_eq!(body["model"], "gpt-image-2");
+        let body = build_generate_body(ProxyProtocol::OpenaiImages, &request).unwrap();
+        assert_eq!(body["model"], "gpt-image-2.6-sunburst");
         assert_eq!(body["prompt"], "A test image");
         assert_eq!(body["n"], 2);
         assert_eq!(body["output_format"], "jpeg");
@@ -658,59 +890,93 @@ mod tests {
     }
 
     #[test]
-    fn response_format_prefers_provider_options() {
-        let request = generate_request();
-        assert_eq!(output_format_for_response(&request), "jpeg");
+    fn seedream_5_5_omits_sequential_generation_forces_png_for_transparent_and_caps_10_refs() {
+        for model in [
+            "doubao-seedream-5-5-261028",
+            "doubao-seedream-5-5",
+            "dola-seedream-5-5-261028",
+        ] {
+            let mut request = generate_request();
+            request.provider = Some(ProxyProvider::Seedream);
+            request.protocol = Some("ark-images".to_string());
+            request.model = model.to_string();
+            request.size = Some("1.5K".to_string());
+            request.background = Some("transparent".to_string());
+            request.provider_options = json!({
+                "sequential_image_generation": "auto",
+                "sequential_image_generation_options": { "max_images": 4 },
+                "watermark": false
+            });
+
+            let body = build_generate_body(ProxyProtocol::ArkImages, &request).unwrap();
+            assert!(body.get("sequential_image_generation").is_none());
+            assert!(body.get("sequential_image_generation_options").is_none());
+            assert_eq!(body["background"], "transparent");
+            assert_eq!(body["output_format"], "png");
+            assert_eq!(body["size"], "1.5K");
+            assert_eq!(
+                output_format_for_response(ProxyProtocol::ArkImages, &request),
+                "png"
+            );
+            assert_eq!(reference_image_limit(&request, ProxyProtocol::ArkImages), 10);
+
+            // Edit mode with 11 reference images MUST be rejected (> 10 limit)
+            request.mode = ProxyImageMode::Edit;
+            request.edit_images = (0..11)
+                .map(|i| ProxyImageFile {
+                    name: format!("ref-{i}.png"),
+                    mime_type: "image/png".to_string(),
+                    bytes: vec![1, 2, 3],
+                })
+                .collect();
+            let err = validate_request(&request, ProxyProtocol::ArkImages).unwrap_err();
+            assert_eq!(err.code(), Some("too_many_reference_images"));
+
+            // Edit JSON body also strips sequential_image_generation
+            request.edit_images.truncate(10);
+            let edit_body =
+                build_generation_edit_body(ProxyProtocol::ArkImages, &request).unwrap();
+            assert!(edit_body.get("sequential_image_generation").is_none());
+            assert!(edit_body.get("sequential_image_generation_options").is_none());
+            assert_eq!(edit_body["output_format"], "png");
+        }
     }
 
     #[test]
-    fn edit_response_format_defaults_to_png() {
+    fn seedream_5_0_lite_retains_sequential_generation_and_combined_limit_15() {
         let mut request = generate_request();
-        request.mode = ProxyImageMode::Edit;
-        request.provider_options = json!({});
-        assert_eq!(output_format_for_response(&request), "png");
-    }
+        request.provider = Some(ProxyProvider::Seedream);
+        request.protocol = Some("ark-images".to_string());
+        request.model = "doubao-seedream-5.0-lite".to_string();
+        request.n = 4;
+        request.background = None;
+        request.provider_options = json!({
+            "sequential_image_generation": "auto",
+            "sequential_image_generation_options": { "max_images": 4 }
+        });
 
-    #[test]
-    fn seedream_generate_body_omits_openai_only_fields() {
-        let mut request = generate_request();
-        request.provider = ProxyProvider::Seedream;
-        request.model = "doubao-seedream-5-0-260128".to_string();
-        request.size = Some("2K".to_string());
-        request.provider_options = json!({ "response_format": "url", "watermark": false });
-
-        let body = build_generate_body(&request).unwrap();
-
-        assert_eq!(body["model"], "doubao-seedream-5-0-260128");
-        assert_eq!(body["size"], "2K");
-        assert_eq!(body["response_format"], "url");
-        assert_eq!(body["watermark"], false);
-        assert!(body.get("quality").is_none());
-        assert!(body.get("background").is_none());
-        assert!(body.get("moderation").is_none());
-        assert!(body.get("output_compression").is_none());
+        let body = build_generate_body(ProxyProtocol::ArkImages, &request).unwrap();
+        assert_eq!(body["sequential_image_generation"], "auto");
+        assert_eq!(
+            body["sequential_image_generation_options"]["max_images"],
+            4
+        );
+        assert_eq!(reference_image_limit(&request, ProxyProtocol::ArkImages), 11);
     }
 
     #[test]
     fn seedream_response_format_defaults_to_jpeg() {
         let mut request = generate_request();
-        request.provider = ProxyProvider::Seedream;
+        request.provider = Some(ProxyProvider::Seedream);
+        request.protocol = Some("ark-images".to_string());
+        request.model = "doubao-seedream-5-0-260128".to_string();
+        request.background = None;
         request.output_format = Some("png".to_string());
         request.provider_options = json!({});
 
-        assert_eq!(output_format_for_response(&request), "jpeg");
-    }
-
-    #[test]
-    fn max_reference_images_for_gpt_image_2_and_2_5() {
-        for model in ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"] {
-            let mut request = generate_request();
-            request.model = model.to_string();
-            assert_eq!(super::reference_image_limit(&request), 16);
-        }
-
-        let mut request = generate_request();
-        request.model = "gpt-image-1".to_string();
-        assert_eq!(super::reference_image_limit(&request), 10);
+        assert_eq!(
+            output_format_for_response(ProxyProtocol::ArkImages, &request),
+            "jpeg"
+        );
     }
 }
