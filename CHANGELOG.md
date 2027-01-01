@@ -1,5 +1,51 @@
 # 更新日志
 
+## v3.0.0 - 2026-12-30
+
+### Breaking Changes（Clean-Break 破坏性变更）
+
+- **Config Schema v3（无历史双写兼容）**：客户端配置收敛为单一真相 `providerEndpoints` + `modelCatalog` + `taskDefaults` + 领域分组偏好（`visionText` / `promptPolish` / `video` / `batch` / `runtime`），全面移除 v1 平铺密钥、v2 分离实例及旧版跨代迁移双写；启动检测到旧版 `gpt-image-playground-config` 时自动留存只读快照（`gip.v3.config.legacyBackup`），通过工作台弹窗与设置页横幅提供一键 JSON 导出备份与干净初始化。
+- **Storage Registry v3**：浏览器本地存储键统一迁移至 `gip.v3.*` 命名空间，修正 IndexedDB 登记名称为 `ImageDB` 并覆盖全部 5 张表（`images` / `videoBlobs` / `videoJobs` / `assetLibraryItems` / `assetLibraryBlobs`），由自动化防漂移测试强制守护。
+- **彻底移除 `APP_PASSWORD` 旧裸 Hash 鉴权链路**：清理全仓 29 个文件 122 处 `clientPasswordHash` / `x-app-password` / `?passwordHash=` / 手写 `sha256` 校验及 `/api/auth-status`；管理后台统一走 Better Auth，用户侧走 New API 账户体系或浏览器客户端直连。
+- **Web 端彻底下线服务端本地磁盘存储（`fs`）**：移除 `/api/history-assets`、`/api/image/[filename]`、`/api/image-delete` 三条本地图路由，并拒绝 `/api/images` 接受客户端 `x_config_storage_mode=fs` / `x-storage-mode: fs` 覆写；Web 端统一走 `IndexedDB` + S3，桌面/Android 端走加固后的 Tauri 受控授权目录。
+- **精简半成品与废弃依赖**：彻底移除 `disable-devtool` 依赖与引导组件、旧版环境变量广告层（`ad-config` / `promo-legacy-adapter` / `generation-header-ad`）、停服的 OpenAI Sora 官方预设与 11 个空壳视频 `placeholder-adapters.ts`、`src/lib/i18n/legacy-text.ts`、`src/components/generation-form.tsx` 与已废弃 `scripts/deploy.sh`；独立托管任务服务默认以 `MANAGED_TASKS_ENABLED=false` 隔离。
+- **运行环境升级至 Node.js 22 LTS**：`engines.node`、多阶段 `Dockerfile`、Task Service 容器与 CI 统一升级至 Node 22（不再支持 EOL 的 Node 20）。
+
+### Security Hardening（全栈安全与供应链加固）
+
+- **全栈供应链漏洞清零**：清空 `package.json` 过期锁死 `overrides`，升级 `next 16.5.3`、`react/react-dom 19.3.1`、`better-auth 1.7.32`、`zod 4.6.7`、`openai 7.82.1`、`better-sqlite3 13.2.0`、`drizzle-orm 0.45.4`、`@aws-sdk/* 3.1197.0`、`sharp 0.35.6`、`vitest 4.1.12`、`@hatchet-dev/typescript-sdk 1.53.1`、`@grpc/grpc-js 1.14.7`、`tauri 2.13.1`、`tauri-plugin-updater 2.14.1` 并统一 `reqwest 0.13.5` 单主版本；通过自研受校验 `open_external_url` 彻底卸载 `tauri-plugin-opener`，实现主仓 `audit:prod`、Task Service `npm audit` 与 Rust `cargo audit` **三端 0 漏洞**。
+- **管理后台与认证边界加固（C1 / H3）**：Better Auth 强制 `disableSignUp: true` 并收窄 `/api/auth/[...all]`，重构 `bootstrapAdminOwner()` 为事务初始化，`loginAdmin()` 审计日志不再记录原始会话令牌，收紧 `viewer` 最小权限；停止盲信 `X-Forwarded-Host` 写入可信 Origin/CORS/CSRF 白名单；`rateLimitStore` 新增容量上限与淘汰；补齐短链口令失败 429 拦截与 `allowInlineSecurePassword=false` 硬阻断；修复 OAuth `/\` 开放重定向与 `share-crypto` PBKDF2 迭代上限（2,000,000）。
+- **跨运行时 SSRF 与凭证隔离（C3 / C4 / H1 / M6）**：Web 端新建统一 `src/lib/server/upstream-fetch.ts`（`safeServerFetch`，含完整 IPv4/IPv6 `net.BlockList`、异步 DNS 全校验、连接期 IP Pinning、禁自动重定向逐跳复检与流式字节上限）；硬性切断客户端自定义 `baseUrl` 回退使用服务端 `process.env.*_API_KEY`；修复 `prompt-polish` / `batch-plan` Header 绕过、`/api/video/download` 第三方下载零凭据泄露、`/api/image-proxy` 拒绝 `image/svg+xml`、`google-gemini` `model` 路径编码与 S3 100MB 字节上限。
+- **Tauri / Rust 安全沙箱（H2 / M3）**：启用严格 WebView CSP；本地图片 IPC 不再信任前端任意绝对路径，改为 Rust 侧持久化授权目录 + `canonicalize()` 防符号链接逃逸 + 图片扩展名白名单；新增 OS Keyring 通用密钥存储 `secret_store.rs`（桌面端 `localStorage` 零明文 API Key/S3 密钥）；修复 `video.rs` `Handle::block_on` Tokio Panic；Rust `remote_image` / `s3` / `video` 统一逐跳 DNS Pinning。
+- **加密域隔离、托管服务鉴权与容器硬化（C5 / H5 / M1 / M2 / M5）**：`src/lib/server/crypto-keys.ts` 基于 `crypto.hkdfSync('sha256')` 实现 6 个业务域独立子密钥派生与 Fail-Closed；`gpt-image-task-service` 全接口强制运行面/管理面分离的 Bearer/HMAC 鉴权并删除测试崩溃端点与明文角色头，修复主站托管任务 IDOR；`next.config.ts` 新增全套安全响应头并将 Umami 隔离出 `/admin`、`/account` 与桌面端；灵感站 iframe 拒绝同源 URL 并锁定 `sandbox` + `referrerPolicy="no-referrer"`；`Dockerfile` 移除 `ARG BETTER_AUTH_SECRET` 并改用多阶段非 root 镜像，Compose 默认绑定 `127.0.0.1:14000:3000`。
+
+### Latest Models & Defaults（2026-12 模型生态与单一注册中心）
+
+- **TS + Rust 单一数据源模型注册中心**：新建 [`shared/model-specs.json`](./shared/model-specs.json)（25 款内置模型 + 24 条发现规则 + 14×5 Gemini 尺寸表），由 `src/lib/models/`（Zod v4 校验）与 Rust `src-tauri/src/proxy/model_specs.rs`（`include_str!`）共享消费，驱动能力、尺寸、参考图上限、远程发现启发式与动态费率展示。
+- **2026-12 最新一代默认模型全面切换**：
+  - 图像：OpenAI **`gpt-image-2.6-sunburst`**（全局默认）与 **`gpt-image-2.6-flare`**（6 档 `quality` 含 `xhigh`/`max`、`complexity` 3 档、原生透明背景、16 参考图）、Google **`gemini-nano-banana-3`**（1K–8K、1:8–8:1、原生透明、蒙版编辑、`thinkingLevel`、Google Search Grounding）、字节 **`doubao-seedream-5-5-261028`**（别名 `doubao-seedream-5-5` / `dola-seedream-5-5-261028`，10 参考图、原生透明 PNG、`1K–4K`）、商汤 `sensenova-u1-fast`。
+  - 图生文 / 提示词润色 / 批量规划：OpenAI **`gpt-5.6-terra`**（默认）/ `gpt-5.6-sol` / `gpt-5.6-luna`、Anthropic **`claude-sonnet-5-6`** / `claude-opus-5-6` / `claude-haiku-5-5`，并新增 **Google Gemini 原生多模态文本/润色/批量支持**（`gemini-4-neon` / `gemini-4-carbon` / `gemini-3.5-flash-lite`）。
+  - 视频生成（Web + Tauri Rust 真实闭环）：阿里云 DashScope **`wan3.0-video`**（支持统一端点 `/api/v1/services/aigc/video-generation/video-synthesis` 与地域工作空间域名）及通用 `/v1/videos` 聚合网关。
+- **修复 4 项历史协议缺陷**：修正 Gemini `generationConfig.responseFormat.image` 为官方 `generationConfig.imageConfig` 并剔除 7 项非法采样参数；修正 OpenAI `2.5`/`2.6` 透明背景能力（保持基础版 `gpt-image-2` 为 `false`）；Seedream 5.5 严格省略 `sequential_image_generation` 避免 HTTP 400；打通 DashScope Wan 3.0 统一路径与 Rust 真实视频代理。
+
+### Architecture & Refactor（协议驱动、巨石真拆分与性能优化）
+
+- **同构协议执行层**：新增 `src/lib/protocols/`、`src/lib/server/api-route.ts`（`createApiRoute` 统一 Zod/限流/SSRF/日志/结构化错误码）与 Rust `src-tauri/src/proxy/dispatch.rs`，消除四厂商硬编码分支与 8 个散装凭证字段。
+- **八大巨石模块真拆分**：`workbench-page.tsx`（7,758→255 行）、`settings-dialog-container.tsx`（7,188→114 行 + View Registry）、`editing-form.tsx`（4,579→488 行）、`history-panel.tsx`（2,392→350 行）、`asset-library-drawer.tsx`（2,372→284 行）、`creative-resource-workspace-panel.tsx`（1,891→167 行）、`showcase-admin-client.tsx`（3,096→173 行）、`sync-client.ts`（2,758→49 行门面）、`account-session.ts`（1,584→58 行门面）。
+- **热路径性能与稳定性**：`blobUrlStore` 引入 LRU 回收（桌面 200 / 移动 80，保护活跃订阅者并 `revokeObjectURL`）与 4 并发回源；`configStore` 内存缓存消除双重归一化；SQLite 默认落盘 `<cwd>/data/app.sqlite` 并引入 `schema_migrations` 幂等迁移表与 `/admin/settings` 运行时摘要；`scripts/build-desktop.mjs` 改造为 `.next-desktop-stage/` 非破坏隔离构建；日志脱敏覆盖 `/root/`、`/srv/`、`/app/` 与循环引用防护。
+
+### Engineering Standards & Verification（工程规范、全目录 i18n 与自动化门禁）
+
+- **React 19 现代化**：清零全仓 161 处 Hook 违规，在 `eslint.config.mjs` 永久重新开启全部 6 条 `react-hooks/*` 规则（`error`），叠加 `@tauri-apps/*` 与 `components -> features/workbench/page` 禁止导入门禁及 `max-lines: 600` 治理规则；`tsconfig.json` 关闭 `allowJs`。
+- **全目录 i18n 零违例**：`i18n-audit.test.ts` 扩展覆盖 `src/{app,components,features}`，清零 `src/features/` 237 处硬编码中文；将 `src/lib/i18n/messages.ts`（6,119 行）拆分为 9 个领域模块并彻底重命名清除 969 个 `phase4b.*` 机器 key。
+- **CI 与文档体系升级**：`.github/workflows/quality.yml` 修复监听 `master`、升级 Node 22 并纳入 `gpt-image-task-service` 与三端审计门禁；新建仓库唯一架构真值文档 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)，定稿 `AGENTS.md`、`COMPATIBILITY_SUNSET_POLICY.md` 与 `RELEASE_PROCESS.md`（清理全部已下线 `142` 节点与 `deploy.sh` 残留）。
+
+### 升级注意事项（Upgrade Notes）
+
+- **现网紧急排查与密钥轮换**：从 v2.x 升级前，请先检查现网 SQLite `user` 表与 `audit_logs`、清理历史 `session` 与未用 `generated-images/` 目录，并为 `BETTER_AUTH_SECRET`、`APP_ENCRYPTION_MASTER_KEY`、`ADMIN_BOOTSTRAP_SECRET` 等分别配置独立 ≥32 字节高熵密钥（严禁继续通过 Docker `ARG` 注入）。
+- **数据库路径核对**：默认 SQLite 路径已迁移至 `<cwd>/data/app.sqlite`（容器 `/app/data/app.sqlite`），已有部署升级前请确认 `ADMIN_DATABASE_PATH` 指向既有持久化库文件并先做备份。
+- **客户端配置升级**：浏览器或桌面端首次升级至 v3.0 时将弹出旧版配置一键导出 JSON 备份提示并初始化 `AppConfigV3`，导出留档后按需导入或重新配置端点即可。
+
 ## v2.15.13 - 2026-09-13
 
 ### 重点更新

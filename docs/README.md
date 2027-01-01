@@ -2,6 +2,8 @@
 
 这套文档从用户使用角度组织，不按源码模块组织。你可以把 GPT Image Playground 理解为一个 AI 图像生产工作台：先接入你信任的模型供应商，再围绕提示词、源图片、生成结果和历史资产持续迭代。
 
+> 开发者与架构读者可优先查阅 [架构总览（ARCHITECTURE.md）](./ARCHITECTURE.md) 与 [v3.0 大版本升级总纲](./requirements/V3_UPGRADE_MASTER_PLAN.md)。
+
 ![工作台总览](./images/overview-workbench.png)
 
 ## 先看它是否适合你
@@ -23,8 +25,9 @@
 7. [分享与云同步](./sharing-and-sync.md)：把工作流分享出去，或在多设备间恢复配置和历史。
 8. [安装、部署与桌面端](./desktop-and-deployment.md)：本地运行、自托管、Vercel 和桌面端。
 9. [展示内容与后台管理使用手册](./展示内容与后台管理使用手册.md)：管理展示位、展示组、展示素材和分享 Profile。
-10. [需求与规划文档](./requirements/README.md)：产品需求、技术调研和阶段规划。
-11. [Agent 任务报告](./agent-reports/README.md)：查看 agent 任务执行记录、验证结果、遗留风险和后续建议。
+10. [需求与规划文档](./requirements/README.md)：产品需求、技术调研和阶段规划（v3.0 大版本升级请直达 [v3.0 升级总纲与分阶段实施路线图](./requirements/V3_UPGRADE_MASTER_PLAN.md)）。
+11. [社区定向推广资料](./community-outreach/README.md)：查看社区需求挖掘结果、候选回复和可复用推广流程。
+12. [Agent 任务报告](./agent-reports/README.md)：查看 agent 任务执行记录、验证结果、遗留风险和后续建议。
 
 ## 按场景阅读
 
@@ -37,6 +40,9 @@
 - 想自己部署长期使用：读 [安装、部署与桌面端](./desktop-and-deployment.md)，选择本地、Vercel、自托管服务器或桌面应用。
 - 想管理展示位、展示素材和分享展示内容：读 [展示内容与后台管理使用手册](./展示内容与后台管理使用手册.md)。
 - 想查看后续能力规划或技术方案：读 [需求与规划文档](./requirements/README.md)。
+- 想快速掌握多运行时系统架构、安全防线、模块目录边界与单一模型注册中心：读 [架构总览（ARCHITECTURE.md）](./ARCHITECTURE.md)。
+- 想了解 v3.0 大版本升级总纲、安全加固、架构重构与新一代模型规划：读 [v3.0 大版本升级总纲](./requirements/V3_UPGRADE_MASTER_PLAN.md) 及 [v3.0 审查与规划任务报告](./agent-reports/2026-12-27-v3-upgrade-review-and-plan.md)。
+- 想按“不打扰社区”的原则做定向推广：读 [社区定向推广资料](./community-outreach/README.md)。
 - 想复盘 agent 实际完成范围、验证情况或继续接力任务：读 [Agent 任务报告](./agent-reports/README.md)。
 
 ## 常用截图

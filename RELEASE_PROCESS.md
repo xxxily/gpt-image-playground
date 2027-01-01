@@ -1,216 +1,160 @@
 # 版本发布规范
 
-本文档记录 `gpt-image-playground` 的标准发版流程。以后只要对 AI 说“发布 x.y.z 版本”，就按本文档逐步执行，确保版本号、变更日志、GitHub Release、桌面端构建、Android APK 和 `129` 生产服务器部署一致。
+本文档记录 `gpt-image-playground` 的标准发版流程。执行“发布 x.y.z 版本”时，请严格按本文档逐步推进，确保版本号、变更日志、本地与 CI 全套质量/安全门禁、GitHub Release（桌面安装包 + Android APK）以及 `66` / `129` 生产服务器部署一致。
 
 ## 适用范围
 
-- Web 应用版本发布。
-- Tauri 桌面端 tag 驱动构建发布。
-- Tauri Android APK tag 驱动构建发布。
-- 服务器 `129`（生产 / systemd + 本地运行包）部署。
+- **Web 应用生产发布**：Node 22 LTS + Next.js Standalone（`NEXT_STANDALONE_BUILD=1`），支持 `66` 服务器（多阶段 Docker 生产节点，承接迁移）与 `129` 服务器（Linux x64 运行包 + systemd + Caddy）。
+- **Tauri `2.13` 桌面端发布**：由 `v*` tag 触发 GitHub Actions 构建 macOS / Windows / Linux 安装包与 Updater `2.14` 签名清单（`latest.json`）。
+- **Tauri Android APK 发布**：由 `v*` tag（或 `workflow_dispatch` + `android_only=true`）构建 `aarch64` / `arm64-v8a` APK。
+- **独立托管任务服务（`gpt-image-task-service`）**：随主仓通过质量与安全审计门禁；v3.0 默认以 `MANAGED_TASKS_ENABLED=false` 隔离，仅在启用托管任务部署时按独立非 root 容器发布。
 
-`142`（Oracle / Docker）服务器已永久停用下线，对应脚本 `scripts/deploy.sh` 已废弃。标准发布部署流程仅针对 `129` 生产服务器，后续所有发版均不得执行 `scripts/deploy.sh`，也不再部署或验证 `img-playground.ora.anzz.top`。
+## 关键文件与版本一致性
 
-## 关键文件
+每次发布必须同步以下文件：
 
-每次发布都必须同步以下文件：
+| 文件 | 要求 |
+| --- | --- |
+| `package.json` | `version` 等于目标版本（不带 `v`）；`engines.node` 保持 `>=22.0.0` |
+| `package-lock.json` | 根 `version` 与 `packages[""].version` 等于目标版本 |
+| `src-tauri/tauri.conf.json` | `version` 等于目标版本，且保留非空严格 `csp` |
+| `src-tauri/tauri.android.conf.json` | Android 包名配置存在且不含连字符 |
+| `src-tauri/Cargo.toml` | `[package].version` 等于目标版本，Tauri `2.13+` 与 Updater `2.14+` 对齐 |
+| `src-tauri/Cargo.lock` | 必须提交到仓库，确保桌面端与 Android Release 依赖锁定 |
+| `CHANGELOG.md` | 顶部包含 `## v目标版本 - YYYY-MM-DD` 中文更新说明（Major 升级需明示 Clean-Break 与密钥轮换提醒） |
 
-| 文件                                | 要求                                                  |
-| ----------------------------------- | ----------------------------------------------------- |
-| `package.json`                      | `version` 必须等于目标版本（不带 `v`）                |
-| `package-lock.json`                 | 根版本与 `packages[""].version` 必须等于目标版本      |
-| `src-tauri/tauri.conf.json`         | `version` 必须等于目标版本                            |
-| `src-tauri/tauri.android.conf.json` | Android 包名配置必须存在，且包名不能包含连字符        |
-| `src-tauri/Cargo.toml`              | `[package].version` 必须等于目标版本                  |
-| `src-tauri/Cargo.lock`              | 必须提交到仓库，确保桌面端和 Android Release 依赖锁定 |
-| `CHANGELOG.md`                      | 顶部必须存在 `## v目标版本 - YYYY-MM-DD` 中文更新说明 |
+GitHub Actions 在 tag 推送后会校验以上版本号与 `CHANGELOG.md`；任一文件不一致均会阻断发布。
 
-GitHub Actions 会在 tag 推送后校验这些版本是否与 tag 匹配；任一文件不一致都会导致 Release 构建失败。
+---
 
-## 标准流程
+## 标准发版流程
 
 ### 1. 发版前确认
 
-1. 确认当前分支是 `master`，并且跟踪 `origin/master`。
-2. 确认工作区干净：`git status --short --branch`。
-3. 找到上一版本 tag：`git tag --sort=-v:refname`，通常取最新的 `v*`。
-4. 提取变更：`git log 上一版本..HEAD --oneline`，并结合 changed files 汇总用户可感知变化。
-5. 检查本次是否包含破坏性变更；如有，必须在 `CHANGELOG.md` 中写明升级注意事项。
+1. 确认当前处于 `master` 分支并已同步 `origin/master`。
+2. 确认工作区干净：`git status --short --branch`（不混入与发布无关的草稿或临时文件）。
+3. 核查上一版本 tag 与提交记录：`git tag --sort=-v:refname`、`git log <上一版本>..HEAD --oneline`。
+4. 确认本次是否包含破坏性或安全配置变更（如 v3.0 Clean-Break、生产密钥拆分、`APP_PASSWORD` 归零、Web `fs` 模式移除），并在 `CHANGELOG.md` 的「升级注意事项」中明确列出。
 
-### 2. 更新版本号
+### 2. 更新版本号与中文变更日志
 
-用 npm 更新 Web 侧版本，但不要让 npm 自动提交或打 tag：
+1. 更新 Web 侧版本号（不自动创建提交与 tag）：
 
 ```bash
 npm version --no-git-tag-version x.y.z
 ```
 
-然后手动更新：
+2. 同步更新 Tauri / Rust 版本号：
 
 ```text
 src-tauri/tauri.conf.json  -> "version": "x.y.z"
 src-tauri/Cargo.toml       -> version = "x.y.z"
 ```
 
-### 3. 更新中文变更日志
+3. 在 `CHANGELOG.md` 顶部 `# 更新日志` 后新增 `## vx.y.z - YYYY-MM-DD`，按实际有内容的分组编写「重点更新」「安全加固」「稳定性与错误处理」「文档与发布」「升级注意事项」。
 
-在 `CHANGELOG.md` 顶部 `# 更新日志` 后插入：
+### 3. 本地全套质量与安全门禁（全部 0 阻断）
 
-```markdown
-## vx.y.z - YYYY-MM-DD
-
-### 重点更新
-
-- 用中文写清楚本版本最重要的用户可感知变化。
-
-### 稳定性与错误处理
-
-- 写清楚修复、兼容性和可靠性提升。
-
-### 文档与发布
-
-- 写清楚文档、配置、发布流程和版本一致性事项。
-
-### 升级注意事项
-
-- 写清楚部署或使用时需要额外确认的事项。
-```
-
-只保留有内容的分组；不要把纯内部重排写成用户侧重大变化。
-
-### 4. 本地校验
-
-至少执行：
+发布前必须在 Node `22` 环境下执行并全部通过以下三端门禁（与 `.github/workflows/quality.yml` 保持一致）：
 
 ```bash
+# 1. 主仓 Web 与非破坏桌面静态导出门禁
 npm ci
 npm run secret-scan
 npm run release:env-check
 npm run audit:prod
 npm run typecheck
 npm run lint
-npm run test
-npm run build
+npm test
+NEXT_STANDALONE_BUILD=1 npm run build
 npm run build:desktop
-```
 
-桌面 Rust 侧在本机工具链可用时执行：
+# 2. 独立任务服务门禁
+(cd gpt-image-task-service && npm ci && npm audit --omit=dev --audit-level=high && npm run typecheck && npm test)
 
-```bash
+# 3. Rust / Tauri 质量与安全审计门禁
 npm run rust:test
 npm run rust:clippy
 npm run rust:audit
+cargo metadata --manifest-path src-tauri/Cargo.toml --locked --format-version 1 >/dev/null
 ```
 
-如果本机缺少 `cargo-audit`，先安装：
+如本机未安装 `cargo-audit`，先执行 `cargo install cargo-audit --locked`。
 
-```bash
-cargo install cargo-audit --locked
-```
-
-`secret-scan` 不打印疑似 secret 内容；`release:env-check` 只报告 `.env*` 文件是否存在及是否被 Git 跟踪，不能把 `.env` 内容复制到日志或发布说明。
-
-同时检查版本一致性：
+补充核验要点：
+- **三端漏洞门禁**：`npm run audit:prod`（0 High/Critical）、`gpt-image-task-service` `npm audit --omit=dev --audit-level=high`（0 High/Critical）、`npm run rust:audit`（0 漏洞 0 告警）。
+- **非破坏桌面构建**：`npm run build:desktop` 使用 `.next-desktop-stage/` 隔离投影，完成后自动清理，**严禁**对 `src/app/` 产生任何目录变更或残留（可用 `git status --short` 复核）。
+- **密钥与环境检查**：`secret-scan` 不打印疑似密钥原文；`release:env-check` 严禁把 `.env*` 内容复制到日志或发布说明。
+- **版本号一致性校验**：
 
 ```bash
 node -e "const fs=require('fs'); const pkg=require('./package.json'); const lock=require('./package-lock.json'); const tauri=require('./src-tauri/tauri.conf.json'); const cargo=fs.readFileSync('./src-tauri/Cargo.toml','utf8').match(/^version = \"(.+)\"/m)?.[1]; console.log({package:pkg.version, lock:lock.version, lockRoot:lock.packages[''].version, tauri:tauri.version, cargo}); if([pkg.version, lock.version, lock.packages[''].version, tauri.version, cargo].some(v=>v!==pkg.version)) process.exit(1);"
 ```
 
-并确认 Rust Release 依赖锁定可用：
-
-```bash
-cargo metadata --manifest-path src-tauri/Cargo.toml --locked --format-version 1 >/dev/null
-```
-
-### 5. 提交与 tag
-
-1. 查看变更：`git diff --stat` 与 `git diff`。
-2. 暂存版本文件、变更日志和发布文档。
-   如果本次同步了生产默认值，也要把 `.env.production` 一并暂存，必要时使用 `git add -f`。
-   这里不要直接清空已有的非密钥默认值，至少要保留原先的生产配置并合并本次新增的站点、后台与展示相关默认值。
-3. 创建发布提交：
+### 4. 提交、打 Tag 与推送
 
 ```bash
 git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock CHANGELOG.md RELEASE_PROCESS.md docs/agent-reports/YYYY-MM-DD-release-x.y.z.md
 git commit -m "chore: release vx.y.z"
 git tag vx.y.z
-```
-
-4. 推送代码与 tag：
-
-```bash
-CURRENT_BRANCH=$(git branch --show-current)
-git push origin "$CURRENT_BRANCH"
+git push origin master
 git push origin vx.y.z
 ```
 
-在当前 OpenCode 环境中，如已加载 `git-master`，所有 `git` 命令都应加 `GIT_MASTER=1` 前缀。
-
-如果 tag 已经推送但 GitHub Actions 因版本或 changelog 校验失败，应先删除远端 tag，修复后重新打 tag：
+若 tag 推送后因版本或 `CHANGELOG.md` 校验失败，先删除远端与本地 tag，修复后重打（禁止无故 force push）：
 
 ```bash
 git push --delete origin vx.y.z
 git tag -d vx.y.z
 ```
 
-### 6. 确认 GitHub Actions 构建
+### 5. GitHub Release（桌面端与 Android APK）
 
-推送 `v*` tag 会触发 `.github/workflows/build-release.yml`，该 workflow 会：
+推送 `v*` tag 后触发 `.github/workflows/build-release.yml`（需确保 workflow 使用 Node `22` 与 `master` 质量门禁一致），自动完成：
 
-1. 校验 tag 格式。
-2. 校验 Web、package-lock、Tauri 和 Cargo 版本一致。
-3. 校验 `CHANGELOG.md` 存在对应版本小节。
-4. 运行 lint、TypeScript 检查和 Web build。
-5. 创建或更新 GitHub Release。
-6. 构建并上传 macOS、Windows、Linux 桌面安装包。
-7. 初始化 Tauri Android 工程，构建并上传 Android APK。
+1. 校验 tag 格式、四处版本号一致性与 `CHANGELOG.md` 对应小节；
+2. 运行 lint、typecheck 与 Web build；
+3. 创建/更新草稿 GitHub Release；
+4. 构建并上传 macOS / Windows / Linux 桌面安装包及 Updater `2.14+` 签名产物（`latest.json` 与 `.sig`）；
+5. 初始化 Android 工程（`npm run android:init -- --ci`，触发 `patch-android-account-secure-storage.mjs`）、同步图标（`npm run sync:android-icons`），构建并上传 `aarch64` / `arm64-v8a` APK（`GPT.Image.Playground_x.y.z_android_*.apk`）；
+6. 全部平台成功后将草稿 Release 转为正式发布。
 
-桌面包和 Android 产物全部成功后，workflow 会把对应的草稿 Release 发布为正式版本；在此之前 release 保持 draft，便于失败重跑时继续复用同一个 tag。
+**签名与补发规则**：
+- **Tauri Updater 签名（必填）**：配置 GitHub Secrets `TAURI_SIGNING_PRIVATE_KEY`（及可选 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`），私钥离线保管绝不入库。v3 升级 `tauri-plugin-updater >= 2.14.1` 后须发布完整签名更新包。
+- **macOS 签名与公证（可选）**：同时配置 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_P8` 五项即启用 Developer ID 签名与 Apple notarization；未配置时产出未签名 DMG，Release notes 自动附带 Gatekeeper 打开说明。
+- **Android 签名与单端补发**：同时配置 `ANDROID_KEY_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 产出 release-signed APK，缺失任一项将降级为仅限测试的 debug-signed APK；已发 tag 补发 APK 时使用 `workflow_dispatch` 并勾选 `android_only=true`。
 
-发布时需要等待该 workflow 至少进入运行状态；如需严格交付桌面包和 APK，必须等待 workflow 全部成功。
+---
 
-macOS 桌面包规则：
+## 6. 生产服务器部署（`66` 与 `129`）
 
-- 桌面端启用 Tauri 官方 updater，Release workflow 会通过 `src-tauri/tauri.updater.conf.json` 生成并上传 `latest.json` 以及对应安装包签名，客户端才能在“关于 -> 检查更新”里一键安装新版。
-- GitHub Secrets 必须配置 `TAURI_SIGNING_PRIVATE_KEY`；如果 updater 私钥设置了密码，还要配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。当前客户端内置的公钥对应本机私钥文件 `~/.tauri/gpt-image-playground-updater.key`，私钥绝不能提交到仓库。
-- 本项目免费开源，默认不强制购买 Apple Developer 账号；未配置 Apple secrets 时，GitHub Release 会上传未签名/未公证的 macOS DMG。
-- 未签名/未公证的 DMG 可能触发 Gatekeeper “应用已损坏”提示；release workflow 会在 GitHub Release notes 中自动追加 macOS 用户打开说明。
-- 如果配置 `APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_API_ISSUER`、`APPLE_API_KEY`、`APPLE_API_KEY_P8` 五个 GitHub Secrets，macOS job 会启用 Developer ID 签名和 Apple notarization。
-- 五个 Apple secrets 必须同时配置；如果只配置了一部分，macOS job 会失败，避免产出状态不明确的安装包。
-- `APPLE_CERTIFICATE` 保存 base64 编码后的 `.p12` Developer ID Application 证书，`APPLE_API_KEY_P8` 保存 App Store Connect 下载的 `.p8` 私钥文件内容。
+### 6.1 生产运行前提与安全红线（`66` / `129` 通用）
 
-Android APK 产物规则：
+- **独立高熵运行时密钥（严禁构建期注入）**：在服务器运行时环境（Docker env 文件或 `shared/.env`，权限 `0600`）独立配置至少 32 字节的 `BETTER_AUTH_SECRET`、`APP_ENCRYPTION_MASTER_KEY`（及按需拆分的 `ACCOUNT_GATEWAY_SECRET` / `SHORT_LINK_*` / `TASK_SERVICE_AUTH_*`）、`ADMIN_BOOTSTRAP_SECRET`、`AUDIT_LOG_MAINTENANCE_KEY`。严禁通过 Docker `ARG` 传密钥，严禁复用同一值。
+- **数据库与持久化**：`ADMIN_DATABASE_PATH` 必须指向独立持久化目录（Docker 容器默认 `/app/data/app.sqlite` 挂载宿主 `./data:/app/data`，宿主机部署指向独立持久化目录，严禁落在 `/tmp`）。
+- **反向代理与网络边界**：Caddy / Nginx 必须**覆写（set 而非 append）** `X-Forwarded-Host`、`X-Forwarded-Proto`、`X-Forwarded-For`；公网防火墙禁止直连宿主机 `14000`（Next.js）与 `8787`（Task Service）；`AUTH_TRUSTED_ORIGINS` / `ACCOUNT_GATEWAY_CLIENT_ORIGINS` / `NEXT_PUBLIC_SITE_URL` 仅填自有生产域名；配置 egress 阻断 `169.254.169.254`。
 
-- GitHub Release 必须出现 `GPT.Image.Playground_x.y.z_android_*.apk` 资产。
-- 如果仓库配置了 `ANDROID_KEY_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 三个 GitHub Secrets，workflow 会构建 release-signed APK。
-- 如果未配置 Android 签名 secrets，workflow 会构建并上传 debug-signed APK；该 APK 可用于直接安装验证，但不应作为长期生产签名包使用。
-- 对已经发布过的 tag 补 APK 时，使用 `workflow_dispatch` 运行 `.github/workflows/build-release.yml`，填写目标 tag，并勾选 `android_only`，避免重复构建/上传桌面端产物。
-- GitHub Actions 会在 `ubuntu-latest` 上自动安装 Android SDK / NDK / JDK 17；当前 workflow 固定安装 `platform-tools`、`platforms;android-35`、`build-tools;35.0.0` 和 `ndk;27.2.12479018`，因此 Release CI 不依赖 runner 预装 Android Studio。
-- 如果三个签名 secrets 任何一个缺失，workflow 会明确降级为 debug-signed APK 并继续上传；这类 APK 适合临时验证，不适合作为长期生产签名包。
-- 已发布 tag 的补发只需要重跑 Android job，不需要重新构建桌面端产物，所以补发时务必勾选 `android_only=true`。
-- Release workflow 默认只构建 `aarch64` / `arm64-v8a` 手机 APK，避免上传包含 `arm64-v8a`、`armeabi-v7a`、`x86`、`x86_64` 四套 native 库的超大 universal APK。
-- `npm run android:init -- --ci` 会重新生成被忽略的 Android 工程；Release workflow 会随后执行 `npm run sync:android-icons`，把 `src-tauri/icons/android` 中的自定义 launcher icon 复制到 `src-tauri/gen/android/app/src/main/res`。本地 `npm run build:android` 也会通过 `prebuild:android` 自动同步，避免 APK 回退到 Tauri 默认图标。
+### 6.2 `66` 服务器部署（多阶段 Standalone Docker，推荐目标形态）
 
-### 7. 部署 129 服务器
+`66` 服务器（线上新主节点，逐步承接 `129` 业务迁移）推荐直接采用仓库内置多阶段 `Dockerfile`（`node:22-alpine` + `NEXT_STANDALONE_BUILD=1` + 非 root `USER nextjs`）与 `docker-compose.yml`（默认绑定 `127.0.0.1:14000:3000` 与 `./data:/app/data`）：
 
-确认 GitHub Actions 已触发后，仅执行 `129` 部署脚本：
+1. 在独立干净工作树或服务器部署目录拉取目标 tag `vx.y.z`。
+2. 确认运行时 `.env`（未纳入 Git，权限 `0600`）包含全部必填密钥与 `AUTH_TRUSTED_ORIGINS`、`ADMIN_DATABASE_PATH=/app/data/app.sqlite`。
+3. 构建并启动容器：
 
 ```bash
-./scripts/deploy-129.sh
+docker compose build --no-cache
+docker compose up -d
 ```
 
-脚本目标：
+4. 如需启用独立的 `gpt-image-task-service`，须将其 `Dockerfile`（Node 22 非 root `USER tasksvc`，默认 `HOST=127.0.0.1`）单独部署于内网，配置强随机 `TASK_SERVICE_AUTH_SECRET`（或独立静态平面 Token），并仅在验证后将主站 `MANAGED_TASKS_ENABLED=true` 显式打开。
 
-| 脚本                    | 服务器                  | 域名                       | 运行方式                           |
-| ----------------------- | ----------------------- | -------------------------- | ---------------------------------- |
-| `scripts/deploy-129.sh` | `129` / `159.75.70.129` | `img-playground.anzz.site` | Linux x64 运行包 + systemd + Caddy |
+### 6.3 `129` 服务器部署（Linux x64 运行包 + systemd + Caddy）
 
-`142` 服务器已下线停用，不再执行 `scripts/deploy.sh`，不创建 `gpt-image-playground-deploy-142` worktree，也不把 `img-playground.ora.anzz.top` 作为发布验收项。生产部署仅执行 `129` 服务器部署。
-
-推荐从已验证的 release commit/tag 建独立 worktree 运行部署，避免当前工作区的脏文件或构建产物影响发布：
+`129` 服务器资源有限，严禁在宿主机直接执行 `npm ci` / `npm run build`。必须从目标 tag 建独立 worktree 在本地或 `161` 构建最小化运行包后上传切换：
 
 ```bash
-RELEASE_REF="$(git rev-parse HEAD)"
+RELEASE_REF="$(git rev-parse vx.y.z)"
 git worktree add --detach ../gpt-image-playground-deploy-129 "$RELEASE_REF"
 
 cd ../gpt-image-playground-deploy-129
@@ -223,68 +167,43 @@ cd -
 git worktree remove ../gpt-image-playground-deploy-129
 ```
 
-独立 worktree 不会自动带上未跟踪的 `.env.local`。部署脚本会优先使用 `.env.production`、显式进程环境或 `.env.local` 中的认证键；目标文件缺键时，会从 `129` 现有 `shared/.env` 继承 `BETTER_AUTH_SECRET` 和 `ADMIN_BOOTSTRAP_SECRET`，且不会把值打印到日志。正式构建前先运行 `--check-build-env`，确认发往 161/Mac Docker 的构建环境主动剔除了认证键；再运行 `--check-env`，确认最终 129 环境至少包含非空 `BETTER_AUTH_SECRET`。若仍缺失，脚本必须在构建和切换 `current` 前失败。显式传入环境变量仍可用于首次部署或主动轮换 secret，但不得在命令历史、报告或日志中记录值。
+- `--check-build-env` 确保构建阶段不携带任何认证密钥；`--check-env` 确保目标运行环境具备非空 `BETTER_AUTH_SECRET` 等必填键（缺键即在切换 `current` 前失败）。
+- 如需代理传入 `--proxy host:port`；运行包封装后必须剔除 `.env*`、文档、脚本、Tauri 目录等非运行时文件；服务端解压至 `releases/`、切换 `current` 软链并重启 `gpt-image-playground.service`。
 
-如果临时只能在当前工作区部署，仍可运行 `scripts/deploy-129.sh`；发布前必须确认暂存和提交范围不包含无关文件。`scripts/deploy-129.sh` 默认会优先使用 `161` 或 Mac Docker 构建运行包，但其回退路径仍可能在当前工作区执行 `npm run build`，所以发布规范以独立 worktree 为准。
+---
 
-若网络需要代理，按脚本支持传入 `--proxy host:port`。
+## 7. 部署后验收清单
 
-`129` 服务器资源较小，`scripts/deploy-129.sh` 不应在服务器上执行 `npm ci`、`npm run build` 或 native 依赖重建。脚本会在本地生成 Linux x64/glibc 生产依赖，下载固定版本 Linux x64 Node.js，并把 `.next`、`public`、`node_modules` 和 `bin/node` 打成运行包上传到 `129`。服务器端只负责解压到 `releases/`、切换 `current` 软链并重启 `gpt-image-playground.service`。`.env.production` 是生产配置源，发布时只能合并新增默认值，不能清空既有配置。
-
-`129` 的部署打包必须保持最小化：运行包在封装后必须剔除 `.env.production`、文档、脚本、Tauri 目录和其他非运行时文件，避免把不该发布的内容带进服务器。
-
-### 8. 部署后验证
-
-至少验证：
+以生产主域名（如 `https://img-playground.anzz.site`）逐项核验：
 
 ```bash
-curl -sI https://img-playground.anzz.site
+# 1. 根路径 200 与 HTML 禁缓存头（防止发版后命中旧 HTML）
+curl -sI https://img-playground.anzz.site | grep -iE '^(http/|cache-control:|x-content-type-options:|x-frame-options:|referrer-policy:|content-security-policy:)'
+
+# 2. 管理后台未登录必须 307/308 跳转 /admin/login（绝不可返回 200 或 500）
 curl -sI https://img-playground.anzz.site/admin
 curl -sI https://img-playground.anzz.site/admin/promo
+curl -sI https://img-playground.anzz.site/admin/showcases
 ```
 
-期望根页面返回 `200`，未登录访问管理后台和展示管理页必须返回 `307/308` 到 `/admin/login`。部署脚本会自动严格检查 `/admin` 和 `/admin/showcases` 的认证边界，不把意外公开的 `200` 当作成功，并防止主站正常但 Better Auth 因 secret 丢失而返回 `500`。如脚本输出包含容器状态或 systemd 状态，也要确认：
+- 确认根页面返回 `200` 且含 `Cache-Control: no-cache, no-store, must-revalidate` 及完整 HTTP 安全响应头（`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Content-Security-Policy` 等）。
+- 确认 `/admin/settings`（登录后）展示的数据库路径非 `/tmp`、`schema_migrations` 版本正常且必填密钥状态全绿。
+- 服务进程核查：
+  - `66` Docker：`docker compose ps` 状态 `Up`，`docker compose logs --tail=100` 无启动错误；
+  - `129` systemd：`systemctl status gpt-image-playground --no-pager` 为 `active (running)`，且 `readlink -f /root/work/gpt-image-playground/current` 指向本次 `releases/` 目录。
 
-- `129`：`systemctl status gpt-image-playground --no-pager` 为 `active (running)`，并确认 `readlink -f /root/work/gpt-image-playground/current` 指向本次 `releases/` 目录。
+---
 
-同时必须检查根页面缓存头，避免发版后继续命中旧 HTML：
+## 8. 交付总结与常见故障回滚
 
-```bash
-curl -sI https://img-playground.anzz.site | grep -i '^cache-control:'
-```
+发布完成后向用户汇报：目标版本与 tag、更新文件与 `CHANGELOG.md`、三端本地校验与审计输出、GitHub Actions / Release（桌面 + Android）产物链接、`66`/`129` 部署验证结果、回滚点与剩余风险。
 
-期望根页面返回 `Cache-Control: no-cache, no-store, must-revalidate`。部署脚本会在 Caddy 中为 `/` 入口配置专用 `reverse_proxy @html ... { header_down ... }`，只覆盖 HTML 入口缓存头，不影响 `/_next/static` 哈希静态资源缓存。
-
-### 9. 交付总结
-
-发布完成后，向用户汇报：
-
-1. 目标版本与 tag。
-2. 更新的版本文件和 changelog 小节。
-3. 本地校验命令及结果。
-4. GitHub Actions 触发情况和链接/状态。
-5. `129` 服务器部署结果和访问地址；如果 `142` 仍暂停，说明跳过原因。
-6. GitHub Release 的桌面端产物和 Android APK 资产检查结果。
-7. 风险、回滚点和后续建议。
-
-## 常见失败与处理
-
-| 失败点                            | 处理方式                                                                                                                                                   |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 本地 lint/typecheck/build 失败    | 修复后重新执行校验，不得跳过                                                                                                                               |
-| tag 已推送但 Actions 版本校验失败 | 删除远端 tag，修复版本文件或 changelog 后重新 tag                                                                                                          |
-| updater 签名失败或缺少私钥        | 确认 GitHub Secrets 已配置 `TAURI_SIGNING_PRIVATE_KEY`，并且与 `src-tauri/tauri.conf.json` 中的 updater 公钥匹配                                           |
-| GitHub Release 构建失败           | 查看 workflow 日志，修复后可通过重新推 tag 或 workflow_dispatch 重新构建                                                                                   |
-| macOS DMG 提示应用已损坏          | 这是未签名/未公证包被 Gatekeeper 拦截；按 Release notes 执行 `xattr -dr com.apple.quarantine "/Applications/GPT Image Playground.app"` 后右键打开          |
-| Android APK 未产出                | 先确认 `Build and upload Android APK` job 是否成功；如 tag 已发布，使用 `workflow_dispatch` + `android_only` 补产物                                        |
-| Android release 签名失败          | 检查 `ANDROID_KEY_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 是否一致；必要时先删除错误 APK asset 后重跑 `android_only`                          |
-| `142` 服务器已被停用              | `142` 已永久下线，废弃 `scripts/deploy.sh`，后续发版跳过该服务器，无需补发或验证                                             |
-| `129` systemd 部署失败            | 查看 `journalctl -u gpt-image-playground -n 100 --no-pager`；必要时把 `current` 软链切回上一版 `releases/` 目录并 `systemctl restart gpt-image-playground` |
-| HTTPS 检查失败                    | 等待 Caddy 证书签发 1-2 分钟；仍失败则检查 Caddyfile 和域名解析                                                                                            |
-
-## 注意事项
-
-- `.env.local` 可能包含本地敏感信息，绝不能提交。
-- `.env.production` 当前主要用于生产默认配置；建议至少统一设置 `AUTH_BASE_URL`、`NEXT_PUBLIC_SITE_URL` 和 `NEXT_PUBLIC_APP_URL` 为线上主域名，桌面端打包和后台认证才会读取同一套线上站点。API Key 可由用户在 UI 系统设置中配置。
-- 发版提交不要混入与版本发布无关的功能改动。
-- 没有用户明确要求时，不要 force push；如必须重发 tag，先删除远端 tag 再重新创建。
+| 失败场景 | 处置与回滚方案 |
+| --- | --- |
+| 本地/CI 任一门禁或安全审计失败 | 立即修复并重跑，**严禁跳过安全或类型门禁** |
+| tag 已推送但版本/Changelog 校验失败 | `git push --delete origin vx.y.z && git tag -d vx.y.z`，修复后重打 |
+| Tauri Updater 签名失败 | 核对 `TAURI_SIGNING_PRIVATE_KEY` 与 `src-tauri/tauri.conf.json` 内置公钥一致 |
+| macOS 未签名包触发 Gatekeeper | 按 Release notes 引导执行 `xattr -dr com.apple.quarantine "/Applications/GPT Image Playground.app"` |
+| Android APK 缺失或签名异常 | 核对 `ANDROID_KEY_*` 三个 Secrets，删除异常 asset 后用 `workflow_dispatch` + `android_only=true` 补发 |
+| `66` Docker 发布异常 | 查看 `docker compose logs`，回退至上一版本镜像 tag 并重启（`./data` 卷先备份 SQLite） |
+| `129` systemd 发布异常 | 查看 `journalctl -u gpt-image-playground -n 100 --no-pager`，将 `current` 软链切回上一版 `releases/` 并 `systemctl restart gpt-image-playground` |
