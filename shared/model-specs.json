@@ -1,0 +1,1664 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-29",
+  "defaults": {
+    "image.generate": "gpt-image-2.6-sunburst",
+    "image.edit": "gpt-image-2.6-sunburst",
+    "image.maskEdit": "gpt-image-2.6-sunburst",
+    "vision.text": "gpt-5.6-terra",
+    "text.generate": "gpt-5.6-terra",
+    "text.reasoning": "gpt-5.6-sol",
+    "prompt.polish": "gpt-5.6-terra",
+    "prompt.batchPlan": "gpt-5.6-terra",
+    "video.generate": "wan3.0-video",
+    "video.imageToVideo": "wan3.0-video"
+  },
+  "providerDefaults": {
+    "openai": {
+      "image.generate": "gpt-image-2.6-sunburst",
+      "image.edit": "gpt-image-2.6-sunburst",
+      "image.maskEdit": "gpt-image-2.6-sunburst",
+      "vision.text": "gpt-5.6-terra",
+      "text.generate": "gpt-5.6-terra",
+      "text.reasoning": "gpt-5.6-sol",
+      "prompt.polish": "gpt-5.6-terra",
+      "prompt.batchPlan": "gpt-5.6-terra"
+    },
+    "google": {
+      "image.generate": "gemini-nano-banana-3",
+      "image.edit": "gemini-nano-banana-3",
+      "image.maskEdit": "gemini-nano-banana-3",
+      "vision.text": "gemini-4-neon",
+      "text.generate": "gemini-4-neon",
+      "text.reasoning": "gemini-4-carbon",
+      "prompt.polish": "gemini-4-neon",
+      "prompt.batchPlan": "gemini-4-neon"
+    },
+    "volcengine": {
+      "image.generate": "doubao-seedream-5-5-261028",
+      "image.edit": "doubao-seedream-5-5-261028"
+    },
+    "sensenova": {
+      "image.generate": "sensenova-u1-fast"
+    },
+    "anthropic": {
+      "vision.text": "claude-sonnet-5-6",
+      "text.generate": "claude-sonnet-5-6",
+      "text.reasoning": "claude-opus-5-6",
+      "prompt.polish": "claude-sonnet-5-6",
+      "prompt.batchPlan": "claude-sonnet-5-6"
+    },
+    "aliyun": {
+      "video.generate": "wan3.0-video",
+      "video.imageToVideo": "wan3.0-video",
+      "video.referenceToVideo": "wan3.0-video"
+    }
+  },
+  "geminiSizeMappings": {
+    "tiers": ["512", "1K", "2K", "4K", "8K"],
+    "rows": [
+      {
+        "aspectRatio": "1:1",
+        "sizes": {
+          "512": "512x512",
+          "1K": "1024x1024",
+          "2K": "2048x2048",
+          "4K": "4096x4096",
+          "8K": "8192x8192"
+        }
+      },
+      {
+        "aspectRatio": "1:4",
+        "sizes": {
+          "512": "256x1024",
+          "1K": "512x2048",
+          "2K": "1024x4096",
+          "4K": "2048x8192",
+          "8K": "4096x16384"
+        }
+      },
+      {
+        "aspectRatio": "1:8",
+        "sizes": {
+          "512": "192x1536",
+          "1K": "384x3072",
+          "2K": "768x6144",
+          "4K": "1536x12288",
+          "8K": "3072x24576"
+        }
+      },
+      {
+        "aspectRatio": "2:3",
+        "sizes": {
+          "512": "424x632",
+          "1K": "848x1264",
+          "2K": "1696x2528",
+          "4K": "3392x5056",
+          "8K": "6784x10112"
+        }
+      },
+      {
+        "aspectRatio": "3:2",
+        "sizes": {
+          "512": "632x424",
+          "1K": "1264x848",
+          "2K": "2528x1696",
+          "4K": "5056x3392",
+          "8K": "10112x6784"
+        }
+      },
+      {
+        "aspectRatio": "3:4",
+        "sizes": {
+          "512": "448x600",
+          "1K": "896x1200",
+          "2K": "1792x2400",
+          "4K": "3584x4800",
+          "8K": "7168x9600"
+        }
+      },
+      {
+        "aspectRatio": "4:1",
+        "sizes": {
+          "512": "1024x256",
+          "1K": "2048x512",
+          "2K": "4096x1024",
+          "4K": "8192x2048",
+          "8K": "16384x4096"
+        }
+      },
+      {
+        "aspectRatio": "4:3",
+        "sizes": {
+          "512": "600x448",
+          "1K": "1200x896",
+          "2K": "2400x1792",
+          "4K": "4800x3584",
+          "8K": "9600x7168"
+        }
+      },
+      {
+        "aspectRatio": "4:5",
+        "sizes": {
+          "512": "464x576",
+          "1K": "928x1152",
+          "2K": "1856x2304",
+          "4K": "3712x4608",
+          "8K": "7424x9216"
+        }
+      },
+      {
+        "aspectRatio": "5:4",
+        "sizes": {
+          "512": "576x464",
+          "1K": "1152x928",
+          "2K": "2304x1856",
+          "4K": "4608x3712",
+          "8K": "9216x7424"
+        }
+      },
+      {
+        "aspectRatio": "8:1",
+        "sizes": {
+          "512": "1536x192",
+          "1K": "3072x384",
+          "2K": "6144x768",
+          "4K": "12288x1536",
+          "8K": "24576x3072"
+        }
+      },
+      {
+        "aspectRatio": "9:16",
+        "sizes": {
+          "512": "384x688",
+          "1K": "768x1376",
+          "2K": "1536x2752",
+          "4K": "3072x5504",
+          "8K": "6144x11008"
+        }
+      },
+      {
+        "aspectRatio": "16:9",
+        "sizes": {
+          "512": "688x384",
+          "1K": "1376x768",
+          "2K": "2752x1536",
+          "4K": "5504x3072",
+          "8K": "11008x6144"
+        }
+      },
+      {
+        "aspectRatio": "21:9",
+        "sizes": {
+          "512": "792x168",
+          "1K": "1584x672",
+          "2K": "3168x1344",
+          "4K": "6336x2688",
+          "8K": "12672x5376"
+        }
+      }
+    ],
+    "legacyMappings": [
+      { "size": "1536x1024", "aspectRatio": "3:2", "imageSize": "1K" },
+      { "size": "1024x1536", "aspectRatio": "2:3", "imageSize": "1K" },
+      { "size": "3072x2048", "aspectRatio": "3:2", "imageSize": "2K" },
+      { "size": "2048x3072", "aspectRatio": "2:3", "imageSize": "2K" }
+    ]
+  },
+  "models": [
+    {
+      "id": "gpt-image-2.6-sunburst",
+      "aliases": [],
+      "family": "gpt-image-2.6",
+      "vendor": "openai",
+      "nativeProtocol": "openai-images",
+      "label": "GPT Image 2.6 Sunburst",
+      "tier": "flagship",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": true,
+        "partialImagesMax": 3,
+        "editing": true,
+        "maskMode": "both",
+        "qualityOptions": ["auto", "low", "medium", "high", "xhigh", "max"],
+        "defaultQuality": "auto",
+        "complexityOptions": ["low", "medium", "high"],
+        "defaultComplexity": "high",
+        "outputFormats": ["png", "jpeg", "webp", "svg", "gif"],
+        "uiOutputFormats": ["png", "jpeg", "webp"],
+        "defaultOutputFormat": "png",
+        "nonStreamingOutputFormats": ["svg", "gif"],
+        "supportsBackground": true,
+        "backgroundOptions": ["auto", "opaque", "transparent"],
+        "transparentCompatibleFormats": ["png", "webp"],
+        "compression": true,
+        "moderation": true,
+        "maxOutputCount": 10,
+        "sizePolicy": {
+          "kind": "custom-bounds",
+          "defaultSize": "auto",
+          "minPixels": 655360,
+          "maxPixels": 8294400,
+          "maxEdge": 3840,
+          "multiple": 16,
+          "maxAspect": 3,
+          "tiers": ["1K", "2K", "3K", "4K"],
+          "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "9:21"]
+        },
+        "referenceLimits": {
+          "maxCount": 16,
+          "maxFileBytes": 52428800,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp"]
+        },
+        "uiNoteKeys": {
+          "generate": "models.notes.gptImage26Generate",
+          "edit": "models.notes.gptImage26Edit"
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 5,
+        "cachedTextInputPerMillion": 1.25,
+        "imageInputPerMillion": 8,
+        "cachedImageInputPerMillion": 2,
+        "imageOutputPerMillion": 30,
+        "noteKey": "models.pricing.gptImage26TokenNotice"
+      }
+    },
+    {
+      "id": "gpt-image-2.6-flare",
+      "aliases": [],
+      "family": "gpt-image-2.6",
+      "vendor": "openai",
+      "nativeProtocol": "openai-images",
+      "label": "GPT Image 2.6 Flare",
+      "tier": "fast",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": true,
+        "partialImagesMax": 3,
+        "editing": true,
+        "maskMode": "both",
+        "qualityOptions": ["auto", "low", "medium", "high", "xhigh", "max"],
+        "defaultQuality": "auto",
+        "complexityOptions": ["low", "medium", "high"],
+        "defaultComplexity": "medium",
+        "outputFormats": ["png", "jpeg", "webp", "svg", "gif"],
+        "uiOutputFormats": ["png", "jpeg", "webp"],
+        "defaultOutputFormat": "png",
+        "nonStreamingOutputFormats": ["svg", "gif"],
+        "supportsBackground": true,
+        "backgroundOptions": ["auto", "opaque", "transparent"],
+        "transparentCompatibleFormats": ["png", "webp"],
+        "compression": true,
+        "moderation": true,
+        "maxOutputCount": 10,
+        "sizePolicy": {
+          "kind": "custom-bounds",
+          "defaultSize": "auto",
+          "minPixels": 655360,
+          "maxPixels": 8294400,
+          "maxEdge": 3840,
+          "multiple": 16,
+          "maxAspect": 3,
+          "tiers": ["1K", "2K", "3K", "4K"],
+          "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "9:21"]
+        },
+        "referenceLimits": {
+          "maxCount": 16,
+          "maxFileBytes": 52428800,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp"]
+        },
+        "uiNoteKeys": {
+          "generate": "models.notes.gptImage26Generate",
+          "edit": "models.notes.gptImage26Edit"
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 5,
+        "cachedTextInputPerMillion": 1.25,
+        "imageInputPerMillion": 8,
+        "cachedImageInputPerMillion": 2,
+        "imageOutputPerMillion": 30,
+        "noteKey": "models.pricing.gptImage26TokenNotice"
+      }
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "aliases": [],
+      "family": "gpt-image-2.5",
+      "vendor": "openai",
+      "nativeProtocol": "openai-images",
+      "label": "GPT Image 2.5 Sunburst",
+      "tier": "balanced",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": true,
+        "partialImagesMax": 3,
+        "editing": true,
+        "maskMode": "binary-mask",
+        "qualityOptions": ["auto", "low", "medium", "high"],
+        "defaultQuality": "auto",
+        "outputFormats": ["png", "jpeg", "webp"],
+        "uiOutputFormats": ["png", "jpeg", "webp"],
+        "defaultOutputFormat": "png",
+        "supportsBackground": true,
+        "backgroundOptions": ["auto", "opaque", "transparent"],
+        "transparentCompatibleFormats": ["png", "webp"],
+        "compression": true,
+        "moderation": true,
+        "maxOutputCount": 10,
+        "sizePolicy": {
+          "kind": "custom-bounds",
+          "defaultSize": "auto",
+          "minPixels": 655360,
+          "maxPixels": 8294400,
+          "maxEdge": 3840,
+          "multiple": 16,
+          "maxAspect": 3,
+          "tiers": ["1K", "2K", "3K", "4K"],
+          "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9", "9:21"]
+        },
+        "referenceLimits": {
+          "maxCount": 16,
+          "maxFileBytes": 52428800,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp"]
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 5,
+        "cachedTextInputPerMillion": 1.25,
+        "imageInputPerMillion": 8,
+        "cachedImageInputPerMillion": 2,
+        "imageOutputPerMillion": 30
+      }
+    },
+    {
+      "id": "gemini-nano-banana-3",
+      "aliases": [],
+      "family": "nano-banana-3",
+      "vendor": "google",
+      "nativeProtocol": "gemini-generate-content",
+      "label": "Gemini Nano Banana 3",
+      "tier": "flagship",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": true,
+        "maskMode": "binary-mask",
+        "outputFormats": ["png", "jpeg", "webp", "svg"],
+        "uiOutputFormats": ["png", "jpeg", "webp"],
+        "defaultOutputFormat": "png",
+        "supportsBackground": true,
+        "backgroundOptions": ["auto", "opaque", "transparent"],
+        "transparentCompatibleFormats": ["png"],
+        "transparentRequiresFormat": "png",
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 4,
+        "sizePolicy": {
+          "kind": "aspect-and-tier",
+          "defaultSize": "2048x2048",
+          "defaultTier": "2K",
+          "tiers": ["1K", "2K", "4K", "8K"],
+          "ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"]
+        },
+        "referenceLimits": {
+          "maxCount": 14,
+          "maxFileBytes": 20971520,
+          "maxTotalBytes": 20971520,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"]
+        },
+        "providerExtensions": {
+          "geminiImageConfigField": "imageConfig",
+          "geminiThinkingLevels": ["minimal", "medium", "high"],
+          "geminiGoogleSearch": true,
+          "geminiTasks": ["UPSCALE", "SVG_LAYERING"],
+          "geminiRequireGlobalLocationOnVertex": true,
+          "forbiddenParams": [
+            "maxOutputTokens",
+            "temperature",
+            "topP",
+            "topK",
+            "seed",
+            "logprobs",
+            "responseLogprobs"
+          ]
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.geminiDynamicPricingNotice"
+      }
+    },
+    {
+      "id": "gemini-3.1-flash-image-preview",
+      "aliases": ["gemini-3.1-flash-image", "gemini-nano-banana-2.1"],
+      "family": "nano-banana-2",
+      "vendor": "google",
+      "nativeProtocol": "gemini-generate-content",
+      "label": "Gemini Nano Banana 2",
+      "tier": "fast",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": true,
+        "maskMode": "none",
+        "outputFormats": ["png", "jpeg", "webp"],
+        "uiOutputFormats": ["png", "jpeg", "webp"],
+        "defaultOutputFormat": "png",
+        "supportsBackground": false,
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 4,
+        "sizePolicy": {
+          "kind": "aspect-and-tier",
+          "defaultSize": "1024x1024",
+          "defaultTier": "1K",
+          "tiers": ["512", "1K", "2K", "4K"],
+          "ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"]
+        },
+        "referenceLimits": {
+          "maxCount": 14,
+          "maxFileBytes": 20971520,
+          "maxTotalBytes": 20971520,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"]
+        },
+        "providerExtensions": {
+          "geminiImageConfigField": "imageConfig",
+          "forbiddenParams": [
+            "maxOutputTokens",
+            "temperature",
+            "topP",
+            "topK",
+            "seed",
+            "logprobs",
+            "responseLogprobs"
+          ]
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.geminiDynamicPricingNotice"
+      }
+    },
+    {
+      "id": "gemini-3-pro-image",
+      "aliases": ["gemini-3-pro-image-preview"],
+      "family": "nano-banana-pro",
+      "vendor": "google",
+      "nativeProtocol": "gemini-generate-content",
+      "label": "Gemini Nano Banana Pro",
+      "tier": "balanced",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": true,
+        "maskMode": "none",
+        "outputFormats": ["png", "jpeg", "webp"],
+        "uiOutputFormats": ["png", "jpeg", "webp"],
+        "defaultOutputFormat": "png",
+        "supportsBackground": false,
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 4,
+        "sizePolicy": {
+          "kind": "aspect-and-tier",
+          "defaultSize": "2048x2048",
+          "defaultTier": "2K",
+          "tiers": ["1K", "2K", "4K"],
+          "ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
+        },
+        "referenceLimits": {
+          "maxCount": 14,
+          "maxFileBytes": 20971520,
+          "maxTotalBytes": 20971520,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"]
+        },
+        "providerExtensions": {
+          "geminiImageConfigField": "imageConfig",
+          "forbiddenParams": [
+            "maxOutputTokens",
+            "temperature",
+            "topP",
+            "topK",
+            "seed",
+            "logprobs",
+            "responseLogprobs"
+          ]
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.geminiDynamicPricingNotice"
+      }
+    },
+    {
+      "id": "doubao-seedream-5-5-261028",
+      "aliases": ["doubao-seedream-5-5", "dola-seedream-5-5-261028"],
+      "family": "seedream-5.5",
+      "vendor": "volcengine",
+      "nativeProtocol": "ark-openai-compatible",
+      "label": "Doubao Seedream 5.5",
+      "tier": "flagship",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": true,
+        "maskMode": "none",
+        "outputFormats": ["jpeg", "png"],
+        "uiOutputFormats": ["jpeg", "png"],
+        "defaultOutputFormat": "jpeg",
+        "supportsBackground": true,
+        "backgroundOptions": ["auto", "opaque", "transparent"],
+        "transparentCompatibleFormats": ["png"],
+        "transparentRequiresFormat": "png",
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 10,
+        "sizePolicy": {
+          "kind": "aspect-and-tier",
+          "defaultSize": "2K",
+          "defaultTier": "2K",
+          "tiers": ["1K", "1.5K", "2K", "4K"],
+          "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+          "allowCustomPixels": {
+            "minPixels": 921600,
+            "maxPixels": 8294400,
+            "maxAspect": 16
+          }
+        },
+        "referenceLimits": {
+          "maxCount": 10,
+          "maxFileBytes": 31457280,
+          "allowedMimeTypes": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/bmp",
+            "image/tiff",
+            "image/gif",
+            "image/heic",
+            "image/heif"
+          ],
+          "maxPixels": 36000000,
+          "minShortSideExclusive": 14,
+          "maxAspectRatio": 16
+        },
+        "providerExtensions": {
+          "seedreamEditMode": "generations-json",
+          "seedreamResponseFormats": ["url", "b64_json"],
+          "seedreamWatermarkControl": true,
+          "seedreamLayerDecomposition": true,
+          "seedreamSequentialGeneration": false,
+          "seedreamWebSearch": false,
+          "seedreamOptimizePrompt": false
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.providerBilledPerImageNotice"
+      }
+    },
+    {
+      "id": "doubao-seedream-5-0-260128",
+      "aliases": ["doubao-seedream-5-0", "doubao-seedream-5-0-pro", "dola-seedream-5-0-pro-260628"],
+      "family": "seedream-5.0",
+      "vendor": "volcengine",
+      "nativeProtocol": "ark-openai-compatible",
+      "label": "Doubao Seedream 5.0",
+      "tier": "balanced",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": true,
+        "maskMode": "none",
+        "outputFormats": ["jpeg", "png"],
+        "uiOutputFormats": ["jpeg", "png"],
+        "defaultOutputFormat": "jpeg",
+        "supportsBackground": false,
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 10,
+        "sizePolicy": {
+          "kind": "aspect-and-tier",
+          "defaultSize": "2K",
+          "defaultTier": "2K",
+          "tiers": ["2K", "3K", "4K"],
+          "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+          "allowCustomPixels": {
+            "minPixels": 921600,
+            "maxPixels": 16777216,
+            "maxAspect": 16
+          }
+        },
+        "referenceLimits": {
+          "maxCount": 14,
+          "maxFileBytes": 31457280,
+          "allowedMimeTypes": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/bmp",
+            "image/tiff",
+            "image/gif",
+            "image/heic",
+            "image/heif"
+          ],
+          "maxPixels": 36000000,
+          "minShortSideExclusive": 14,
+          "maxAspectRatio": 16
+        },
+        "providerExtensions": {
+          "seedreamEditMode": "generations-json",
+          "seedreamResponseFormats": ["url", "b64_json"],
+          "seedreamWatermarkControl": true,
+          "seedreamLayerDecomposition": false,
+          "seedreamSequentialGeneration": false,
+          "seedreamWebSearch": true,
+          "seedreamOptimizePrompt": true
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.providerBilledPerImageNotice"
+      }
+    },
+    {
+      "id": "doubao-seedream-5.0-lite",
+      "aliases": ["doubao-seedream-5-0-lite"],
+      "family": "seedream-5.0",
+      "vendor": "volcengine",
+      "nativeProtocol": "ark-openai-compatible",
+      "label": "Doubao Seedream 5.0 Lite",
+      "tier": "fast",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": true,
+        "maskMode": "none",
+        "outputFormats": ["jpeg", "png"],
+        "uiOutputFormats": ["jpeg", "png"],
+        "defaultOutputFormat": "jpeg",
+        "supportsBackground": false,
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 15,
+        "sizePolicy": {
+          "kind": "aspect-and-tier",
+          "defaultSize": "2K",
+          "defaultTier": "2K",
+          "tiers": ["2K", "3K", "4K"],
+          "ratios": ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"],
+          "allowCustomPixels": {
+            "minPixels": 921600,
+            "maxPixels": 16777216,
+            "maxAspect": 16
+          }
+        },
+        "referenceLimits": {
+          "maxCount": 14,
+          "combinedOutputLimit": 15,
+          "maxFileBytes": 31457280,
+          "allowedMimeTypes": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/bmp",
+            "image/tiff",
+            "image/gif",
+            "image/heic",
+            "image/heif"
+          ],
+          "maxPixels": 36000000,
+          "minShortSideExclusive": 14,
+          "maxAspectRatio": 16
+        },
+        "providerExtensions": {
+          "seedreamEditMode": "generations-json",
+          "seedreamResponseFormats": ["url", "b64_json"],
+          "seedreamWatermarkControl": true,
+          "seedreamLayerDecomposition": false,
+          "seedreamSequentialGeneration": true,
+          "seedreamWebSearch": true,
+          "seedreamOptimizePrompt": true
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.providerBilledPerImageNotice"
+      }
+    },
+    {
+      "id": "sensenova-u1-fast",
+      "aliases": [],
+      "family": "sensenova-u1",
+      "vendor": "sensenova",
+      "nativeProtocol": "openai-images",
+      "label": "SenseNova U1 Fast",
+      "tier": "fast",
+      "tasks": ["image.generate"],
+      "inputModalities": ["text"],
+      "outputModalities": ["image"],
+      "image": {
+        "streaming": false,
+        "editing": false,
+        "maskMode": "none",
+        "outputFormats": ["png"],
+        "uiOutputFormats": ["png"],
+        "defaultOutputFormat": "png",
+        "supportsBackground": false,
+        "compression": false,
+        "moderation": false,
+        "maxOutputCount": 10,
+        "sizePolicy": {
+          "kind": "enumerated",
+          "defaultSize": "2752x1536",
+          "options": [
+            { "value": "2048x2048", "tier": "2K", "ratio": "1:1" },
+            { "value": "2752x1536", "tier": "2K", "ratio": "16:9" },
+            { "value": "1536x2752", "tier": "2K", "ratio": "9:16" },
+            { "value": "2496x1664", "tier": "2K", "ratio": "3:2" },
+            { "value": "1664x2496", "tier": "2K", "ratio": "2:3" },
+            { "value": "2368x1760", "tier": "2K", "ratio": "4:3" },
+            { "value": "1760x2368", "tier": "2K", "ratio": "3:4" },
+            { "value": "2272x1824", "tier": "2K", "ratio": "5:4" },
+            { "value": "1824x2272", "tier": "2K", "ratio": "4:5" },
+            { "value": "3072x1376", "tier": "2K", "ratio": "21:9" },
+            { "value": "1344x3136", "tier": "2K", "ratio": "9:21" }
+          ]
+        },
+        "referenceLimits": {
+          "maxCount": 10,
+          "maxFileBytes": 31457280,
+          "allowedMimeTypes": ["image/png", "image/jpeg", "image/webp"]
+        }
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0,
+        "imageInputPerMillion": 0,
+        "imageOutputPerMillion": 0,
+        "noteKey": "models.pricing.providerBilledPerImageNotice"
+      }
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "aliases": [],
+      "family": "gpt-5.6",
+      "vendor": "openai",
+      "nativeProtocol": "openai-responses",
+      "label": "GPT-5.6 Terra",
+      "tier": "balanced",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "visionDetailOptions": ["auto", "low", "high", "original"],
+        "defaultVisionDetail": "auto",
+        "maxInputImages": 10,
+        "maxImageBytes": 52428800,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["none", "low", "medium", "high", "xhigh", "max"],
+        "thinkingFormat": "openai"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 2.5,
+        "textOutputPerMillion": 10,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "aliases": ["gpt-5.6"],
+      "family": "gpt-5.6",
+      "vendor": "openai",
+      "nativeProtocol": "openai-responses",
+      "label": "GPT-5.6 Sol",
+      "tier": "flagship",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "visionDetailOptions": ["auto", "low", "high", "original"],
+        "defaultVisionDetail": "auto",
+        "maxInputImages": 10,
+        "maxImageBytes": 52428800,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["none", "low", "medium", "high", "xhigh", "max"],
+        "thinkingFormat": "openai"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 5,
+        "textOutputPerMillion": 20,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "aliases": [],
+      "family": "gpt-5.6",
+      "vendor": "openai",
+      "nativeProtocol": "openai-responses",
+      "label": "GPT-5.6 Luna",
+      "tier": "fast",
+      "tasks": ["vision.text", "text.generate", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "visionDetailOptions": ["auto", "low", "high", "original"],
+        "defaultVisionDetail": "auto",
+        "maxInputImages": 10,
+        "maxImageBytes": 52428800,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["none", "low", "medium", "high"],
+        "thinkingFormat": "openai"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0.4,
+        "textOutputPerMillion": 1.6,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "gpt-5.5",
+      "aliases": ["gpt-5.5-pro"],
+      "family": "gpt-5.5",
+      "vendor": "openai",
+      "nativeProtocol": "openai-responses",
+      "label": "GPT-5.5",
+      "tier": "balanced",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "visionDetailOptions": ["auto", "low", "high", "original"],
+        "defaultVisionDetail": "auto",
+        "maxInputImages": 10,
+        "maxImageBytes": 52428800,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["low", "medium", "high", "max"],
+        "thinkingFormat": "openai"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 2.5,
+        "textOutputPerMillion": 10,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "aliases": [],
+      "family": "claude-5.6",
+      "vendor": "anthropic",
+      "nativeProtocol": "anthropic-messages",
+      "label": "Claude Sonnet 5.6",
+      "tier": "balanced",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "maxInputImages": 10,
+        "maxImageBytes": 31457280,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["low", "medium", "high", "max"],
+        "thinkingFormat": "anthropic"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 3,
+        "textOutputPerMillion": 15,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "claude-opus-5-6",
+      "aliases": [],
+      "family": "claude-5.6",
+      "vendor": "anthropic",
+      "nativeProtocol": "anthropic-messages",
+      "label": "Claude Opus 5.6",
+      "tier": "flagship",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "maxInputImages": 10,
+        "maxImageBytes": 31457280,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["low", "medium", "high", "max"],
+        "thinkingFormat": "anthropic"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 15,
+        "textOutputPerMillion": 75,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "aliases": [],
+      "family": "claude-5.5",
+      "vendor": "anthropic",
+      "nativeProtocol": "anthropic-messages",
+      "label": "Claude Haiku 5.5",
+      "tier": "fast",
+      "tasks": ["vision.text", "text.generate", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "maxInputImages": 10,
+        "maxImageBytes": 31457280,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["low", "medium", "high"],
+        "thinkingFormat": "anthropic"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0.8,
+        "textOutputPerMillion": 4,
+        "noteKey": "models.pricing.providerTokenPricingNotice"
+      }
+    },
+    {
+      "id": "gemini-4-neon",
+      "aliases": [],
+      "family": "gemini-4",
+      "vendor": "google",
+      "nativeProtocol": "gemini-generate-content",
+      "label": "Gemini 4 Neon",
+      "tier": "balanced",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "maxInputImages": 14,
+        "maxImageBytes": 20971520,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["minimal", "low", "medium", "high"],
+        "thinkingFormat": "gemini"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 3,
+        "textOutputPerMillion": 15
+      }
+    },
+    {
+      "id": "gemini-4-carbon",
+      "aliases": [],
+      "family": "gemini-4",
+      "vendor": "google",
+      "nativeProtocol": "gemini-generate-content",
+      "label": "Gemini 4 Carbon",
+      "tier": "flagship",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "maxInputImages": 14,
+        "maxImageBytes": 20971520,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["minimal", "low", "medium", "high"],
+        "thinkingFormat": "gemini"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 4,
+        "textOutputPerMillion": 20
+      }
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "aliases": [],
+      "family": "gemini-3.5",
+      "vendor": "google",
+      "nativeProtocol": "gemini-generate-content",
+      "label": "Gemini 3.5 Flash-Lite",
+      "tier": "fast",
+      "tasks": ["vision.text", "text.generate", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "text": {
+        "streaming": true,
+        "structuredOutput": true,
+        "maxInputImages": 14,
+        "maxImageBytes": 20971520,
+        "defaultMaxOutputTokens": 4096,
+        "reasoningEffortOptions": ["minimal", "low", "medium"],
+        "thinkingFormat": "gemini"
+      },
+      "pricing": {
+        "currency": "USD",
+        "textInputPerMillion": 0.3,
+        "textOutputPerMillion": 2.5
+      }
+    },
+    {
+      "id": "wan3.0-video",
+      "aliases": [],
+      "family": "wan-3.0",
+      "vendor": "aliyun",
+      "nativeProtocol": "dashscope-video-generation",
+      "label": "Aliyun Wan 3.0 Video",
+      "tier": "flagship",
+      "tasks": ["video.generate", "video.imageToVideo", "video.referenceToVideo", "video.edit", "video.extend"],
+      "inputModalities": ["text", "image", "video", "audio"],
+      "outputModalities": ["video"],
+      "video": {
+        "asyncJob": true,
+        "progressPolling": true,
+        "cancel": false,
+        "downloadContent": true,
+        "resultUrlExpires": true,
+        "inputImageUpload": "publicUrl",
+        "resolutions": ["480P", "720P", "1080P"],
+        "defaultResolution": "720P",
+        "aspectRatios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+        "minDurationSeconds": 2,
+        "maxDurationSeconds": 30,
+        "defaultDurationSeconds": 5,
+        "nativeAudio": true,
+        "promptEnhance": true,
+        "startFrame": true,
+        "endFrame": true,
+        "referenceImages": true,
+        "submitPath": "/api/v1/services/aigc/video-generation/video-synthesis"
+      },
+      "pricing": {
+        "currency": "USD",
+        "noteKey": "models.pricing.providerBilledPerSecondNotice"
+      }
+    },
+    {
+      "id": "wan3.0-video-prime",
+      "aliases": [],
+      "family": "wan-3.0",
+      "vendor": "aliyun",
+      "nativeProtocol": "dashscope-video-generation",
+      "label": "Aliyun Wan 3.0 Video Prime",
+      "tier": "fast",
+      "tasks": ["video.generate", "video.imageToVideo", "video.referenceToVideo"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["video"],
+      "video": {
+        "asyncJob": true,
+        "progressPolling": true,
+        "cancel": false,
+        "downloadContent": true,
+        "resultUrlExpires": true,
+        "inputImageUpload": "publicUrl",
+        "resolutions": ["480P", "720P", "1080P"],
+        "defaultResolution": "720P",
+        "aspectRatios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+        "minDurationSeconds": 2,
+        "maxDurationSeconds": 15,
+        "defaultDurationSeconds": 5,
+        "nativeAudio": true,
+        "promptEnhance": true,
+        "startFrame": true,
+        "endFrame": true,
+        "referenceImages": true,
+        "submitPath": "/api/v1/services/aigc/video-generation/video-synthesis"
+      },
+      "pricing": {
+        "currency": "USD",
+        "noteKey": "models.pricing.providerBilledPerSecondNotice"
+      }
+    },
+    {
+      "id": "wan2.7-t2v",
+      "aliases": [],
+      "family": "wan-2.7",
+      "vendor": "aliyun",
+      "nativeProtocol": "dashscope-video-generation",
+      "label": "Aliyun Wan 2.7 Text-to-Video",
+      "tier": "balanced",
+      "tasks": ["video.generate"],
+      "inputModalities": ["text"],
+      "outputModalities": ["video"],
+      "video": {
+        "asyncJob": true,
+        "progressPolling": true,
+        "cancel": false,
+        "downloadContent": true,
+        "resultUrlExpires": true,
+        "inputImageUpload": "publicUrl",
+        "resolutions": ["480P", "720P", "1080P"],
+        "defaultResolution": "720P",
+        "aspectRatios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+        "minDurationSeconds": 2,
+        "maxDurationSeconds": 15,
+        "defaultDurationSeconds": 5,
+        "nativeAudio": true,
+        "promptEnhance": true,
+        "startFrame": false,
+        "endFrame": false,
+        "referenceImages": false,
+        "submitPath": "/api/v1/services/aigc/video-generation/video-synthesis"
+      },
+      "pricing": {
+        "currency": "USD",
+        "noteKey": "models.pricing.providerBilledPerSecondNotice"
+      }
+    },
+    {
+      "id": "wan2.7-i2v",
+      "aliases": [],
+      "family": "wan-2.7",
+      "vendor": "aliyun",
+      "nativeProtocol": "dashscope-video-generation",
+      "label": "Aliyun Wan 2.7 Image-to-Video",
+      "tier": "balanced",
+      "tasks": ["video.imageToVideo"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["video"],
+      "video": {
+        "asyncJob": true,
+        "progressPolling": true,
+        "cancel": false,
+        "downloadContent": true,
+        "resultUrlExpires": true,
+        "inputImageUpload": "publicUrl",
+        "resolutions": ["480P", "720P", "1080P"],
+        "defaultResolution": "720P",
+        "aspectRatios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+        "minDurationSeconds": 2,
+        "maxDurationSeconds": 15,
+        "defaultDurationSeconds": 5,
+        "nativeAudio": true,
+        "promptEnhance": true,
+        "startFrame": true,
+        "endFrame": true,
+        "referenceImages": false,
+        "submitPath": "/api/v1/services/aigc/video-generation/video-synthesis"
+      },
+      "pricing": {
+        "currency": "USD",
+        "noteKey": "models.pricing.providerBilledPerSecondNotice"
+      }
+    },
+    {
+      "id": "wan2.7-r2v",
+      "aliases": [],
+      "family": "wan-2.7",
+      "vendor": "aliyun",
+      "nativeProtocol": "dashscope-video-generation",
+      "label": "Aliyun Wan 2.7 Reference-to-Video",
+      "tier": "balanced",
+      "tasks": ["video.referenceToVideo", "video.imageToVideo"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["video"],
+      "video": {
+        "asyncJob": true,
+        "progressPolling": true,
+        "cancel": false,
+        "downloadContent": true,
+        "resultUrlExpires": true,
+        "inputImageUpload": "publicUrl",
+        "resolutions": ["480P", "720P", "1080P"],
+        "defaultResolution": "720P",
+        "aspectRatios": ["16:9", "9:16", "1:1", "4:3", "3:4"],
+        "minDurationSeconds": 2,
+        "maxDurationSeconds": 15,
+        "defaultDurationSeconds": 5,
+        "nativeAudio": true,
+        "promptEnhance": true,
+        "startFrame": true,
+        "endFrame": false,
+        "referenceImages": true,
+        "submitPath": "/api/v1/services/aigc/video-generation/video-synthesis"
+      },
+      "pricing": {
+        "currency": "USD",
+        "noteKey": "models.pricing.providerBilledPerSecondNotice"
+      }
+    }
+  ],
+  "discoveryRules": [
+    {
+      "id": "openai-gpt-image-2.6",
+      "matchType": "contains",
+      "patterns": ["gpt-image-2.6"],
+      "family": "gpt-image-2.6",
+      "vendor": "openai",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "streaming": true,
+        "imageMask": true,
+        "customImageSize": true,
+        "outputFormat": true,
+        "outputCompression": true,
+        "background": true,
+        "moderation": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "openai-gpt-image-2.5",
+      "matchType": "contains",
+      "patterns": ["gpt-image-2.5"],
+      "family": "gpt-image-2.5",
+      "vendor": "openai",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "streaming": true,
+        "imageMask": true,
+        "customImageSize": true,
+        "outputFormat": true,
+        "outputCompression": true,
+        "background": true,
+        "moderation": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "openai-gpt-image-legacy",
+      "matchType": "contains",
+      "patterns": ["gpt-image-2", "gpt-image-1", "gpt-image"],
+      "family": "gpt-image",
+      "vendor": "openai",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "streaming": true,
+        "imageMask": true,
+        "customImageSize": false,
+        "outputFormat": true,
+        "outputCompression": true,
+        "background": false,
+        "moderation": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "google-nano-banana-3",
+      "matchType": "contains",
+      "patterns": ["nano-banana-3"],
+      "family": "nano-banana-3",
+      "vendor": "google",
+      "tasks": ["image.generate", "image.edit", "image.maskEdit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "imageMask": true,
+        "background": true,
+        "outputFormat": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "google-gemini-image",
+      "matchType": "regex",
+      "patterns": ["nano-banana", "gemini-.*-image"],
+      "family": "nano-banana",
+      "vendor": "google",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "outputFormat": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "google-imagen",
+      "matchType": "contains",
+      "patterns": ["imagen-4", "imagen-3", "imagen-"],
+      "family": "imagen",
+      "vendor": "google",
+      "tasks": ["image.generate"],
+      "inputModalities": ["text"],
+      "outputModalities": ["image"],
+      "features": {
+        "outputFormat": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "volcengine-seedream-5.5",
+      "matchType": "contains",
+      "patterns": ["seedream-5-5", "seedream-5.5", "dola-seedream-5-5"],
+      "family": "seedream-5.5",
+      "vendor": "volcengine",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "customImageSize": true,
+        "outputFormat": true,
+        "background": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "volcengine-seedream-generic",
+      "matchType": "contains",
+      "patterns": ["seedream", "dola-seedream", "seededit"],
+      "family": "seedream",
+      "vendor": "volcengine",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "customImageSize": true,
+        "outputFormat": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "sensenova-image",
+      "matchType": "contains",
+      "patterns": ["sensenova-u1", "sensenova-u"],
+      "family": "sensenova-u1",
+      "vendor": "sensenova",
+      "tasks": ["image.generate"],
+      "inputModalities": ["text"],
+      "outputModalities": ["image"],
+      "features": {
+        "customImageSize": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "bfl-flux-2",
+      "matchType": "contains",
+      "patterns": ["flux-2", "flux.2", "flux-kontext", "flux"],
+      "family": "flux-2",
+      "vendor": "other",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "outputFormat": true
+      },
+      "confidence": "medium"
+    },
+    {
+      "id": "alibaba-qwen-image",
+      "matchType": "contains",
+      "patterns": ["qwen-image", "wan2.7-image", "wan-image"],
+      "family": "qwen-image",
+      "vendor": "aliyun",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "outputFormat": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "xai-grok-imagine-image",
+      "matchType": "contains",
+      "patterns": ["grok-imagine-image", "grok-2-image"],
+      "family": "grok-imagine-image",
+      "vendor": "xai",
+      "tasks": ["image.generate", "image.edit"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["image"],
+      "features": {
+        "outputFormat": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "aliyun-wan-3-video",
+      "matchType": "contains",
+      "patterns": ["wan3.", "wan3-"],
+      "family": "wan-3.0",
+      "vendor": "aliyun",
+      "tasks": ["video.generate", "video.imageToVideo", "video.referenceToVideo", "video.edit", "video.extend"],
+      "inputModalities": ["text", "image", "video", "audio"],
+      "outputModalities": ["video"],
+      "features": {
+        "video": {
+          "asyncJob": true,
+          "progressPolling": true,
+          "downloadContent": true,
+          "resultUrlExpires": true,
+          "inputImageUpload": "publicUrl",
+          "startFrame": true,
+          "endFrame": true,
+          "referenceImages": true,
+          "nativeAudio": true,
+          "promptEnhance": true
+        }
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "aliyun-wan-2-video",
+      "matchType": "contains",
+      "patterns": ["wan2.", "wan-"],
+      "family": "wan-2.x",
+      "vendor": "aliyun",
+      "tasks": ["video.generate", "video.imageToVideo", "video.referenceToVideo"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["video"],
+      "features": {
+        "video": {
+          "asyncJob": true,
+          "progressPolling": true,
+          "downloadContent": true,
+          "resultUrlExpires": true,
+          "inputImageUpload": "publicUrl",
+          "startFrame": true,
+          "endFrame": true,
+          "referenceImages": true,
+          "nativeAudio": true,
+          "promptEnhance": true
+        }
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "generic-video-families",
+      "matchType": "contains",
+      "patterns": ["veo-", "seedance", "doubao-seedance", "kling-", "sora", "grok-imagine-video", "hailuo", "runway"],
+      "family": "video-generic",
+      "vendor": "other",
+      "tasks": ["video.generate", "video.imageToVideo"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["video"],
+      "features": {
+        "video": {
+          "asyncJob": true,
+          "progressPolling": true,
+          "downloadContent": true
+        }
+      },
+      "confidence": "medium"
+    },
+    {
+      "id": "generic-image-families",
+      "matchType": "contains",
+      "patterns": ["dall-e", "ideogram", "midjourney", "stable-diffusion", "sdxl", "kolors", "recraft", "image-edit"],
+      "family": "image-generic",
+      "vendor": "other",
+      "tasks": ["image.generate"],
+      "inputModalities": ["text"],
+      "outputModalities": ["image"],
+      "features": {
+        "outputFormat": true
+      },
+      "confidence": "medium"
+    },
+    {
+      "id": "openai-gpt-5.6-multimodal",
+      "matchType": "contains",
+      "patterns": ["gpt-5.6", "gpt-5.5", "gpt-5.4", "gpt-5"],
+      "family": "gpt-5",
+      "vendor": "openai",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "features": {
+        "streaming": true,
+        "structuredOutput": true,
+        "reasoning": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "anthropic-claude-5",
+      "matchType": "contains",
+      "patterns": ["claude-sonnet-5", "claude-opus-5", "claude-haiku-5", "claude-"],
+      "family": "claude",
+      "vendor": "anthropic",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "features": {
+        "streaming": true,
+        "structuredOutput": true,
+        "reasoning": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "google-gemini-multimodal",
+      "matchType": "contains",
+      "patterns": ["gemini-4", "gemini-3", "gemini-helium", "gemini-2"],
+      "family": "gemini",
+      "vendor": "google",
+      "tasks": ["vision.text", "text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "features": {
+        "streaming": true,
+        "structuredOutput": true,
+        "reasoning": true
+      },
+      "confidence": "high"
+    },
+    {
+      "id": "generic-embedding",
+      "matchType": "contains",
+      "patterns": ["embed"],
+      "family": "embedding",
+      "vendor": "other",
+      "tasks": ["embedding.create"],
+      "inputModalities": ["text"],
+      "outputModalities": ["embedding"],
+      "confidence": "medium"
+    },
+    {
+      "id": "generic-audio-tts",
+      "matchType": "contains",
+      "patterns": ["tts", "speech"],
+      "family": "audio-speech",
+      "vendor": "other",
+      "tasks": ["audio.speech"],
+      "inputModalities": ["text"],
+      "outputModalities": ["audio"],
+      "confidence": "medium"
+    },
+    {
+      "id": "generic-audio-transcribe",
+      "matchType": "contains",
+      "patterns": ["whisper", "transcribe"],
+      "family": "audio-transcribe",
+      "vendor": "other",
+      "tasks": ["audio.transcribe"],
+      "inputModalities": ["audio"],
+      "outputModalities": ["text"],
+      "confidence": "medium"
+    },
+    {
+      "id": "generic-vision-llm",
+      "matchType": "contains",
+      "patterns": ["vision", "-vl", "omni", "gpt-4o"],
+      "family": "vision-generic",
+      "vendor": "other",
+      "tasks": ["vision.text", "text.generate", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text", "image"],
+      "outputModalities": ["text"],
+      "features": {
+        "streaming": true
+      },
+      "confidence": "medium"
+    },
+    {
+      "id": "generic-reasoning-llm",
+      "matchType": "regex",
+      "patterns": ["reason", "thinking", "^o[134](?:$|-)"],
+      "family": "reasoning-generic",
+      "vendor": "other",
+      "tasks": ["text.generate", "text.reasoning", "prompt.polish", "prompt.batchPlan"],
+      "inputModalities": ["text"],
+      "outputModalities": ["text"],
+      "features": {
+        "streaming": true,
+        "reasoning": true
+      },
+      "confidence": "medium"
+    }
+  ]
+}
