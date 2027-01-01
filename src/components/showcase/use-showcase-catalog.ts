@@ -26,24 +26,22 @@ export function useShowcaseCatalog(
     options: { enabled?: boolean } = {}
 ): UseShowcaseCatalogResult {
     const enabled = options.enabled ?? true;
-    const [state, setState] = React.useState<UseShowcaseCatalogResult>(() => createInitialState(catalogOverride));
+    const [loadedState, setLoadedState] = React.useState<UseShowcaseCatalogResult>(() => createInitialState());
+    const overrideState = React.useMemo(
+        () => (catalogOverride ? createInitialState(catalogOverride) : null),
+        [catalogOverride]
+    );
+    const disabledState = React.useMemo(() => createInitialState(), []);
 
     React.useEffect(() => {
-        if (catalogOverride) {
-            setState(createInitialState(catalogOverride));
-            return;
-        }
-        if (!enabled) {
-            setState(createInitialState());
-            return;
-        }
+        if (catalogOverride || !enabled) return;
 
         let active = true;
         const controller = new AbortController();
 
         void loadShowcaseCatalog({ signal: controller.signal }).then((result) => {
             if (!active) return;
-            setState({ ...result, isLoading: false });
+            setLoadedState({ ...result, isLoading: false });
         });
 
         return () => {
@@ -52,7 +50,9 @@ export function useShowcaseCatalog(
         };
     }, [catalogOverride, enabled]);
 
-    return state;
+    if (overrideState) return overrideState;
+    if (!enabled) return disabledState;
+    return loadedState;
 }
 
 export function getShowcaseCatalogSourceMessageKey(source: ShowcaseCatalogSource, stale: boolean): string {

@@ -16,16 +16,16 @@ export default async function AdminSetupPage() {
         <main className='bg-background min-h-screen px-4 py-10'>
             <div className='mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-lg flex-col justify-center'>
                 <Heading level={1} size='section'>
-                    <LocalizedMessage id='phase4b.initializeAdminConsole' />
+                    <LocalizedMessage id='admin.auth.initializeAdminConsole' />
                 </Heading>
                 <p className='text-muted-foreground mt-2 text-sm'>
-                    <LocalizedMessage id='phase4b.useTheRecoveryKeyDuringFirstTimeSetup' />
+                    <LocalizedMessage id='admin.auth.useTheRecoveryKeyDuringFirstTimeSetup' />
                 </p>
                 <AdminAuthForm
                     mode='setup'
                     actionUrl='/api/admin/bootstrap'
-                    submitLabelId='phase4b.adminSetupSubmit'
-                    hintId='phase4b.adminSetupHint'
+                    submitLabelId='admin.auth.adminSetupSubmit'
+                    hintId='admin.auth.adminSetupHint'
                     className='mt-8'
                 />
             </div>

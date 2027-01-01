@@ -1,7 +1,7 @@
 export const DEFAULT_PROMPT_POLISH_THINKING_ENABLED = false;
 export const DEFAULT_PROMPT_POLISH_THINKING_EFFORT = 'high';
 export const DEFAULT_PROMPT_POLISH_THINKING_EFFORT_FORMAT = 'openai';
-export const PROMPT_POLISH_THINKING_EFFORT_OPTIONS = ['low', 'medium', 'high', 'max', 'minimal', 'xhigh'] as const;
+export const PROMPT_POLISH_THINKING_EFFORT_OPTIONS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const PROMPT_POLISH_THINKING_EFFORT_FORMAT_OPTIONS = ['openai', 'anthropic', 'both'] as const;
 
 export const DEFAULT_PROMPT_POLISH_SYSTEM_PROMPT = `你是一名资深 AI 图像提示词导演与视觉润色专家。你的任务是把用户的任意原始输入，改写成更清晰、更专业、更适合图像生成模型执行的高质量生图提示词。
@@ -216,6 +216,117 @@ export function buildPromptPolishMessages(prompt: string, systemPrompt: string):
 
 export function isAnthropicProviderProtocol(protocol?: string): boolean {
     return protocol === 'anthropic-messages' || protocol === 'anthropic-compatible-messages';
+}
+
+export function isGeminiProviderProtocol(protocol?: string): boolean {
+    const normalized = protocol?.trim().toLowerCase();
+    return normalized === 'gemini-generate-content' || normalized === 'google-gemini';
+}
+
+export function normalizeGeminiThinkingLevel(effort?: string): 'minimal' | 'low' | 'medium' | 'high' {
+    switch (effort?.trim().toLowerCase() ?? 'medium') {
+        case 'minimal':
+        case 'none':
+            return 'minimal';
+        case 'low':
+            return 'low';
+        case 'high':
+        case 'xhigh':
+        case 'max':
+            return 'high';
+        default:
+            return 'medium';
+    }
+}
+
+export type GeminiTextGenerationBody = {
+    systemInstruction: {
+        parts: Array<{ text: string }>;
+    };
+    contents: Array<{
+        role: 'user';
+        parts: Array<{ text: string }>;
+    }>;
+    generationConfig: {
+        temperature?: number;
+        maxOutputTokens?: number;
+        responseMimeType?: string;
+        thinkingConfig?: {
+            thinkingLevel: 'minimal' | 'low' | 'medium' | 'high';
+        };
+    };
+};
+
+export function buildGeminiTextGenerationBody({
+    userContent,
+    systemPrompt,
+    temperature,
+    maxTokens,
+    thinkingEnabled,
+    thinkingEffort,
+    responseMimeType
+}: {
+    userContent: string;
+    systemPrompt: string;
+    temperature?: number;
+    maxTokens?: number;
+    thinkingEnabled?: boolean;
+    thinkingEffort?: string;
+    responseMimeType?: string;
+}): GeminiTextGenerationBody {
+    const generationConfig: GeminiTextGenerationBody['generationConfig'] = {};
+    if (typeof temperature === 'number' && Number.isFinite(temperature)) {
+        generationConfig.temperature = temperature;
+    }
+    if (typeof maxTokens === 'number' && Number.isFinite(maxTokens) && maxTokens > 0) {
+        generationConfig.maxOutputTokens = Math.trunc(maxTokens);
+    }
+    if (responseMimeType?.trim()) {
+        generationConfig.responseMimeType = responseMimeType.trim();
+    }
+    if (thinkingEnabled) {
+        generationConfig.thinkingConfig = {
+            thinkingLevel: normalizeGeminiThinkingLevel(thinkingEffort)
+        };
+    }
+
+    return {
+        systemInstruction: {
+            parts: [{ text: systemPrompt.trim() || DEFAULT_PROMPT_POLISH_SYSTEM_PROMPT }]
+        },
+        contents: [
+            {
+                role: 'user',
+                parts: [{ text: userContent }]
+            }
+        ],
+        generationConfig
+    };
+}
+
+export function extractGeminiGenerateContentText(value: unknown, options: { normalize?: boolean } = {}): string | null {
+    if (!isRecord(value)) return null;
+    const candidates = value.candidates;
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+
+    const nonThoughtParts: string[] = [];
+    const allParts: string[] = [];
+    for (const candidate of candidates) {
+        if (!isRecord(candidate)) continue;
+        const content = candidate.content;
+        if (!isRecord(content) || !Array.isArray(content.parts)) continue;
+        for (const part of content.parts) {
+            if (!isRecord(part) || typeof part.text !== 'string' || !part.text) continue;
+            allParts.push(part.text);
+            if (part.thought !== true) {
+                nonThoughtParts.push(part.text);
+            }
+        }
+    }
+
+    const joined = (nonThoughtParts.length > 0 ? nonThoughtParts : allParts).join('');
+    if (!joined.trim()) return null;
+    return options.normalize === false ? joined : normalizePolishedPrompt(joined);
 }
 
 export function normalizePromptPolishThinkingEnabled(value: unknown): boolean {

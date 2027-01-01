@@ -582,7 +582,7 @@ describe('promo placements', () => {
         expect(result.placements).toHaveLength(0);
     });
 
-    it('falls back to the legacy env banner and keeps local public paths', async () => {
+    it('does not fall back to retired NEXT_PUBLIC_GENERATION_HEADER_AD_* env vars when no DB placement exists', async () => {
         process.env.NEXT_PUBLIC_GENERATION_HEADER_AD_ENABLED = 'true';
         process.env.NEXT_PUBLIC_GENERATION_HEADER_AD_IMAGE_URL = '/ad/header-banner.webp';
         process.env.NEXT_PUBLIC_GENERATION_HEADER_AD_LINK_URL = 'https://sponsor.example/path';
@@ -592,20 +592,6 @@ describe('promo placements', () => {
             slots: ['generation_form_header']
         });
 
-        expect(result.placements).toHaveLength(1);
-        expect(result.placements[0]?.source).toBe('legacy');
-        expect(result.placements[0]?.aspectRatio).toEqual({
-            width: 4,
-            height: 1,
-            label: '4:1',
-            source: 'legacySlot'
-        });
-        expect(result.placements[0]?.items[0]).toMatchObject({
-            title: 'Sponsor',
-            alt: 'Sponsor',
-            desktopImageUrl: '/ad/header-banner.webp',
-            mobileImageUrl: '/ad/header-banner.webp',
-            linkUrl: 'https://sponsor.example/path'
-        });
+        expect(result.placements).toHaveLength(0);
     });
 });

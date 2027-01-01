@@ -40,7 +40,7 @@ export function SecretInput({ id, value, onChange, visible, onVisibleChange, pla
                 size='sm'
                 onClick={onVisibleChange}
                 className='absolute top-1/2 right-2 -translate-y-1/2'
-                aria-label={visible ? t('phase4b.hideApiKey') : t('phase4b.showApiKey')}>
+                aria-label={visible ? t('settings.general.hideApiKey') : t('settings.general.showApiKey')}>
                 {visible ? <EyeOff className='h-4 w-4' /> : <Eye className='h-4 w-4' />}
             </IconButton>
         </div>

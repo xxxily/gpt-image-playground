@@ -1,78 +1,109 @@
 import { spawn } from 'node:child_process';
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, rename, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 
 const projectRoot = process.cwd();
-const apiDir = path.join(projectRoot, 'src', 'app', 'api');
-const adminDir = path.join(projectRoot, 'src', 'app', 'admin');
-const shortLinkDir = path.join(projectRoot, 'src', 'app', 's');
-const userCallbackDir = path.join(projectRoot, 'src', 'app', 'user');
-const oauthCallbackDir = path.join(projectRoot, 'src', 'app', 'oauth');
-const backupRoot = path.join(projectRoot, '.desktop-build-api-backup');
-const backupApiDir = path.join(backupRoot, 'api');
-const backupAdminDir = path.join(backupRoot, 'admin');
-const backupShortLinkDir = path.join(backupRoot, 's');
-const backupUserCallbackDir = path.join(backupRoot, 'user');
-const backupOauthCallbackDir = path.join(backupRoot, 'oauth');
+const stageDir = path.join(projectRoot, '.next-desktop-stage');
+const outDir = path.join(projectRoot, 'out');
+const outTempDir = path.join(projectRoot, '.next-desktop-out-tmp');
 
-async function pathExists(filePath) {
-    try {
-        await readdir(filePath);
-        return true;
-    } catch (error) {
-        void error;
+const EXCLUDED_APP_ROUTES = new Set(['api', 'admin', 's', 'user', 'oauth']);
+const STAGE_ROOT_FILES = [
+    'package.json',
+    'next.config.ts',
+    'tsconfig.json',
+    'postcss.config.mjs',
+    'components.json',
+    'next-env.d.ts'
+];
+const TEST_FILE_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
+function shouldCopySrcEntry(sourcePath) {
+    const relative = path.relative(path.join(projectRoot, 'src'), sourcePath);
+    if (!relative) return true;
+
+    const segments = relative.split(path.sep);
+    if (segments[0] === '__tests__') return false;
+    if (segments[0] === 'app' && segments.length >= 2 && EXCLUDED_APP_ROUTES.has(segments[1])) {
         return false;
     }
+
+    const basename = segments[segments.length - 1];
+    if (TEST_FILE_PATTERN.test(basename)) return false;
+
+    return true;
 }
 
-async function restoreRouteTree(sourceDir, backupDir) {
-    if (!(await pathExists(backupDir))) return;
-
-    await mkdir(sourceDir, { recursive: true });
-    const entries = await readdir(backupDir, { withFileTypes: true });
-    for (const entry of entries) {
-        await rename(path.join(backupDir, entry.name), path.join(sourceDir, entry.name));
-    }
-    await rm(backupDir, { recursive: true, force: true });
-}
-
-async function restoreHiddenRouteTrees() {
-    await restoreRouteTree(apiDir, backupApiDir);
-    await restoreRouteTree(adminDir, backupAdminDir);
-    await restoreRouteTree(shortLinkDir, backupShortLinkDir);
-    await restoreRouteTree(userCallbackDir, backupUserCallbackDir);
-    await restoreRouteTree(oauthCallbackDir, backupOauthCallbackDir);
-}
-
-async function hideRouteTree(sourceDir, backupDir) {
-    await restoreRouteTree(sourceDir, backupDir);
-    await mkdir(backupDir, { recursive: true });
-
-    const entries = await readdir(sourceDir, { withFileTypes: true });
-    for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        await rename(path.join(sourceDir, entry.name), path.join(backupDir, entry.name));
+async function linkOrCopyDirectory(targetPath, linkPath) {
+    if (!existsSync(targetPath)) return;
+    try {
+        await symlink(targetPath, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch {
+        await cp(targetPath, linkPath, { recursive: true });
     }
 }
 
-async function hideApiRoutesForDesktopBuild() {
-    await hideRouteTree(apiDir, backupApiDir);
-    await hideRouteTree(adminDir, backupAdminDir);
-    await hideRouteTree(shortLinkDir, backupShortLinkDir);
-    await hideRouteTree(userCallbackDir, backupUserCallbackDir);
-    await hideRouteTree(oauthCallbackDir, backupOauthCallbackDir);
+async function prepareStageWorkspace() {
+    await rm(stageDir, { recursive: true, force: true });
+    await rm(outTempDir, { recursive: true, force: true });
+    await mkdir(stageDir, { recursive: true });
+
+    await linkOrCopyDirectory(path.join(projectRoot, 'node_modules'), path.join(stageDir, 'node_modules'));
+    await linkOrCopyDirectory(path.join(projectRoot, 'public'), path.join(stageDir, 'public'));
+
+    const sharedSourceDir = path.join(projectRoot, 'shared');
+    if (existsSync(sharedSourceDir)) {
+        await cp(sharedSourceDir, path.join(stageDir, 'shared'), { recursive: true });
+    }
+
+    for (const filename of STAGE_ROOT_FILES) {
+        const source = path.join(projectRoot, filename);
+        if (!existsSync(source)) continue;
+        await cp(source, path.join(stageDir, filename));
+    }
+
+    await cp(path.join(projectRoot, 'src'), path.join(stageDir, 'src'), {
+        recursive: true,
+        filter: shouldCopySrcEntry
+    });
 }
 
-function runDesktopBuild() {
+function runDesktopBuildInStage() {
     return new Promise((resolve) => {
-        const child = spawn('npm', ['run', 'build'], {
-            cwd: projectRoot,
-            env: { ...process.env, DESKTOP_BUILD: '1' },
+        const nextBin = path.join(
+            projectRoot,
+            'node_modules',
+            '.bin',
+            process.platform === 'win32' ? 'next.cmd' : 'next'
+        );
+        const child = spawn(nextBin, ['build'], {
+            cwd: stageDir,
+            env: {
+                ...process.env,
+                DESKTOP_BUILD: '1',
+                DESKTOP_BUILD_PROJECT_ROOT: projectRoot
+            },
             shell: process.platform === 'win32',
             stdio: 'inherit'
         });
 
+        const forwardSignal = (signal) => {
+            if (!child.killed) {
+                child.kill(signal);
+            }
+        };
+
+        process.once('SIGINT', forwardSignal);
+        process.once('SIGTERM', forwardSignal);
+
+        const cleanupListeners = () => {
+            process.off('SIGINT', forwardSignal);
+            process.off('SIGTERM', forwardSignal);
+        };
+
         child.on('exit', (code, signal) => {
+            cleanupListeners();
             if (signal) {
                 resolve(1);
                 return;
@@ -80,17 +111,37 @@ function runDesktopBuild() {
             resolve(code ?? 1);
         });
 
-        child.on('error', () => resolve(1));
+        child.on('error', (error) => {
+            cleanupListeners();
+            console.error('[build:desktop] failed to launch next build:', error);
+            resolve(1);
+        });
     });
+}
+
+async function syncStagedOutputAtomically() {
+    const stagedOutDir = path.join(stageDir, 'out');
+    if (!existsSync(stagedOutDir)) {
+        throw new Error(`[build:desktop] expected static export directory at ${stagedOutDir}, but it was not created.`);
+    }
+
+    await rm(outTempDir, { recursive: true, force: true });
+    await rename(stagedOutDir, outTempDir);
+    await rm(outDir, { recursive: true, force: true });
+    await rename(outTempDir, outDir);
 }
 
 let exitCode = 1;
 
 try {
-    await hideApiRoutesForDesktopBuild();
-    exitCode = await runDesktopBuild();
+    await prepareStageWorkspace();
+    exitCode = await runDesktopBuildInStage();
+    if (exitCode === 0) {
+        await syncStagedOutputAtomically();
+    }
 } finally {
-    await restoreHiddenRouteTrees();
+    await rm(stageDir, { recursive: true, force: true });
+    await rm(outTempDir, { recursive: true, force: true });
 }
 
 process.exit(exitCode);

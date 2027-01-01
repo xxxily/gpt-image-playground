@@ -137,8 +137,7 @@ describe('submitVideoTask', () => {
                 taskMode: 'text-to-video',
                 prompt: 'cinematic skater',
                 parameters: {},
-                sourceImages: [],
-                passwordHash: 'hash-1'
+                sourceImages: []
             },
             context
         );
@@ -146,7 +145,7 @@ describe('submitVideoTask', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
         const [url, init] = fetchMock.mock.calls[0] ?? [];
         expect(url).toBe('/api/video/create');
-        expect((init?.headers as Record<string, string>)['x-app-password']).toBe('hash-1');
+        expect((init?.headers as Record<string, string>)['x-app-password']).toBeUndefined();
         expect(submitMock).not.toHaveBeenCalled();
         expect(result.job.providerJobId).toBe('job-web');
     });
@@ -173,7 +172,7 @@ describe('submitVideoTask', () => {
         expect(invokeMock).toHaveBeenCalledTimes(1);
         const [command, args] = invokeMock.mock.calls[0] ?? [];
         expect(command).toBe('proxy_video_create');
-        expect((args as Record<string, unknown>)?.taskMode).toBe('image-to-video');
+        expect(((args as { request?: Record<string, unknown> })?.request)?.taskMode).toBe('image-to-video');
         expect(fetchMock).not.toHaveBeenCalled();
         expect(result.job.providerJobId).toBe('job-desktop');
     });
@@ -357,6 +356,28 @@ describe('downloadVideoResult', () => {
         );
         expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/video/download');
         expect(response).toBe(upstreamResponse);
+    });
+
+    it('converts desktop proxy_video_download binary payload into a Response on tauri', async () => {
+        const endpoint = buildEndpoint();
+        isTauriMock.mockReturnValue(true);
+        invokeMock.mockResolvedValueOnce({ bytes: [0x66, 0x74, 0x79, 0x70], mimeType: 'video/mp4', size: 4 });
+
+        const response = await downloadVideoResult(
+            { connectionMode: 'proxy', endpoint, providerJobId: 'job-1', resultRemoteUrl: 'https://cdn/x.mp4' },
+            context
+        );
+        expect(invokeMock).toHaveBeenCalledWith(
+            'proxy_video_download',
+            expect.objectContaining({
+                request: expect.objectContaining({
+                    providerJobId: 'job-1',
+                    resultRemoteUrl: 'https://cdn/x.mp4'
+                })
+            })
+        );
+        expect(response.headers.get('content-type')).toBe('video/mp4');
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([0x66, 0x74, 0x79, 0x70]));
     });
 });
 

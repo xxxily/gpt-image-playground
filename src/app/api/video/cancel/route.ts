@@ -7,7 +7,6 @@ import {
     parseJsonBody,
     parseProviderEndpoint,
     validateEndpointUrl,
-    validatePassword,
     videoErrorResponse
 } from '@/lib/video-route-helpers';
 
@@ -16,8 +15,6 @@ const logger = createServerLogger('api.video.cancel');
 export async function POST(request: NextRequest) {
     try {
         const body = await parseJsonBody(request);
-        const auth = validatePassword(request, body.passwordHash);
-        if (auth) return auth;
 
         const endpoint = parseProviderEndpoint(body.endpoint);
         if (!endpoint) {
@@ -38,7 +35,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ ok: false, reason: 'cancel_not_supported' }, { status: 200 });
         }
 
-        const fetcher = buildServerFetcher(endpoint);
+        const fetcher = buildServerFetcher(endpoint, request.signal);
         await adapter!.cancel({ endpoint, providerJobId }, fetcher);
         return NextResponse.json({ ok: true });
     } catch (error) {

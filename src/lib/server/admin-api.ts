@@ -1,11 +1,6 @@
 import { requireAdminSession } from '@/lib/server/auth';
 import type { PromoAdminActor } from '@/lib/server/promo/admin';
-import {
-    getConfiguredSiteOrigins,
-    getForwardedRequestOrigin,
-    getRequestPublicOrigin,
-    normalizeOrigin
-} from '@/lib/server/request-origin';
+import { getTrustedMutationOrigins, normalizeOrigin } from '@/lib/server/request-origin';
 import { NextResponse, type NextRequest } from 'next/server';
 import type { z } from 'zod';
 
@@ -30,19 +25,8 @@ function isAllowedRole(role: string, allowedRoles: AdminApiRole[]): boolean {
     return allowedRoles.includes(role as AdminApiRole);
 }
 
-function getConfiguredAdminOrigins(): string[] {
-    return getConfiguredSiteOrigins();
-}
-
 function getAllowedMutationOrigins(request: NextRequest): Set<string> {
-    return new Set(
-        [
-            request.nextUrl.origin,
-            getRequestPublicOrigin(request),
-            getForwardedRequestOrigin(request.headers, request.url),
-            ...getConfiguredAdminOrigins()
-        ].flatMap((origin) => (origin ? [origin] : []))
-    );
+    return getTrustedMutationOrigins(request);
 }
 
 export function assertAdminMutationOrigin(request: NextRequest): void {
@@ -69,7 +53,7 @@ export async function requireAdminApi(request: NextRequest, options: AdminApiOpt
 
     try {
         const session = await requireAdminSession(request.headers);
-        const allowedRoles = options.roles ?? ['owner', 'admin', 'viewer'];
+        const allowedRoles = options.roles ?? ['owner', 'admin'];
         if (!isAllowedRole(session.role, allowedRoles)) {
             throw new AdminApiError('当前账号没有权限执行该操作。', 403, 'admin_forbidden');
         }

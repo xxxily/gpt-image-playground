@@ -6,7 +6,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: NextRequest, { params }: Params) {
     try {
-        const session = await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        const session = await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const { id } = await params;
         const result = await getAccountAdminUser(request.nextUrl.searchParams.get('integrationId') || undefined, id);
         return NextResponse.json({ ...result, actorRole: session.role });

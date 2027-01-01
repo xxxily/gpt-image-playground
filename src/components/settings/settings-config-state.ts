@@ -8,7 +8,6 @@ import {
 } from '@/lib/config';
 import type { DesktopPromoServiceMode, DesktopProxyMode } from '@/lib/desktop-config';
 import type { AppLanguage } from '@/lib/i18n/language';
-import type { StoredCustomImageModel } from '@/lib/model-registry';
 import { DEFAULT_PROMPT_HISTORY_LIMIT } from '@/lib/prompt-history';
 import {
     DEFAULT_POLISHING_PRESET_ID,
@@ -21,7 +20,6 @@ import {
     type PromptPolishThinkingEffortFormat,
     type StoredCustomPolishPrompt
 } from '@/lib/prompt-polish-core';
-import type { ProviderInstance } from '@/lib/provider-instances';
 import type {
     ModelCatalogEntry,
     ModelTaskDefaultCatalogEntryIds,
@@ -33,9 +31,7 @@ import {
     type VideoSyncOptions,
     type VideoTaskDefaults
 } from '@/lib/video-types';
-import type { VisionTextProviderInstance } from '@/lib/vision-text-provider-instances';
 import {
-    DEFAULT_VISION_TEXT_API_COMPATIBILITY,
     DEFAULT_VISION_TEXT_DETAIL,
     DEFAULT_VISION_TEXT_MAX_OUTPUT_TOKENS,
     DEFAULT_VISION_TEXT_RESPONSE_FORMAT,
@@ -43,7 +39,6 @@ import {
     DEFAULT_VISION_TEXT_STRUCTURED_OUTPUT_ENABLED,
     DEFAULT_VISION_TEXT_SYSTEM_PROMPT,
     DEFAULT_VISION_TEXT_TASK_TYPE,
-    type VisionTextApiCompatibility,
     type VisionTextDetail,
     type VisionTextResponseFormat,
     type VisionTextTaskType
@@ -51,22 +46,9 @@ import {
 
 export type InitialConfig = {
     appLanguage: AppLanguage;
-    apiKey: string;
-    apiBaseUrl: string;
-    geminiApiKey: string;
-    geminiApiBaseUrl: string;
-    sensenovaApiKey: string;
-    sensenovaApiBaseUrl: string;
-    seedreamApiKey: string;
-    seedreamApiBaseUrl: string;
-    providerInstances: ProviderInstance[];
-    selectedProviderInstanceId: string;
     providerEndpoints: ProviderEndpoint[];
     modelCatalog: ModelCatalogEntry[];
-    modelTaskDefaultCatalogEntryIds: ModelTaskDefaultCatalogEntryIds;
-    visionTextProviderInstances: VisionTextProviderInstance[];
-    selectedVisionTextProviderInstanceId: string;
-    visionTextModelId: string;
+    taskDefaults: ModelTaskDefaultCatalogEntryIds;
     visionTextTaskType: VisionTextTaskType;
     visionTextDetail: VisionTextDetail;
     visionTextResponseFormat: VisionTextResponseFormat;
@@ -74,12 +56,10 @@ export type InitialConfig = {
     visionTextStructuredOutputEnabled: boolean;
     visionTextMaxOutputTokens: number;
     visionTextSystemPrompt: string;
-    visionTextApiCompatibility: VisionTextApiCompatibility;
     visionTextHistoryEnabled: boolean;
     videoTaskDefaults: VideoTaskDefaults;
     videoSyncOptions: VideoSyncOptions;
     batchFeature: BatchFeatureConfig;
-    customImageModels: StoredCustomImageModel[];
     polishingPrompt: string;
     polishingPresetId: string;
     polishingThinkingEnabled: boolean;
@@ -103,22 +83,9 @@ export type InitialConfig = {
 export function createInitialSettingsConfig(appLanguage: AppLanguage): InitialConfig {
     return {
         appLanguage,
-        apiKey: '',
-        apiBaseUrl: '',
-        geminiApiKey: '',
-        geminiApiBaseUrl: '',
-        sensenovaApiKey: '',
-        sensenovaApiBaseUrl: '',
-        seedreamApiKey: '',
-        seedreamApiBaseUrl: '',
-        providerInstances: [],
-        selectedProviderInstanceId: '',
         providerEndpoints: [],
         modelCatalog: [],
-        modelTaskDefaultCatalogEntryIds: {},
-        visionTextProviderInstances: [],
-        selectedVisionTextProviderInstanceId: '',
-        visionTextModelId: '',
+        taskDefaults: {},
         visionTextTaskType: DEFAULT_VISION_TEXT_TASK_TYPE,
         visionTextDetail: DEFAULT_VISION_TEXT_DETAIL,
         visionTextResponseFormat: DEFAULT_VISION_TEXT_RESPONSE_FORMAT,
@@ -126,12 +93,10 @@ export function createInitialSettingsConfig(appLanguage: AppLanguage): InitialCo
         visionTextStructuredOutputEnabled: DEFAULT_VISION_TEXT_STRUCTURED_OUTPUT_ENABLED,
         visionTextMaxOutputTokens: DEFAULT_VISION_TEXT_MAX_OUTPUT_TOKENS,
         visionTextSystemPrompt: DEFAULT_VISION_TEXT_SYSTEM_PROMPT,
-        visionTextApiCompatibility: DEFAULT_VISION_TEXT_API_COMPATIBILITY,
         visionTextHistoryEnabled: true,
         videoTaskDefaults: DEFAULT_VIDEO_TASK_DEFAULTS,
         videoSyncOptions: DEFAULT_VIDEO_SYNC_OPTIONS,
         batchFeature: DEFAULT_BATCH_FEATURE_CONFIG,
-        customImageModels: [],
         polishingPrompt: DEFAULT_PROMPT_POLISH_SYSTEM_PROMPT,
         polishingPresetId: DEFAULT_POLISHING_PRESET_ID,
         polishingThinkingEnabled: DEFAULT_PROMPT_POLISH_THINKING_ENABLED,

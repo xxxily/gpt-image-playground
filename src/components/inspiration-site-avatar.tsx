@@ -20,11 +20,8 @@ function getFaviconUrl(siteUrl: string): string | null {
 
 export function InspirationSiteAvatar({ site, className }: { site: InspirationSite; className?: string }) {
     const faviconUrl = React.useMemo(() => getFaviconUrl(site.url), [site.url]);
-    const [faviconReady, setFaviconReady] = React.useState(false);
-
-    React.useEffect(() => {
-        setFaviconReady(false);
-    }, [faviconUrl]);
+    const [loadedFaviconUrl, setLoadedFaviconUrl] = React.useState<string | null>(null);
+    const faviconReady = Boolean(faviconUrl && loadedFaviconUrl === faviconUrl);
 
     return (
         <span
@@ -50,8 +47,8 @@ export function InspirationSiteAvatar({ site, className }: { site: InspirationSi
                     loading='lazy'
                     decoding='async'
                     referrerPolicy='no-referrer'
-                    onLoad={() => setFaviconReady(true)}
-                    onError={() => setFaviconReady(false)}
+                    onLoad={() => setLoadedFaviconUrl(faviconUrl)}
+                    onError={() => setLoadedFaviconUrl(null)}
                 />
             )}
         </span>

@@ -1,5 +1,12 @@
 import type { AppConfig } from '@/lib/config';
+import { DEFAULT_APP_LANGUAGE } from '@/lib/i18n/language';
+import { translateMessage, type TranslateParams } from '@/lib/i18n/translator';
 import { buildBasePrefix, type SyncAutoSyncScopes, type SyncDebugEntry, type SyncProviderConfig } from '@/lib/sync';
+
+type SyncScopeTranslate = (key: string, params?: TranslateParams) => string;
+
+const defaultSyncScopeTranslate: SyncScopeTranslate = (key, params) =>
+    translateMessage(DEFAULT_APP_LANGUAGE, key, params);
 
 const EMPTY_AUTO_SYNC_SCOPES: SyncAutoSyncScopes = {
     appConfig: false,
@@ -16,12 +23,7 @@ const EMPTY_AUTO_SYNC_SCOPES: SyncAutoSyncScopes = {
     videoFiles: false
 };
 
-export const POLISHING_PROMPT_CONFIG_KEYS = new Set<keyof AppConfig>([
-    'polishingPrompt',
-    'polishingPresetId',
-    'polishingCustomPrompts',
-    'polishPickerOrder'
-]);
+export const POLISHING_PROMPT_CONFIG_KEYS = new Set<keyof AppConfig>(['promptPolish']);
 
 export function createEmptyAutoSyncScopes(): SyncAutoSyncScopes {
     return { ...EMPTY_AUTO_SYNC_SCOPES };
@@ -68,37 +70,46 @@ export function mergeAutoSyncScopes(current: SyncAutoSyncScopes, incoming: SyncA
     };
 }
 
-export function formatImageSyncScopeLabel(since?: number): string {
-    if (since === undefined) return '全部历史图片';
+export function formatImageSyncScopeLabel(
+    since?: number,
+    t: SyncScopeTranslate = defaultSyncScopeTranslate
+): string {
+    if (since === undefined) return t('sync.scope.allImages');
 
     const elapsedMs = Math.max(0, Date.now() - since);
     const elapsedHours = Math.max(1, Math.round(elapsedMs / 3600000));
-    if (elapsedHours < 24) return `最近 ${elapsedHours} 小时图片`;
+    if (elapsedHours < 24) return t('sync.scope.recentHoursImages', { count: elapsedHours });
 
     const elapsedDays = Math.max(1, Math.round(elapsedHours / 24));
-    return `最近 ${elapsedDays} 天图片`;
+    return t('sync.scope.recentDaysImages', { count: elapsedDays });
 }
 
-export function formatVisionTextSyncScopeLabel(since?: number): string {
-    if (since === undefined) return '全部图生文';
+export function formatVisionTextSyncScopeLabel(
+    since?: number,
+    t: SyncScopeTranslate = defaultSyncScopeTranslate
+): string {
+    if (since === undefined) return t('sync.scope.allVisionText');
 
     const elapsedMs = Math.max(0, Date.now() - since);
     const elapsedHours = Math.max(1, Math.round(elapsedMs / 3600000));
-    if (elapsedHours < 24) return `最近 ${elapsedHours} 小时图生文`;
+    if (elapsedHours < 24) return t('sync.scope.recentHoursVisionText', { count: elapsedHours });
 
     const elapsedDays = Math.max(1, Math.round(elapsedHours / 24));
-    return `最近 ${elapsedDays} 天图生文`;
+    return t('sync.scope.recentDaysVisionText', { count: elapsedDays });
 }
 
-export function formatFullHistorySyncScopeLabel(since?: number): string {
-    if (since === undefined) return '全部历史';
+export function formatFullHistorySyncScopeLabel(
+    since?: number,
+    t: SyncScopeTranslate = defaultSyncScopeTranslate
+): string {
+    if (since === undefined) return t('sync.scope.allHistory');
 
     const elapsedMs = Math.max(0, Date.now() - since);
     const elapsedHours = Math.max(1, Math.round(elapsedMs / 3600000));
-    if (elapsedHours < 24) return `最近 ${elapsedHours} 小时历史`;
+    if (elapsedHours < 24) return t('sync.scope.recentHoursHistory', { count: elapsedHours });
 
     const elapsedDays = Math.max(1, Math.round(elapsedHours / 24));
-    return `最近 ${elapsedDays} 天历史`;
+    return t('sync.scope.recentDaysHistory', { count: elapsedDays });
 }
 
 export function getLatestSyncManifestKey(config: SyncProviderConfig): string {

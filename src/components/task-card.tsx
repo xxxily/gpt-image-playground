@@ -70,21 +70,28 @@ function ElapsedTimer({
     completedAt?: number;
     etaMs?: number | null;
 }) {
-    const [elapsed, setElapsed] = React.useState(0);
+    const [liveElapsedState, setLiveElapsedState] = React.useState<{ startedAt: number; ms: number } | null>(null);
 
     React.useEffect(() => {
-        if (!startedAt) return;
-        if (completedAt) {
-            setElapsed(completedAt - startedAt);
-            return;
-        }
+        if (!startedAt || completedAt) return;
         const tick = () => {
-            setElapsed(Date.now() - startedAt);
+            setLiveElapsedState({ startedAt, ms: Math.max(0, Date.now() - startedAt) });
         };
-        tick();
+        const frame = window.requestAnimationFrame(tick);
         const interval = window.setInterval(tick, 250);
-        return () => window.clearInterval(interval);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearInterval(interval);
+        };
     }, [startedAt, completedAt]);
+
+    const elapsed = !startedAt
+        ? 0
+        : completedAt
+          ? Math.max(0, completedAt - startedAt)
+          : liveElapsedState?.startedAt === startedAt
+            ? liveElapsedState.ms
+            : 0;
 
     const eta = !completedAt && typeof etaMs === 'number' ? computeEtaState(elapsed, etaMs) : null;
     const seconds = elapsed / 1000;
@@ -95,7 +102,7 @@ function ElapsedTimer({
         const remainingSec = Math.max(1, Math.ceil(eta.remainingMs / 1000));
         return (
             <span className='text-on-panel-faint font-mono text-xs tabular-nums'>
-                {display} <LocalizedMessage id='phase4b.estimatedRemaining' />
+                {display} <LocalizedMessage id='tasks.estimatedRemaining' />
                 {remainingSec}s
             </span>
         );
@@ -103,7 +110,7 @@ function ElapsedTimer({
     if (eta && eta.phase === 'overrun') {
         return (
             <span className='font-mono text-xs text-amber-700 tabular-nums dark:text-amber-300'>
-                {display} <LocalizedMessage id='phase4b.overEstimate' />
+                {display} <LocalizedMessage id='tasks.overEstimate' />
             </span>
         );
     }
@@ -129,21 +136,27 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
     const category = task.errorCategory;
     const [copiedError, setCopiedError] = React.useState(false);
     const [rawExpanded, setRawExpanded] = React.useState(false);
-    const [rateLimitRemainingSec, setRateLimitRemainingSec] = React.useState<number>(() =>
-        category?.category === 'rate-limit' && category.retryAfterSec ? category.retryAfterSec : 0
-    );
+    const rateLimitInitialSec =
+        category?.category === 'rate-limit' && category.retryAfterSec ? category.retryAfterSec : 0;
+    const rateLimitKey = rateLimitInitialSec > 0 ? `${task.id}:${rateLimitInitialSec}` : null;
+    const [rateLimitCountdown, setRateLimitCountdown] = React.useState<{ key: string; remaining: number } | null>(null);
 
     React.useEffect(() => {
-        if (category?.category !== 'rate-limit' || !category.retryAfterSec) {
-            setRateLimitRemainingSec(0);
-            return;
-        }
-        setRateLimitRemainingSec(category.retryAfterSec);
+        if (!rateLimitKey) return;
         const interval = window.setInterval(() => {
-            setRateLimitRemainingSec((current) => (current > 0 ? current - 1 : 0));
+            setRateLimitCountdown((current) => {
+                const base = current?.key === rateLimitKey ? current.remaining : rateLimitInitialSec;
+                return { key: rateLimitKey, remaining: base > 0 ? base - 1 : 0 };
+            });
         }, 1000);
         return () => window.clearInterval(interval);
-    }, [category?.category, category?.retryAfterSec, task.id]);
+    }, [rateLimitInitialSec, rateLimitKey]);
+
+    const rateLimitRemainingSec = rateLimitKey
+        ? rateLimitCountdown?.key === rateLimitKey
+            ? rateLimitCountdown.remaining
+            : rateLimitInitialSec
+        : 0;
 
     const errorIcon = React.useMemo(() => {
         switch (category?.category) {
@@ -226,7 +239,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                             <span
                                 className='text-on-panel-muted truncate text-sm'
                                 data-i18n-skip={task.prompt ? 'true' : undefined}>
-                                {task.prompt || t('phase4b.emptyPrompt')}
+                                {task.prompt || t('tasks.noPromptLabel')}
                             </span>
                         </TooltipTrigger>
                         <TooltipContent className='max-w-xs' data-i18n-skip='true'>
@@ -263,7 +276,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                                         <RotateCcw className='mr-1 h-3 w-3' />
                                         {rateLimitRemainingSec > 0
                                             ? t('task.error.retryIn', { seconds: rateLimitRemainingSec.toString() })
-                                            : t('phase4b.retry')}
+                                            : t('tasks.retry')}
                                     </Button>
                                 </span>
                             </TooltipTrigger>
@@ -278,7 +291,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                     <div className='text-on-panel-faint flex items-center gap-2 text-sm'>
                         <Spinner size='md' />
                         <span>
-                            <LocalizedMessage id='phase4b.queuedWaitingForAnAvailableSlot' />
+                            <LocalizedMessage id='tasks.queuedWaitingForAnAvailableSlot' />
                         </span>
                     </div>
                 )}
@@ -288,8 +301,8 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                         <div className='flex items-center gap-2'>
                             <span className='text-on-panel-muted text-sm'>
                                 {task.status === 'streaming'
-                                    ? t('phase4b.streamingGeneration')
-                                    : t('phase4b.processing')}
+                                    ? t('tasks.streamingGeneration')
+                                    : t('tasks.processing')}
                             </span>
                             <ElapsedTimer startedAt={task.startedAt} completedAt={task.completedAt} etaMs={etaMs} />
                         </div>
@@ -299,7 +312,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                                     <Image
                                         key={index}
                                         src={dataUrl}
-                                        alt={t('phase4b.previewImageAlt', { index: index + 1 })}
+                                        alt={t('tasks.previewImageAlt', { index: index + 1 })}
                                         fill
                                         style={{ objectFit: 'contain' }}
                                         className='opacity-60'
@@ -310,7 +323,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                                     <div className='text-on-panel-muted flex items-center gap-2 rounded-full bg-black/60 px-3 py-1.5'>
                                         <Spinner size='md' />
                                         <span className='text-sm'>
-                                            <LocalizedMessage id='phase4b.generatingImage' />
+                                            <LocalizedMessage id='common.generatingImage' />
                                         </span>
                                         <ElapsedTimer
                                             startedAt={task.startedAt}
@@ -328,9 +341,9 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                     <div className='space-y-3'>
                         <div className='flex items-center gap-2 text-sm'>
                             <span className='text-on-panel-faint'>
-                                <LocalizedMessage id='phase4b.done' />
+                                <LocalizedMessage id='tasks.done' />
                             </span>
-                            <span className='text-white/20'>·</span>
+                            <span className='text-on-panel-faint/60'>·</span>
                             <span className='text-on-panel-faint'>
                                 {task.result.historyEntry?.durationMs
                                     ? `${(task.result.historyEntry.durationMs / 1000).toFixed(1)}s`
@@ -338,7 +351,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                             </span>
                             {task.result.historyEntry?.costDetails && (
                                 <>
-                                    <span className='text-white/20'>·</span>
+                                    <span className='text-on-panel-faint/60'>·</span>
                                     <span className='text-on-panel-faint'>
                                         ${task.result.historyEntry.costDetails.estimated_cost_usd.toFixed(4)}
                                     </span>
@@ -362,7 +375,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                                     onClick={() => onImageClick?.(img.path)}>
                                     <Image
                                         src={img.path}
-                                        alt={t('phase4b.resultImageAlt', { index: i + 1 })}
+                                        alt={t('tasks.resultImageAlt', { index: i + 1 })}
                                         fill
                                         style={{ objectFit: 'contain' }}
                                         unoptimized
@@ -371,7 +384,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
                                         <Button
                                             size='sm'
                                             variant='outline'
-                                            className='bg-accent text-foreground mb-2 border-white/20 hover:bg-white/20'
+                                            className='bg-accent text-foreground border-border/60 hover:bg-accent/80 mb-2'
                                             onClick={() => onSendToEdit(img.filename)}>
                                             <Send className='mr-1 h-3 w-3' />
                                             <LocalizedMessage id='assets.action.sendToEdit' />
@@ -426,7 +439,7 @@ export function TaskCard({ task, onCancel, onSendToEdit, onRetry, onImageClick, 
 
                 {isCancelled && (
                     <p className='text-on-panel-faint text-sm'>
-                        <LocalizedMessage id='phase4b.taskCancelled' />
+                        <LocalizedMessage id='tasks.taskCancelled' />
                     </p>
                 )}
             </div>

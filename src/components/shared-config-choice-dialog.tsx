@@ -43,11 +43,11 @@ export function SharedConfigChoiceDialog({
                         <ShieldQuestion className='h-5 w-5' aria-hidden='true' />
                     </div>
                     <DialogTitle>
-                        <LocalizedMessage id='phase4b.thisShareLinkContainsApiSettings' />
+                        <LocalizedMessage id='share.thisShareLinkContainsApiSettings' />
                     </DialogTitle>
                     <DialogDescription>
-                        <LocalizedMessage id='phase4b.theLinkProvides' /> {providerLabel}{' '}
-                        <LocalizedMessage id='phase4b.apiKeyApiUrlAndModelIdYou' />
+                        <LocalizedMessage id='share.theLinkProvides' /> {providerLabel}{' '}
+                        <LocalizedMessage id='share.apiKeyApiUrlAndModelIdYou' />
                     </DialogDescription>
                 </DialogHeader>
 
@@ -64,7 +64,7 @@ export function SharedConfigChoiceDialog({
                             <Link2 className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.apiUrl' />
+                                    <LocalizedMessage id='share.apiUrl' />
                                 </p>
                                 <p className='text-muted-foreground truncate font-mono text-xs'>{baseUrl}</p>
                             </div>
@@ -73,7 +73,7 @@ export function SharedConfigChoiceDialog({
                             <Database className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.modelId' />
+                                    <LocalizedMessage id='share.modelId' />
                                 </p>
                                 <p className='text-muted-foreground truncate font-mono text-xs'>{model}</p>
                             </div>
@@ -83,37 +83,37 @@ export function SharedConfigChoiceDialog({
                     <Alert className='border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100'>
                         <AlertTriangle className='h-4 w-4' aria-hidden='true' />
                         <AlertTitle>
-                            <LocalizedMessage id='phase4b.confirmTheSourceIsTrustedBeforeSaving' />
+                            <LocalizedMessage id='share.confirmTheSourceIsTrustedBeforeSaving' />
                         </AlertTitle>
                         <AlertDescription>
-                            <LocalizedMessage id='phase4b.choosingSaveToLocalSettingsWritesTheseValues' />
+                            <LocalizedMessage id='share.choosingSaveToLocalSettingsWritesTheseValues' />
                         </AlertDescription>
                     </Alert>
 
                     <Alert className='border-sky-500/30 bg-sky-500/10 text-sky-950 dark:text-sky-100'>
                         <Link2 className='h-4 w-4' aria-hidden='true' />
                         <AlertTitle>
-                            <LocalizedMessage id='phase4b.temporaryUseAlsoAdaptsTheConnectionMode' />
+                            <LocalizedMessage id='share.temporaryUseAlsoAdaptsTheConnectionMode' />
                         </AlertTitle>
                         <AlertDescription>
-                            <LocalizedMessage id='phase4b.ifThisApiUrlIsAThirdParty' />
+                            <LocalizedMessage id='share.ifThisApiUrlIsAThirdParty' />
                         </AlertDescription>
                     </Alert>
                 </div>
 
                 <DialogFooter className='gap-2 sm:justify-between'>
                     <Button type='button' variant='outline' className='rounded-xl' onClick={onIgnoreConfig}>
-                        <LocalizedMessage id='phase4b.ignoreTheseSettings' />
+                        <LocalizedMessage id='share.ignoreTheseSettings' />
                     </Button>
                     <div className='flex flex-col-reverse gap-2 sm:flex-row'>
                         <Button type='button' variant='secondary' className='rounded-xl' onClick={onUseTemporarily}>
-                            <LocalizedMessage id='phase4b.useThisTimeOnly' />
+                            <LocalizedMessage id='share.useThisTimeOnly' />
                         </Button>
                         <Button
                             type='button'
                             className='rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-600/20 transition-all duration-200 hover:brightness-110'
                             onClick={onSaveLocally}>
-                            <LocalizedMessage id='phase4b.saveToLocalSettings' />
+                            <LocalizedMessage id='share.saveToLocalSettings' />
                         </Button>
                     </div>
                 </DialogFooter>

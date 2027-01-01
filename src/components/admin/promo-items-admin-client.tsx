@@ -137,7 +137,7 @@ function StatusPill({ active }: { active: boolean }) {
                 'inline-flex items-center rounded-md px-2 py-1 text-xs font-medium',
                 active ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground'
             )}>
-            {active ? t('phase4b.enable') : t('phase4b.disable')}
+            {active ? t('admin.common.enable') : t('admin.common.disable')}
         </span>
     );
 }
@@ -238,13 +238,13 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                     method: 'PUT',
                     body: JSON.stringify(body)
                 });
-                setMessage(t('phase4b.assetUpdated'));
+                setMessage(t('admin.promo.assetUpdated'));
             } else {
                 await requestJson('/api/admin/promo/items', {
                     method: 'POST',
                     body: JSON.stringify(body)
                 });
-                setMessage(t('phase4b.assetCreated'));
+                setMessage(t('admin.promo.assetCreated'));
             }
             setDraft(emptyItemDraft);
         });
@@ -275,7 +275,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                 method: 'POST',
                 body: JSON.stringify({
                     configId: config.id,
-                    title: item.title ? t('phase4b.assetCopyName', { title: item.title }) : '',
+                    title: item.title ? t('admin.promo.assetCopyName', { title: item.title }) : '',
                     alt: item.alt,
                     desktopImageUrl: item.desktopImageUrl,
                     mobileImageUrl: item.mobileImageUrl,
@@ -288,7 +288,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                     endsAt: item.endsAt
                 })
             });
-            setMessage(t('phase4b.assetCopyCreated'));
+            setMessage(t('admin.promo.assetCopyCreated'));
         });
     };
 
@@ -297,16 +297,16 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
             <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
                 <div>
                     <Heading level={1} size='section'>
-                        <LocalizedMessage id='phase4b.manageAssets' />
+                        <LocalizedMessage id='admin.promo.manageAssets' />
                     </Heading>
                     <p className='text-muted-foreground mt-1 text-sm'>
                         {config.name} /{' '}
-                        {config.scope === 'share' ? t('phase4b.shareDisplayGroup') : t('phase4b.globalDisplayGroup')}
+                        {config.scope === 'share' ? t('admin.promo.shareDisplayGroup') : t('admin.promo.globalDisplayGroup')}
                     </p>
                 </div>
                 <Button asChild variant='outline'>
                     <Link href={`/admin/promo?scope=${config.scope}`}>
-                        <LocalizedMessage id='phase4b.backToDisplayGroup' />
+                        <LocalizedMessage id='admin.promo.backToDisplayGroup' />
                     </Link>
                 </Button>
             </div>
@@ -325,9 +325,9 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
             <div className='grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]'>
                 <Card className='xl:sticky xl:top-6 xl:self-start'>
                     <CardHeader>
-                        <CardTitle>{draft.id ? t('phase4b.editAsset') : t('phase4b.newAsset')}</CardTitle>
+                        <CardTitle>{draft.id ? t('admin.promo.editAsset') : t('admin.promo.newAsset')}</CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.assetsBelongOnlyToTheCurrentDisplayGroup' />
+                            <LocalizedMessage id='admin.promo.assetsBelongOnlyToTheCurrentDisplayGroup' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -365,7 +365,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                             </div>
                         </div>
                         <form onSubmit={saveItem} className='space-y-3'>
-                            <Field label={t('phase4b.title')}>
+                            <Field label={t('admin.promo.title')}>
                                 <Input
                                     value={draft.title}
                                     onChange={(event) =>
@@ -373,7 +373,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                     }
                                 />
                             </Field>
-                            <Field label={t('phase4b.altText')}>
+                            <Field label={t('admin.promo.altText')}>
                                 <Input
                                     value={draft.alt}
                                     onChange={(event) =>
@@ -381,16 +381,16 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                     }
                                 />
                             </Field>
-                            <Field label={t('phase4b.desktopImageUrl')}>
+                            <Field label={t('admin.promo.desktopImageUrl')}>
                                 <Input
                                     value={draft.desktopImageUrl}
                                     onChange={(event) =>
                                         setDraft((current) => ({ ...current, desktopImageUrl: event.target.value }))
                                     }
-                                    placeholder={t('phase4b.bannerBannerWebpOr')}
+                                    placeholder={t('admin.promo.bannerBannerWebpOr')}
                                 />
                             </Field>
-                            <Field label={t('phase4b.mobileImageUrl')}>
+                            <Field label={t('admin.promo.mobileImageUrl')}>
                                 <Input
                                     value={draft.mobileImageUrl}
                                     onChange={(event) =>
@@ -399,7 +399,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                     placeholder={t('promo.items.mobileImagePlaceholder')}
                                 />
                             </Field>
-                            <Field label={t('phase4b.clickUrl')}>
+                            <Field label={t('admin.promo.clickUrl')}>
                                 <Input
                                     value={draft.linkUrl}
                                     onChange={(event) =>
@@ -409,7 +409,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                 />
                             </Field>
                             <div className='grid grid-cols-3 gap-3'>
-                                <Field label={t('phase4b.device')}>
+                                <Field label={t('admin.promo.device')}>
                                     <select
                                         className='border-input bg-background h-9 w-full rounded-md border px-3 text-sm'
                                         value={draft.device}
@@ -419,9 +419,9 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                                 device: event.target.value as PromoDevice
                                             }))
                                         }>
-                                        <option value='all'>{t('phase4b.allDevices')}</option>
-                                        <option value='desktop'>{t('phase4b.desktopDevice')}</option>
-                                        <option value='mobile'>{t('phase4b.mobileDevice')}</option>
+                                        <option value='all'>{t('admin.promo.allDevices')}</option>
+                                        <option value='desktop'>{t('admin.promo.desktopDevice')}</option>
+                                        <option value='mobile'>{t('admin.promo.mobileDevice')}</option>
                                     </select>
                                 </Field>
                                 <Field label={t('admin.publicActions.field.sortOrder')}>
@@ -433,7 +433,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                         }
                                     />
                                 </Field>
-                                <Field label={t('phase4b.weight')}>
+                                <Field label={t('admin.promo.weight')}>
                                     <Input
                                         type='number'
                                         min={0}
@@ -445,7 +445,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                 </Field>
                             </div>
                             <div className='grid grid-cols-2 gap-3'>
-                                <Field label={t('phase4b.start')}>
+                                <Field label={t('admin.promo.start')}>
                                     <Input
                                         type='datetime-local'
                                         value={draft.startsAt}
@@ -454,7 +454,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                         }
                                     />
                                 </Field>
-                                <Field label={t('phase4b.end')}>
+                                <Field label={t('admin.promo.end')}>
                                     <Input
                                         type='datetime-local'
                                         value={draft.endsAt}
@@ -472,7 +472,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                         setDraft((current) => ({ ...current, enabled: event.target.checked }))
                                     }
                                 />
-                                <LocalizedMessage id='phase4b.enableAsset' />
+                                <LocalizedMessage id='admin.promo.enableAsset' />
                             </label>
                             <div className='flex gap-2'>
                                 <Button type='submit' disabled={busyKey === 'item-save' || !hasDraftImageUrl}>
@@ -483,11 +483,11 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                     ) : (
                                         <Plus className='size-4' />
                                     )}
-                                    {draft.id ? t('phase4b.saveAsset') : t('phase4b.newAsset')}
+                                    {draft.id ? t('admin.promo.saveAsset') : t('admin.promo.newAsset')}
                                 </Button>
                                 {draft.id && (
                                     <Button type='button' variant='outline' onClick={() => setDraft(emptyItemDraft)}>
-                                        <LocalizedMessage id='phase4b.cancelEditing' />
+                                        <LocalizedMessage id='admin.promo.cancelEditing' />
                                     </Button>
                                 )}
                             </div>
@@ -498,11 +498,11 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                 <Card>
                     <CardHeader>
                         <CardTitle>
-                            <LocalizedMessage id='phase4b.assetList' />
+                            <LocalizedMessage id='admin.promo.assetList' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.currentDisplayGroupHas' /> {items.length}{' '}
-                            <LocalizedMessage id='phase4b.assets' />
+                            <LocalizedMessage id='admin.promo.currentDisplayGroupHas' /> {items.length}{' '}
+                            <LocalizedMessage id='admin.promo.assets' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='space-y-3'>
@@ -514,7 +514,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                     {/* eslint-disable-next-line @next/next/no-img-element -- Admin previews accept arbitrary external creative URLs. */}
                                     <img
                                         src={item.desktopImageUrl}
-                                        alt={item.alt || item.title || t('phase4b.promoImageAlt')}
+                                        alt={item.alt || item.title || t('common.promoImageAlt')}
                                         className='h-full w-full object-contain'
                                         style={{ aspectRatio: previewAspectRatio }}
                                         loading='lazy'
@@ -539,16 +539,16 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                     <div className='text-muted-foreground flex flex-wrap gap-2 text-xs'>
                                         <span>
                                             {item.device === 'all'
-                                                ? t('phase4b.allDevices')
+                                                ? t('admin.promo.allDevices')
                                                 : item.device === 'desktop'
-                                                  ? t('phase4b.desktopDevice')
-                                                  : t('phase4b.mobileDevice')}
+                                                  ? t('admin.promo.desktopDevice')
+                                                  : t('admin.promo.mobileDevice')}
                                         </span>
                                         <span>
                                             {t('admin.publicActions.field.sortOrder')} {item.sortOrder}
                                         </span>
                                         <span>
-                                            {t('phase4b.weight')} {item.weight}
+                                            {t('admin.promo.weight')} {item.weight}
                                         </span>
                                     </div>
                                     <div className='flex flex-wrap justify-end gap-2'>
@@ -571,7 +571,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                             ) : (
                                                 <Copy className='size-4' />
                                             )}
-                                            <LocalizedMessage id='phase4b.copy.71d6ee' />
+                                            <LocalizedMessage id='admin.promo.copySuffix' />
                                         </Button>
                                         <Button
                                             type='button'
@@ -585,12 +585,12 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                                                     });
                                                     setMessage(
                                                         item.enabled
-                                                            ? t('phase4b.assetDisabled')
-                                                            : t('phase4b.assetRestored')
+                                                            ? t('admin.promo.assetDisabled')
+                                                            : t('admin.promo.assetRestored')
                                                     );
                                                 })
                                             }>
-                                            {item.enabled ? t('phase4b.disable') : t('phase4b.restoreAction')}
+                                            {item.enabled ? t('admin.common.disable') : t('admin.common.restoreAction')}
                                         </Button>
                                         <Button
                                             type='button'
@@ -612,7 +612,7 @@ export function PromoItemsAdminClient({ config, initialItems }: PromoItemsAdminC
                         ))}
                         {items.length === 0 && (
                             <div className='text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm'>
-                                <LocalizedMessage id='phase4b.thisDisplayGroupHasNoAssetsYet' />
+                                <LocalizedMessage id='admin.promo.thisDisplayGroupHasNoAssetsYet' />
                             </div>
                         )}
                     </CardContent>

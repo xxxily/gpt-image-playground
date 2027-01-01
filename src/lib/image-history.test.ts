@@ -1,8 +1,9 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { HistoryMetadata } from '@/types/history';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const IMAGE_HISTORY_STORAGE_KEY = 'openaiImageHistory';
-const PROMPT_HISTORY_STORAGE_KEY = 'gpt-image-playground-prompt-history';
+const IMAGE_HISTORY_STORAGE_KEY = STORAGE_KEYS.imageHistory;
+const PROMPT_HISTORY_STORAGE_KEY = STORAGE_KEYS.promptHistory;
 
 function makeEntry(overrides: Partial<HistoryMetadata> = {}): HistoryMetadata {
     return {

@@ -1,23 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBearerToken, verifyAppPasswordHash } from '@/lib/api-password';
-import { createS3Client, formatS3ServerRelayBlockedMessage, getS3ServerConfig, isS3ServerRelayAllowed, listObjectsUnderPrefix } from '@/lib/s3-server';
+import {
+    createS3Client,
+    formatS3ServerRelayBlockedMessage,
+    getS3ServerConfig,
+    isS3ServerRelayAllowed,
+    listObjectsUnderPrefix
+} from '@/lib/s3-server';
 import { validateObjectKey, validatePrefix } from '@/lib/sync/key-validation';
 
 type ListRequestBody = {
     prefix?: string;
-    passwordHash?: string;
 };
 
-function checkPassword(passwordHash: string | null): Response | null {
-    const passwordVerification = verifyAppPasswordHash(passwordHash);
-    if (!passwordVerification.ok) return NextResponse.json({ error: passwordVerification.error }, { status: passwordVerification.status });
-    return null;
-}
-
-async function listWithConfig(requestedPrefix: string, passwordHash: string | null) {
-    const authError = checkPassword(passwordHash);
-    if (authError) return authError;
-
+async function listWithConfig(requestedPrefix: string) {
     if (!isS3ServerRelayAllowed()) {
         return NextResponse.json({ error: formatS3ServerRelayBlockedMessage() }, { status: 400 });
     }
@@ -46,7 +41,7 @@ async function listWithConfig(requestedPrefix: string, passwordHash: string | nu
     return NextResponse.json({
         prefix,
         count: objects.length,
-        objects: objects.map(obj => ({
+        objects: objects.map((obj) => ({
             key: obj.key,
             size: obj.size,
             lastModified: obj.lastModified.toISOString()
@@ -57,18 +52,17 @@ async function listWithConfig(requestedPrefix: string, passwordHash: string | nu
 export async function POST(request: NextRequest) {
     let body: ListRequestBody;
     try {
-        body = await request.json() as ListRequestBody;
+        body = (await request.json()) as ListRequestBody;
     } catch {
         return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
     }
 
-    return listWithConfig(body.prefix || '', body.passwordHash || null);
+    return listWithConfig(body.prefix || '');
 }
 
 export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const requestedPrefix = url.searchParams.get('prefix') || '';
-    const passwordHash = getBearerToken(request.headers.get('authorization'));
 
-    return listWithConfig(requestedPrefix, passwordHash);
+    return listWithConfig(requestedPrefix);
 }

@@ -1,26 +1,25 @@
-import type { AppConfig } from '@/lib/config';
+import type { AppConfig, AppConfigPartialUpdate } from '@/lib/config';
 import { getClientDirectLinkRestriction } from '@/lib/connection-policy';
+import { getImageModel, IMAGE_MODEL_IDS, type ImageProviderId } from '@/lib/model-registry';
 import {
-    getImageModel,
-    IMAGE_MODEL_IDS,
-    type ImageProviderId,
-    type StoredCustomImageModel
-} from '@/lib/model-registry';
-import {
-    getProviderConfigFieldNames,
     getProviderCredentialConfig,
     getProviderDefaultBaseUrl,
     normalizeOpenAICompatibleBaseUrl
 } from '@/lib/provider-config';
 import {
-    getDefaultProviderInstanceName,
-    getProviderInstanceDefaultId,
-    getProviderInstance,
-    normalizeProviderInstances,
-    createProviderInstanceId,
-    type ProviderInstance
-} from '@/lib/provider-instances';
-import { normalizeUnifiedProviderModelConfig } from '@/lib/provider-model-catalog';
+    createCustomModelCatalogEntry,
+    extractCustomImageModelsFromCatalog,
+    findImageEndpoint,
+    getDefaultEndpointNameForImageProvider,
+    getEndpointHostname,
+    getImageEndpoints,
+    getImageProviderForEndpoint,
+    imageProviderToEndpointKind,
+    imageProviderToEndpointProtocol,
+    normalizeUnifiedProviderModelConfig,
+    type ModelCatalogEntry,
+    type ProviderEndpoint
+} from '@/lib/provider-model-catalog';
 import type { ParsedUrlParams } from '@/lib/url-params';
 
 type BuildSharedConfigUpdatesOptions = {
@@ -42,70 +41,92 @@ function normalizeSharedBaseUrl(provider: ImageProviderId, baseUrl: string): str
     return provider === 'openai' ? normalizeOpenAICompatibleBaseUrl(baseUrl) : baseUrl.trim();
 }
 
-function findProviderInstanceByBaseUrl(
-    providerInstances: readonly ProviderInstance[],
-    provider: ImageProviderId,
-    baseUrl: string
-): ProviderInstance | null {
-    const normalizedBaseUrl = normalizeSharedBaseUrl(provider, baseUrl);
-    if (!normalizedBaseUrl) return null;
-
-    const matchingInstance =
-        providerInstances.find(
-            (instance) =>
-                instance.type === provider &&
-                normalizeSharedBaseUrl(provider, instance.apiBaseUrl) === normalizedBaseUrl
-        ) || null;
-    if (matchingInstance) return matchingInstance;
-
-    const defaultBaseUrl = normalizeSharedBaseUrl(provider, getProviderDefaultBaseUrl(provider));
-    if (normalizedBaseUrl === defaultBaseUrl) {
-        return providerInstances.find((instance) => instance.type === provider && instance.isDefault) || null;
-    }
-
-    return null;
+function normalizeSlug(value: string): string {
+    const slug = value
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 48);
+    return slug || 'default';
 }
 
-function resolveSharedProviderInstanceId(
+function createSharedEndpointId(
     provider: ImageProviderId,
     baseUrl: string,
     preferredId: string | undefined,
     existingIds: readonly string[]
 ): string {
-    const trimmedPreferredId = preferredId?.trim() || '';
-    if (trimmedPreferredId) return trimmedPreferredId;
+    const trimmedPreferred = preferredId?.trim() || '';
+    if (trimmedPreferred) return trimmedPreferred;
 
-    return createProviderInstanceId(provider, baseUrl || provider, existingIds);
+    const host = getEndpointHostname(baseUrl) || baseUrl || provider;
+    const base = `${provider}:${normalizeSlug(host)}`;
+    const used = new Set(existingIds);
+    if (!used.has(base)) return base;
+
+    let index = 2;
+    while (used.has(`${base}-${index}`)) index += 1;
+    return `${base}-${index}`;
 }
 
-function createSharedProviderTargetInstance(
+function findEndpointByBaseUrl(
+    endpoints: readonly ProviderEndpoint[],
+    provider: ImageProviderId,
+    baseUrl: string
+): ProviderEndpoint | null {
+    const normalizedBaseUrl = normalizeSharedBaseUrl(provider, baseUrl);
+    if (!normalizedBaseUrl) return null;
+
+    const matching =
+        endpoints.find(
+            (endpoint) =>
+                getImageProviderForEndpoint(endpoint) === provider &&
+                normalizeSharedBaseUrl(provider, endpoint.apiBaseUrl) === normalizedBaseUrl
+        ) || null;
+    if (matching) return matching;
+
+    const defaultBaseUrl = normalizeSharedBaseUrl(provider, getProviderDefaultBaseUrl(provider));
+    if (normalizedBaseUrl === defaultBaseUrl) {
+        return endpoints.find((endpoint) => getImageProviderForEndpoint(endpoint) === provider && endpoint.isDefault) || null;
+    }
+
+    return null;
+}
+
+function createTargetEndpoint(
     provider: ImageProviderId,
     baseUrl: string,
     preferredId: string | undefined,
-    providerInstances: readonly ProviderInstance[]
-): ProviderInstance {
-    const trimmedPreferredId = preferredId?.trim() || '';
-    if (trimmedPreferredId) {
-        const existingInstance = providerInstances.find(
-            (instance) => instance.type === provider && instance.id === trimmedPreferredId
+    endpoints: readonly ProviderEndpoint[]
+): ProviderEndpoint {
+    const trimmedPreferred = preferredId?.trim() || '';
+    if (trimmedPreferred) {
+        const existing = endpoints.find(
+            (endpoint) => getImageProviderForEndpoint(endpoint) === provider && endpoint.id === trimmedPreferred
         );
-        if (existingInstance) return existingInstance;
+        if (existing) return existing;
     }
 
-    const id = resolveSharedProviderInstanceId(
+    const id = createSharedEndpointId(
         provider,
         baseUrl,
-        trimmedPreferredId || undefined,
-        providerInstances.map((instance) => instance.id)
+        trimmedPreferred || undefined,
+        endpoints.map((endpoint) => endpoint.id)
     );
 
     return {
         id,
-        type: provider,
-        name: getDefaultProviderInstanceName(provider, baseUrl),
+        source: 'external-local',
+        provider: imageProviderToEndpointKind(provider),
+        name: getDefaultEndpointNameForImageProvider(provider, baseUrl),
         apiKey: '',
         apiBaseUrl: '',
-        models: []
+        protocol: imageProviderToEndpointProtocol(provider),
+        enabled: true,
+        modelDiscovery: {
+            enabled: provider === 'openai' || provider === 'seedream' || provider === 'sensenova'
+        }
     };
 }
 
@@ -125,23 +146,21 @@ export function shouldPromptForConfigPersistence(parsed: ParsedUrlParams): parse
 export function hasMatchingStoredSharedConfig(parsed: ParsedUrlParams, storedConfig: AppConfig): boolean {
     if (!shouldPromptForConfigPersistence(parsed)) return false;
 
-    const provider = getImageModel(parsed.model, storedConfig.customImageModels).provider;
+    const customModels = extractCustomImageModelsFromCatalog(storedConfig.providerEndpoints, storedConfig.modelCatalog);
+    const provider = getImageModel(parsed.model, customModels).provider;
     const storedProviderConfig = getProviderCredentialConfig(storedConfig, provider, parsed.providerInstanceId);
     const storedApiKey = storedProviderConfig.apiKey.trim();
     const storedBaseUrl = normalizeSharedBaseUrl(provider, storedProviderConfig.apiBaseUrl);
     const sharedBaseUrl = normalizeSharedBaseUrl(provider, parsed.baseUrl);
 
-    const matchingInstance = normalizeProviderInstances(storedConfig.providerInstances, storedConfig).find(
-        (instance) => {
-            if (instance.type !== provider) return false;
-            const credentials = getProviderCredentialConfig(storedConfig, provider, instance.id);
-            return (
-                credentials.apiKey.trim() === parsed.apiKey.trim() &&
-                normalizeSharedBaseUrl(provider, credentials.apiBaseUrl) === sharedBaseUrl
-            );
-        }
-    );
-    if (matchingInstance) return true;
+    const matchingEndpoint = getImageEndpoints(storedConfig.providerEndpoints, provider).find((endpoint) => {
+        const credentials = getProviderCredentialConfig(storedConfig, provider, endpoint.id);
+        return (
+            credentials.apiKey.trim() === parsed.apiKey.trim() &&
+            normalizeSharedBaseUrl(provider, credentials.apiBaseUrl) === sharedBaseUrl
+        );
+    });
+    if (matchingEndpoint) return true;
 
     return storedApiKey === parsed.apiKey.trim() && storedBaseUrl === sharedBaseUrl;
 }
@@ -156,88 +175,103 @@ export function buildPromptOnlyUrlParams(parsed: ParsedUrlParams): ParsedUrlPara
     return result;
 }
 
+function upsertSharedEndpoint(
+    endpoints: readonly ProviderEndpoint[],
+    targetEndpoint: ProviderEndpoint,
+    updates: { apiKey?: string; apiBaseUrl?: string; model?: string }
+): ProviderEndpoint[] {
+    const existingModelIds = targetEndpoint.modelIds ?? [];
+    const nextModelIds =
+        updates.model && !existingModelIds.includes(updates.model)
+            ? [...existingModelIds, updates.model]
+            : targetEndpoint.modelIds;
+
+    const nextEndpoint: ProviderEndpoint = {
+        ...targetEndpoint,
+        apiKey: updates.apiKey !== undefined ? updates.apiKey : targetEndpoint.apiKey,
+        apiBaseUrl: updates.apiBaseUrl !== undefined ? updates.apiBaseUrl : targetEndpoint.apiBaseUrl,
+        ...(nextModelIds && nextModelIds.length > 0 ? { modelIds: nextModelIds } : {})
+    };
+
+    const imageProvider = getImageProviderForEndpoint(targetEndpoint);
+    if (imageProvider && (!targetEndpoint.name.trim() || updates.apiBaseUrl !== undefined)) {
+        const hostname = getEndpointHostname(nextEndpoint.apiBaseUrl);
+        if (hostname && (!targetEndpoint.name.trim() || targetEndpoint.name === imageProvider)) {
+            nextEndpoint.name = hostname;
+        }
+    }
+
+    let updated = false;
+    const result = endpoints.map((endpoint) => {
+        if (endpoint.id !== targetEndpoint.id) return endpoint;
+        updated = true;
+        return nextEndpoint;
+    });
+
+    return updated ? result : [...result, nextEndpoint];
+}
+
 export function buildSharedConfigUpdates(
     parsed: ParsedUrlParams,
     currentConfig: AppConfig,
     options: BuildSharedConfigUpdatesOptions
-): Partial<AppConfig> {
-    const configUpdates: Partial<AppConfig> = {};
-    const normalizedCustomModels = currentConfig.customImageModels || [];
+): AppConfigPartialUpdate {
+    const configUpdates: AppConfigPartialUpdate = {};
+    const customModels = extractCustomImageModelsFromCatalog(currentConfig.providerEndpoints, currentConfig.modelCatalog);
     const modelForProvider = parsed.model ?? options.modelFallback;
-    const provider = getImageModel(modelForProvider, normalizedCustomModels).provider;
-    const normalizedProviderInstances = normalizeProviderInstances(currentConfig.providerInstances, currentConfig);
+    const provider = getImageModel(modelForProvider, customModels).provider;
     const hasBaseUrl = parsed.baseUrl !== undefined;
-    const matchingInstance = hasBaseUrl
-        ? findProviderInstanceByBaseUrl(normalizedProviderInstances, provider, parsed.baseUrl || '')
+    const matchingEndpoint = hasBaseUrl
+        ? findEndpointByBaseUrl(currentConfig.providerEndpoints, provider, parsed.baseUrl || '')
         : null;
-    const targetInstance = matchingInstance
-        ? matchingInstance
-        : hasBaseUrl
-          ? createSharedProviderTargetInstance(
-                provider,
-                parsed.baseUrl || '',
-                parsed.providerInstanceId,
-                normalizedProviderInstances
-            )
-          : getProviderInstance(
-                normalizedProviderInstances,
-                provider,
-                parsed.providerInstanceId || currentConfig.selectedProviderInstanceId || undefined
-            );
+    const targetEndpoint =
+        matchingEndpoint ||
+        (hasBaseUrl
+            ? createTargetEndpoint(provider, parsed.baseUrl || '', parsed.providerInstanceId, currentConfig.providerEndpoints)
+            : findImageEndpoint(currentConfig.providerEndpoints, provider, parsed.providerInstanceId) ||
+              createTargetEndpoint(provider, '', parsed.providerInstanceId, currentConfig.providerEndpoints));
 
-    if (parsed.model) {
-        const customImageModels = getCustomImageModelUpdates(parsed.model, normalizedCustomModels, targetInstance.id);
-        if (customImageModels) configUpdates.customImageModels = customImageModels;
-    }
+    let nextEndpoints = currentConfig.providerEndpoints;
+    let nextModelCatalog: ModelCatalogEntry[] = currentConfig.modelCatalog;
 
     if (parsed.apiKey !== undefined || parsed.baseUrl !== undefined || parsed.model !== undefined) {
-        configUpdates.providerInstances = upsertSharedProviderInstance(normalizedProviderInstances, targetInstance, {
+        nextEndpoints = upsertSharedEndpoint(currentConfig.providerEndpoints, targetEndpoint, {
             apiKey: parsed.apiKey,
             apiBaseUrl: parsed.baseUrl,
             model: parsed.model
         });
-    }
 
-    if (parsed.apiKey !== undefined || parsed.baseUrl !== undefined || parsed.model !== undefined) {
-        configUpdates.selectedProviderInstanceId = targetInstance.id;
-        if (targetInstance.id === getProviderInstanceDefaultId(provider)) {
-            if (parsed.apiKey !== undefined) {
-                configUpdates[getProviderConfigFieldNames(provider).apiKey] = parsed.apiKey;
-            }
-            if (parsed.baseUrl !== undefined) {
-                configUpdates[getProviderConfigFieldNames(provider).apiBaseUrl] = parsed.baseUrl;
+        const updatedTarget = nextEndpoints.find((ep) => ep.id === targetEndpoint.id) || targetEndpoint;
+        if (parsed.model && !IMAGE_MODEL_IDS.includes(parsed.model)) {
+            const customEntry = createCustomModelCatalogEntry(updatedTarget, parsed.model);
+            if (customEntry && !nextModelCatalog.some((entry) => entry.id === customEntry.id)) {
+                nextModelCatalog = [...nextModelCatalog, customEntry];
             }
         }
+
+        const unified = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: nextEndpoints,
+            modelCatalog: nextModelCatalog,
+            taskDefaults: currentConfig.taskDefaults
+        });
+        configUpdates.providerEndpoints = unified.providerEndpoints;
+        configUpdates.modelCatalog = unified.modelCatalog;
+        configUpdates.taskDefaults = unified.taskDefaults;
     }
 
-    const effectiveConfig = { ...currentConfig, ...configUpdates };
-    if (configUpdates.providerInstances || configUpdates.customImageModels) {
-        const unifiedProviderModelConfig = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: currentConfig.providerEndpoints,
-                modelCatalog: currentConfig.modelCatalog,
-                modelTaskDefaultCatalogEntryIds: currentConfig.modelTaskDefaultCatalogEntryIds
-            },
-            effectiveConfig
-        );
-        configUpdates.providerEndpoints = unifiedProviderModelConfig.providerEndpoints;
-        configUpdates.modelCatalog = unifiedProviderModelConfig.modelCatalog;
-        configUpdates.modelTaskDefaultCatalogEntryIds = unifiedProviderModelConfig.modelTaskDefaultCatalogEntryIds;
-    }
-
-    const effectiveInstance = getProviderInstance(effectiveConfig.providerInstances, provider, targetInstance.id);
+    const effectiveEndpoint = findImageEndpoint(
+        configUpdates.providerEndpoints ?? currentConfig.providerEndpoints,
+        provider,
+        targetEndpoint.id
+    );
     const directLinkRestriction = getClientDirectLinkRestriction({
         enabled: options.clientDirectLinkPriority === true,
         providers: [provider],
-        providerInstances: [effectiveInstance],
-        openaiApiBaseUrl: effectiveConfig.openaiApiBaseUrl,
-        geminiApiBaseUrl: effectiveConfig.geminiApiBaseUrl,
-        sensenovaApiBaseUrl: effectiveConfig.sensenovaApiBaseUrl,
-        seedreamApiBaseUrl: effectiveConfig.seedreamApiBaseUrl
+        providerEndpoints: effectiveEndpoint ? [effectiveEndpoint] : []
     });
 
     if (directLinkRestriction) {
-        configUpdates.connectionMode = 'direct';
+        configUpdates.runtime = { connectionMode: 'direct' };
     }
 
     return configUpdates;
@@ -246,68 +280,17 @@ export function buildSharedConfigUpdates(
 export function resolveClientDirectLinkConnectionMode(
     config: AppConfig,
     options: ResolveClientDirectLinkConnectionModeOptions
-): AppConfig['connectionMode'] {
-    const provider = getImageModel(options.model, config.customImageModels).provider;
-    const selectedInstance = getProviderInstance(
-        config.providerInstances,
-        provider,
-        options.providerInstanceId || config.selectedProviderInstanceId || undefined
-    );
+): AppConfig['runtime']['connectionMode'] {
+    const customModels = extractCustomImageModelsFromCatalog(config.providerEndpoints, config.modelCatalog);
+    const provider = getImageModel(options.model, customModels).provider;
+    const selectedEndpoint = findImageEndpoint(config.providerEndpoints, provider, options.providerInstanceId);
     const directLinkRestriction = getClientDirectLinkRestriction({
         enabled: options.clientDirectLinkPriority === true,
         providers: [provider],
-        providerInstances: [selectedInstance],
-        openaiApiBaseUrl: config.openaiApiBaseUrl,
-        geminiApiBaseUrl: config.geminiApiBaseUrl,
-        sensenovaApiBaseUrl: config.sensenovaApiBaseUrl,
-        seedreamApiBaseUrl: config.seedreamApiBaseUrl
+        providerEndpoints: selectedEndpoint ? [selectedEndpoint] : []
     });
 
-    return directLinkRestriction ? 'direct' : config.connectionMode;
-}
-
-function getCustomImageModelUpdates(
-    model: string,
-    normalizedCustomModels: StoredCustomImageModel[],
-    instanceId?: string
-): StoredCustomImageModel[] | null {
-    if (IMAGE_MODEL_IDS.includes(model)) return null;
-    if (normalizedCustomModels.some((customModel) => customModel.id === model)) return null;
-
-    const provider: ImageProviderId = getImageModel(model, normalizedCustomModels).provider;
-    return [...normalizedCustomModels, { id: model, provider, ...(instanceId && { instanceId }) }];
-}
-
-function upsertSharedProviderInstance(
-    providerInstances: readonly ProviderInstance[],
-    targetInstance: ProviderInstance,
-    updates: { apiKey?: string; apiBaseUrl?: string; model?: string }
-): ProviderInstance[] {
-    const nextInstance: ProviderInstance = {
-        ...targetInstance,
-        apiKey: updates.apiKey !== undefined ? updates.apiKey : targetInstance.apiKey,
-        apiBaseUrl: updates.apiBaseUrl !== undefined ? updates.apiBaseUrl : targetInstance.apiBaseUrl,
-        models:
-            updates.model && !targetInstance.models.includes(updates.model)
-                ? [...targetInstance.models, updates.model]
-                : targetInstance.models
-    };
-
-    if (
-        !targetInstance.name.trim() ||
-        (updates.apiBaseUrl !== undefined && targetInstance.name === targetInstance.type)
-    ) {
-        nextInstance.name = getDefaultProviderInstanceName(targetInstance.type, nextInstance.apiBaseUrl);
-    }
-
-    let updated = false;
-    const result = providerInstances.map((instance) => {
-        if (instance.id !== targetInstance.id) return instance;
-        updated = true;
-        return nextInstance;
-    });
-
-    return updated ? result : [...result, nextInstance];
+    return directLinkRestriction ? 'direct' : config.runtime.connectionMode;
 }
 
 export function maskSharedSecret(value: string): string {

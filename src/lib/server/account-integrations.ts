@@ -201,7 +201,8 @@ function tokenPrefix(value: string): string {
 }
 
 function safeCapabilities(value: NewApiCapabilities): NewApiCapabilities {
-    const { raw: _raw, ...capabilities } = value;
+    const { raw, ...capabilities } = value;
+    void raw;
     return capabilities;
 }
 

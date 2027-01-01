@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type {
     WorkspaceDockSide,
     WorkspaceLayoutState,
@@ -8,7 +9,8 @@ import type {
     WorkspacePanelTab
 } from '@/types/workspace-panel';
 
-const WORKSPACE_LAYOUT_STORAGE_KEY = 'gpt-image-playground-workspace-layout-v1';
+const WORKSPACE_LAYOUT_STORAGE_KEY = STORAGE_KEYS.workspaceLayout;
+const WORKSPACE_PANEL_STORAGE_KEY = STORAGE_KEYS.workspaceLayoutPanel;
 
 export const WORKSPACE_LAYOUT_VERSION = 1;
 export const LEFT_RESOURCE_PANE_ID = 'left-resource';
@@ -265,7 +267,7 @@ export function loadWorkspacePanelPreferences(): WorkspacePanelPreferences {
     if (typeof window === 'undefined') return fallback;
 
     try {
-        const stored = window.localStorage.getItem(`${WORKSPACE_LAYOUT_STORAGE_KEY}:panel`);
+        const stored = window.localStorage.getItem(WORKSPACE_PANEL_STORAGE_KEY);
         return normalizePanelPreferences(stored ? JSON.parse(stored) : null);
     } catch (error) {
         console.warn('Failed to load workspace panel preferences:', error);
@@ -279,7 +281,7 @@ export function saveWorkspacePanelPreferences(preferences: Partial<WorkspacePane
     try {
         const current = loadWorkspacePanelPreferences();
         window.localStorage.setItem(
-            `${WORKSPACE_LAYOUT_STORAGE_KEY}:panel`,
+            WORKSPACE_PANEL_STORAGE_KEY,
             JSON.stringify(normalizePanelPreferences({ ...current, ...preferences }))
         );
     } catch (error) {

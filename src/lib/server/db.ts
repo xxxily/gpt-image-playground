@@ -14,22 +14,35 @@ type DatabaseBundle = {
     db: ServerDatabase;
 };
 
-const DEFAULT_DATABASE_DIR = path.join('/tmp', 'gpt-image-playground');
-const DEFAULT_DATABASE_PATH = path.join(DEFAULT_DATABASE_DIR, 'promo-admin.sqlite');
+function getDefaultDatabaseDir(): string {
+    return path.join(process.cwd(), 'data');
+}
+
+function getDefaultDatabasePath(): string {
+    return path.join(getDefaultDatabaseDir(), 'app.sqlite');
+}
 
 function resolveDatabasePath(): string {
     const configuredPath = process.env.ADMIN_DATABASE_PATH?.trim();
-    if (!configuredPath) return DEFAULT_DATABASE_PATH;
+    if (!configuredPath) return getDefaultDatabasePath();
     const expandedPath =
         configuredPath === '~' || configuredPath.startsWith('~/')
             ? path.join(os.homedir(), configuredPath.slice(configuredPath === '~' ? 1 : 2))
             : configuredPath;
     if (path.isAbsolute(expandedPath)) return expandedPath;
-    return path.join(DEFAULT_DATABASE_DIR, expandedPath);
+    return path.join(getDefaultDatabaseDir(), expandedPath);
 }
 
 export function getServerDatabasePath(): string {
     return resolveDatabasePath();
+}
+
+export function isEphemeralDatabasePath(databasePath = getServerDatabasePath()): boolean {
+    const normalized = path.resolve(/*turbopackIgnore: true*/ databasePath);
+    const tmpRoots = Array.from(
+        new Set(['/tmp', '/private/tmp', os.tmpdir()].map((dir) => path.resolve(/*turbopackIgnore: true*/ dir)))
+    );
+    return tmpRoots.some((root) => normalized === root || normalized.startsWith(`${root}${path.sep}`));
 }
 
 const createTableStatements = [
@@ -76,6 +89,7 @@ const createTableStatements = [
     `CREATE UNIQUE INDEX IF NOT EXISTS "account_provider_account_idx" ON "account" ("providerId", "accountId");`,
     `CREATE INDEX IF NOT EXISTS "account_user_id_idx" ON "account" ("userId");`,
     `CREATE TABLE IF NOT EXISTS "verification" (
+        "id" TEXT PRIMARY KEY NOT NULL,
         "identifier" TEXT NOT NULL,
         "value" TEXT NOT NULL,
         "expiresAt" INTEGER NOT NULL,
@@ -608,13 +622,64 @@ export function getSqliteClient(): Database.Database {
     return openBundle().client;
 }
 
-export async function ensureServerSchema(): Promise<void> {
-    if (!ensurePromise) {
-        ensurePromise = Promise.resolve().then(() => {
-            const client = getSqliteClient();
+export function ensureVerificationTableIdColumn(client: Database.Database): void {
+    const columns = client.pragma('table_info("verification")') as Array<{ name: string }>;
+    if (columns.length === 0 || columns.some((column) => column.name === 'id')) {
+        return;
+    }
+
+    const migrate = client.transaction(() => {
+        client.exec(`
+            CREATE TABLE "verification__migrated" (
+                "id" TEXT PRIMARY KEY NOT NULL,
+                "identifier" TEXT NOT NULL,
+                "value" TEXT NOT NULL,
+                "expiresAt" INTEGER NOT NULL,
+                "createdAt" INTEGER NOT NULL DEFAULT (cast((julianday('now') - 2440587.5) * 86400000 as integer)),
+                "updatedAt" INTEGER NOT NULL DEFAULT (cast((julianday('now') - 2440587.5) * 86400000 as integer))
+            );
+            INSERT INTO "verification__migrated" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt")
+            SELECT lower(hex(randomblob(16))), "identifier", "value", "expiresAt", "createdAt", "updatedAt"
+            FROM "verification";
+            DROP TABLE "verification";
+            ALTER TABLE "verification__migrated" RENAME TO "verification";
+            CREATE UNIQUE INDEX IF NOT EXISTS "verification_identifier_idx" ON "verification" ("identifier");
+        `);
+    });
+
+    migrate();
+}
+
+type ServerMigration = {
+    id: string;
+    apply: (client: Database.Database) => void;
+};
+
+const CREATE_SCHEMA_MIGRATIONS_TABLE_SQL = `
+    CREATE TABLE IF NOT EXISTS "schema_migrations" (
+        "id" TEXT PRIMARY KEY NOT NULL,
+        "applied_at" TEXT NOT NULL
+    );
+`;
+
+const SERVER_MIGRATIONS: readonly ServerMigration[] = [
+    {
+        id: '0001_initial_schema',
+        apply: (client) => {
             for (const statement of createTableStatements) {
                 client.exec(statement);
             }
+        }
+    },
+    {
+        id: '0002_verification_primary_key_id',
+        apply: (client) => {
+            ensureVerificationTableIdColumn(client);
+        }
+    },
+    {
+        id: '0003_legacy_column_additions',
+        apply: (client) => {
             for (const statement of migrationStatements) {
                 try {
                     client.exec(statement);
@@ -624,6 +689,57 @@ export async function ensureServerSchema(): Promise<void> {
                     }
                 }
             }
+        }
+    }
+];
+
+export const LATEST_DATABASE_SCHEMA_VERSION = SERVER_MIGRATIONS[SERVER_MIGRATIONS.length - 1]!.id;
+
+export function applyServerMigrations(client: Database.Database): string[] {
+    client.exec(CREATE_SCHEMA_MIGRATIONS_TABLE_SQL);
+
+    const existingRows = client
+        .prepare(`SELECT "id" FROM "schema_migrations";`)
+        .all() as Array<{ id: string }>;
+    const appliedIds = new Set(existingRows.map((row) => row.id));
+    const newlyApplied: string[] = [];
+
+    for (const migration of SERVER_MIGRATIONS) {
+        if (appliedIds.has(migration.id)) continue;
+        migration.apply(client);
+        client
+            .prepare(`INSERT OR IGNORE INTO "schema_migrations" ("id", "applied_at") VALUES (?, ?);`)
+            .run(migration.id, new Date().toISOString());
+        newlyApplied.push(migration.id);
+    }
+
+    return newlyApplied;
+}
+
+export function getAppliedDatabaseMigrations(
+    client: Database.Database = getSqliteClient()
+): Array<{ id: string; appliedAt: string }> {
+    const table = client
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations';`)
+        .get() as { name: string } | undefined;
+    if (!table) return [];
+
+    const rows = client
+        .prepare(`SELECT "id", "applied_at" AS "appliedAt" FROM "schema_migrations" ORDER BY "id" ASC;`)
+        .all() as Array<{ id: string; appliedAt: string }>;
+    return rows;
+}
+
+export function getDatabaseSchemaVersion(client: Database.Database = getSqliteClient()): string | null {
+    const applied = getAppliedDatabaseMigrations(client);
+    return applied.length > 0 ? applied[applied.length - 1]!.id : null;
+}
+
+export async function ensureServerSchema(): Promise<void> {
+    if (!ensurePromise) {
+        ensurePromise = Promise.resolve().then(() => {
+            const client = getSqliteClient();
+            applyServerMigrations(client);
         });
     }
 

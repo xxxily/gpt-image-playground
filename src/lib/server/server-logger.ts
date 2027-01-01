@@ -17,14 +17,18 @@ const SENSITIVE_QUERY_PATTERN =
     /([?&](?:apiKey|apikey|api_key|key|token|secret|password|passphrase|prompt|target|syncConfig|auth|authorization)=)[^&#\s]+/giu;
 const AUTHORIZATION_VALUE_PATTERN = /(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;]+/giu;
 const BEARER_VALUE_PATTERN = /\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}/giu;
-const OPENAI_KEY_PATTERN = /\bsk-[A-Za-z0-9_-]{8,}\b/gu;
+const OPENAI_KEY_PATTERN = /\bsk-(?:ant-)?[A-Za-z0-9_-]{8,}\b/gu;
+const GOOGLE_API_KEY_PATTERN = /\bAIza[0-9A-Za-z_-]{35}\b/gu;
 const ABSOLUTE_PATH_PATTERN =
-    /(?:\/Users|\/Volumes|\/private|\/var|\/tmp|\/home|\/mnt|\/opt|[A-Za-z]:\\)[^\s'",;)}\]]+/gu;
+    /(?:\/Users|\/Volumes|\/private|\/var|\/tmp|\/home|\/mnt|\/opt|\/root|\/srv|\/app|[A-Za-z]:\\)[^\s'",;)}\]]+/gu;
 
 const REDACTED_SECRET = '[redacted-secret]';
 const REDACTED_PROMPT = '[redacted-prompt]';
 const REDACTED_PATH = '[redacted-path]';
 const REDACTED_URL = '[redacted-url]';
+const REDACTED_CIRCULAR = '[circular]';
+const REDACTED_MAX_DEPTH = '[max-depth]';
+const MAX_REDACTION_DEPTH = 16;
 
 function isRecord(value: unknown): value is UnknownRecord {
     return typeof value === 'object' && value !== null;
@@ -60,16 +64,27 @@ export function redactLogString(value: string): string {
         .replace(AUTHORIZATION_VALUE_PATTERN, `$1${REDACTED_SECRET}`)
         .replace(BEARER_VALUE_PATTERN, `$1${REDACTED_SECRET}`)
         .replace(OPENAI_KEY_PATTERN, REDACTED_SECRET)
+        .replace(GOOGLE_API_KEY_PATTERN, REDACTED_SECRET)
         .replace(ABSOLUTE_PATH_PATTERN, REDACTED_PATH);
 }
 
-export function redactLogValue(value: unknown, key = ''): unknown {
+export function redactLogValue(
+    value: unknown,
+    key = '',
+    seen = new WeakSet<object>(),
+    depth = 0
+): unknown {
     if (PROMPT_KEY_PATTERN.test(key)) return REDACTED_PROMPT;
     if (SENSITIVE_KEY_PATTERN.test(key)) return REDACTED_SECRET;
-    if (URL_TARGET_KEY_PATTERN.test(key) && typeof value === 'string') return redactLogString(value).replace(/^.+$/u, REDACTED_URL);
+    if (URL_TARGET_KEY_PATTERN.test(key) && typeof value === 'string') {
+        return redactLogString(value).replace(/^.+$/u, REDACTED_URL);
+    }
 
     if (typeof value === 'string') return redactLogString(value);
     if (typeof value !== 'object' || value === null) return value;
+
+    if (seen.has(value)) return REDACTED_CIRCULAR;
+    if (depth >= MAX_REDACTION_DEPTH) return REDACTED_MAX_DEPTH;
 
     if (value instanceof Error) {
         const errorRecord = value as Error & { code?: unknown; status?: unknown; statusCode?: unknown };
@@ -81,17 +96,22 @@ export function redactLogValue(value: unknown, key = ''): unknown {
         };
     }
 
-    if (Array.isArray(value)) {
-        return value.map((item) => redactLogValue(item));
-    }
+    seen.add(value);
+    try {
+        if (Array.isArray(value)) {
+            return value.map((item) => redactLogValue(item, '', seen, depth + 1));
+        }
 
-    if (!isRecord(value)) return value;
+        if (!isRecord(value)) return value;
 
-    const redacted: UnknownRecord = {};
-    for (const [entryKey, entryValue] of Object.entries(value)) {
-        redacted[entryKey] = redactLogValue(entryValue, entryKey);
+        const redacted: UnknownRecord = {};
+        for (const [entryKey, entryValue] of Object.entries(value)) {
+            redacted[entryKey] = redactLogValue(entryValue, entryKey, seen, depth + 1);
+        }
+        return redacted;
+    } finally {
+        seen.delete(value);
     }
-    return redacted;
 }
 
 export function createServerLogger(scope: string) {

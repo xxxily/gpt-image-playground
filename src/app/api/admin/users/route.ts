@@ -5,7 +5,7 @@ import { adminUserCreateSchema } from '@/lib/server/promo/admin-schemas';
 
 export async function GET(request: NextRequest) {
     try {
-        await requireAdminApi(request);
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         return NextResponse.json({ users: await listAdminUsersAdmin() });
     } catch (error) {
         return adminJsonError(error);

@@ -17,17 +17,26 @@ export type ScreenWakeLockState = {
     error: string | null;
 };
 
+const emptySubscribe = () => () => undefined;
+
+function getWakeLockSupportedSnapshot(): boolean {
+    return typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+}
+
 export function useScreenWakeLock(enabled: boolean): ScreenWakeLockState {
     const sentinelRef = React.useRef<WakeLockSentinelLike | null>(null);
-    const [state, setState] = React.useState<ScreenWakeLockState>({
-        supported: true,
+    const supported = React.useSyncExternalStore(
+        emptySubscribe,
+        getWakeLockSupportedSnapshot,
+        () => true
+    );
+    const [state, setState] = React.useState<{ active: boolean; error: string | null }>({
         active: false,
         error: null
     });
 
     React.useEffect(() => {
-        if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
-            setState({ supported: false, active: false, error: null });
+        if (!supported) {
             return;
         }
 
@@ -45,7 +54,7 @@ export function useScreenWakeLock(enabled: boolean): ScreenWakeLockState {
                 });
             }
             if (!cancelled) {
-                setState((current) => ({ ...current, active: false }));
+                setState((current) => (current.active ? { ...current, active: false } : current));
             }
         };
 
@@ -55,7 +64,6 @@ export function useScreenWakeLock(enabled: boolean): ScreenWakeLockState {
                 return;
             }
             if (sentinelRef.current && !sentinelRef.current.released) {
-                setState({ supported: true, active: true, error: null });
                 return;
             }
 
@@ -70,7 +78,7 @@ export function useScreenWakeLock(enabled: boolean): ScreenWakeLockState {
                     return;
                 }
                 sentinelRef.current = sentinel;
-                setState({ supported: true, active: true, error: null });
+                setState({ active: true, error: null });
                 sentinel.addEventListener('release', () => {
                     if (sentinelRef.current === sentinel) {
                         sentinelRef.current = null;
@@ -82,7 +90,7 @@ export function useScreenWakeLock(enabled: boolean): ScreenWakeLockState {
             } catch (error) {
                 const message = error instanceof Error ? error.message : 'Screen wake lock request failed.';
                 if (!cancelled) {
-                    setState({ supported: true, active: false, error: message });
+                    setState({ active: false, error: message });
                 }
             }
         };
@@ -99,7 +107,14 @@ export function useScreenWakeLock(enabled: boolean): ScreenWakeLockState {
             document.removeEventListener('visibilitychange', handleVisibilityChange);
             void releaseCurrent();
         };
-    }, [enabled]);
+    }, [enabled, supported]);
 
-    return state;
+    return React.useMemo(
+        () => ({
+            supported,
+            active: supported ? state.active : false,
+            error: supported ? state.error : null
+        }),
+        [state.active, state.error, supported]
+    );
 }

@@ -1,6 +1,6 @@
+import { accountFetchResponse, getAccountClientRuntime } from '@/lib/account-client';
 import { formatApiError, hasApiErrorPayload } from '@/lib/api-error';
 import { loadConfig } from '@/lib/config';
-import { CONFIGURATION_REQUIRED_MESSAGE } from '@/lib/configuration-guidance';
 import { calculateApiCost, type GptImageModel } from '@/lib/cost-utils';
 import { db } from '@/lib/db';
 import { desktopProxyConfigFromAppConfig, type DesktopProxyConfig } from '@/lib/desktop-config';
@@ -21,7 +21,6 @@ import {
     submitAccountManagedTaskRequest,
     submitManagedTaskRequest
 } from '@/lib/managed-task-client';
-import { accountFetchResponse, getAccountClientRuntime } from '@/lib/account-client';
 import {
     createManagedTaskPromptPreview,
     hashManagedTaskText,
@@ -39,10 +38,24 @@ import type {
     ManagedTaskStatus,
     ManagedTaskStatusResponse
 } from '@/lib/managed-task-types';
-import { getImageModel, getModelProvider, isOpenAIImageModel, type StoredCustomImageModel } from '@/lib/model-registry';
-import { getProviderCredentialConfig, getProviderDefaultBaseUrl } from '@/lib/provider-config';
-import { getProviderInstance } from '@/lib/provider-instances';
+import { getImageModel, getModelProvider, type StoredCustomImageModel } from '@/lib/model-registry';
+import type { ImageComplexityOption, ImageOutputFormatOption, ImageQualityOption } from '@/lib/models';
 import {
+    executeImageProtocol,
+    executeImageProtocolStream,
+    getOfficialDefaultBaseUrlForProtocol,
+    mapImageProtocolToProviderFamily,
+    mapImageProtocolToProviderKind,
+    resolveImageExecutionProtocol,
+    type ImageExecutionProtocol,
+    type ImageProtocolRequest,
+    type ResolvedExecutionTarget,
+    type SerializedEndpointPayload
+} from '@/lib/protocols';
+import { getProviderCredentialConfig, getProviderDefaultBaseUrl } from '@/lib/provider-config';
+import {
+    extractCustomImageModelsFromCatalog,
+    findImageEndpoint,
     findModelCatalogEntry,
     getCatalogEntryId,
     type ModelTaskCapability,
@@ -52,14 +65,9 @@ import {
 } from '@/lib/provider-model-catalog';
 import { mergeProviderOptions, type ProviderOptions } from '@/lib/provider-options';
 import type { ProviderUsage } from '@/lib/provider-types';
-import { editGeminiImage, generateGeminiImage } from '@/lib/providers/google-gemini';
-import {
-    editOpenAICompatibleImage,
-    generateOpenAICompatibleImage,
-    type OpenAICompatibleProviderDefaults
-} from '@/lib/providers/openai-compatible';
 import { getOpenAICompatibleProviderDefaults } from '@/lib/providers/openai-compatible-presets';
 import type { ShowcaseAttribution } from '@/lib/showcase';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import {
     executeVisionTextDesktopProxyRequest,
     executeVisionTextTask,
@@ -76,11 +84,11 @@ import type {
     ImageQuality,
     ImageStorageMode
 } from '@/types/history';
-import OpenAI from 'openai';
 
 export type TaskExecutionParams = {
     connectionMode: 'proxy' | 'direct';
     clientTaskId?: string;
+    target?: ResolvedExecutionTarget;
     providerInstanceId?: string;
     providerEndpointSource?: ProviderEndpointSource;
     providerEndpointName?: string;
@@ -88,15 +96,8 @@ export type TaskExecutionParams = {
     providerEndpointProtocol?: ProviderProtocol;
     apiKey?: string;
     apiBaseUrl?: string;
-    geminiApiKey?: string;
-    geminiApiBaseUrl?: string;
-    sensenovaApiKey?: string;
-    sensenovaApiBaseUrl?: string;
-    seedreamApiKey?: string;
-    seedreamApiBaseUrl?: string;
     customImageModels?: StoredCustomImageModel[];
     providerOptions?: ProviderOptions;
-    passwordHash?: string;
     imageStorageMode: 'fs' | 'indexeddb' | 'auto';
     imageStoragePath?: string;
 
@@ -105,8 +106,9 @@ export type TaskExecutionParams = {
     prompt: string;
     n: number;
     size?: string;
-    quality?: 'low' | 'medium' | 'high' | 'auto';
-    output_format?: 'png' | 'jpeg' | 'webp';
+    quality?: ImageQualityOption;
+    complexity?: ImageComplexityOption;
+    output_format?: ImageOutputFormatOption;
     output_compression?: number;
     background?: 'transparent' | 'opaque' | 'auto';
     moderation?: 'low' | 'auto';
@@ -162,11 +164,6 @@ type ProxyImagesResponse = {
     usage?: ProviderUsage;
 };
 
-type OpenAIImageData = {
-    b64_json?: string | null;
-    url?: string | null;
-};
-
 type DesktopProxyProvider = 'openai' | 'google' | 'sensenova' | 'seedream';
 
 type DesktopProxyImageFile = {
@@ -182,10 +179,13 @@ type DesktopProxyImagesRequest = {
     n: number;
     size?: string;
     quality?: string;
+    complexity?: string;
     outputFormat?: string;
     outputCompression?: number;
     background?: string;
     moderation?: string;
+    endpoint: SerializedEndpointPayload;
+    protocol: ImageExecutionProtocol;
     provider: DesktopProxyProvider;
     apiKey?: string;
     apiBaseUrl?: string;
@@ -213,9 +213,16 @@ type DesktopStreamingEventPayload = {
     data: Record<string, unknown>;
 };
 
+type ResolvedImageTaskContext = {
+    target: ResolvedExecutionTarget & { protocol: ImageExecutionProtocol };
+    family: DesktopProxyProvider;
+    customImageModels: StoredCustomImageModel[];
+    modelDefinition: ReturnType<typeof getImageModel>;
+    endpointName?: string;
+};
+
 function isProxyImagesResponse(value: unknown): value is ProxyImagesResponse {
     if (typeof value !== 'object' || value === null) return false;
-
     const record = value as { images?: unknown };
     return Array.isArray(record.images) && record.images.length > 0;
 }
@@ -223,6 +230,8 @@ function isProxyImagesResponse(value: unknown): value is ProxyImagesResponse {
 function getMimeTypeFromFormat(format: string): string {
     if (format === 'jpeg') return 'image/jpeg';
     if (format === 'webp') return 'image/webp';
+    if (format === 'svg') return 'image/svg+xml';
+    if (format === 'gif') return 'image/gif';
     return 'image/png';
 }
 
@@ -231,23 +240,106 @@ function normalizeImageOutputFormat(value: string | undefined): ImageOutputForma
     return 'png';
 }
 
-function imageProviderToManagedProvider(provider: ReturnType<typeof getModelProvider>): string {
-    if (provider === 'google') return 'google-gemini';
-    if (provider === 'seedream') return 'volcengine-ark';
-    if (provider === 'sensenova') return 'sensenova';
-    return 'openai-compatible';
+function normalizeHistoryImageQuality(value: ImageQualityOption | undefined): ImageQuality {
+    return (value ?? 'auto') as ImageQuality;
 }
 
-function imageProviderToManagedProtocol(provider: ReturnType<typeof getModelProvider>): string {
-    if (provider === 'google') return 'gemini-generate-content';
-    if (provider === 'seedream') return 'ark-openai-compatible';
-    return 'openai-images';
+function toSerializedEndpoint(target: ResolvedExecutionTarget): SerializedEndpointPayload {
+    return {
+        ...(target.endpointId ? { id: target.endpointId, endpointId: target.endpointId } : {}),
+        ...(target.source ? { source: target.source } : {}),
+        provider: target.provider,
+        protocol: target.protocol,
+        ...(target.apiBaseUrl ? { apiBaseUrl: target.apiBaseUrl } : {}),
+        ...(target.apiKey ? { apiKey: target.apiKey } : {}),
+        rawModelId: target.rawModelId,
+        capability: target.capability
+    };
+}
+
+function resolveImageTaskContext(params: TaskExecutionParams): ResolvedImageTaskContext {
+    const cfg = loadConfig();
+    const customImageModels =
+        params.customImageModels ?? extractCustomImageModelsFromCatalog(cfg.providerEndpoints, cfg.modelCatalog);
+    const modelDefinition = getImageModel(params.model, customImageModels);
+    const capability: ModelTaskCapability = params.mode === 'edit' ? 'image.edit' : 'image.generate';
+
+    const accountManaged =
+        params.target?.source === 'account-managed' || params.providerEndpointSource === 'account-managed';
+
+    if (accountManaged) {
+        const protocol = resolveImageExecutionProtocol({
+            protocol: params.target?.protocol ?? params.providerEndpointProtocol,
+            provider: params.target?.provider ?? params.providerEndpointProvider ?? getModelProvider(params.model, customImageModels)
+        });
+        const family = mapImageProtocolToProviderFamily(protocol);
+        return {
+            target: {
+                endpointId: params.target?.endpointId ?? params.providerInstanceId ?? 'account-managed',
+                source: 'account-managed',
+                provider: params.target?.provider ?? params.providerEndpointProvider ?? 'openai-compatible',
+                protocol,
+                apiBaseUrl: '',
+                apiKey: '',
+                rawModelId: params.target?.rawModelId ?? params.model,
+                capability
+            },
+            family,
+            customImageModels,
+            modelDefinition,
+            endpointName: params.providerEndpointName
+        };
+    }
+
+    const inferredProvider = getModelProvider(params.model, customImageModels);
+    const protocol = resolveImageExecutionProtocol({
+        protocol: params.target?.protocol ?? params.providerEndpointProtocol,
+        provider: params.target?.provider ?? params.providerEndpointProvider ?? inferredProvider
+    });
+    const family = mapImageProtocolToProviderFamily(protocol);
+    const requestedEndpointId = params.target?.endpointId ?? params.providerInstanceId ?? modelDefinition.instanceId;
+    const endpointFromConfig = findImageEndpoint(cfg.providerEndpoints, family, requestedEndpointId || undefined);
+
+    const explicitApiKey =
+        params.target?.apiKey?.trim() || (family === 'openai' ? params.apiKey?.trim() : undefined) || undefined;
+    const explicitApiBaseUrl =
+        params.target?.apiBaseUrl?.trim() || (family === 'openai' ? params.apiBaseUrl?.trim() : undefined) || undefined;
+    const providerConfig = getProviderCredentialConfig(
+        cfg,
+        family,
+        endpointFromConfig?.id ?? requestedEndpointId,
+        {
+            apiKey: explicitApiKey,
+            apiBaseUrl: explicitApiBaseUrl
+        }
+    );
+
+    return {
+        target: {
+            endpointId: endpointFromConfig?.id || providerConfig.providerInstanceId || requestedEndpointId || undefined,
+            source: params.target?.source ?? endpointFromConfig?.source ?? 'external-local',
+            provider:
+                params.target?.provider ||
+                endpointFromConfig?.provider ||
+                params.providerEndpointProvider ||
+                mapImageProtocolToProviderKind(protocol),
+            protocol,
+            apiBaseUrl: providerConfig.apiBaseUrl || endpointFromConfig?.apiBaseUrl || '',
+            apiKey: providerConfig.apiKey || '',
+            rawModelId: params.target?.rawModelId || params.model,
+            capability
+        },
+        family,
+        customImageModels,
+        modelDefinition,
+        endpointName: params.providerEndpointName || endpointFromConfig?.name || providerConfig.providerInstanceName
+    };
 }
 
 function getManagedTaskAppInstanceId(): string {
     const fallback = 'web';
     if (typeof window === 'undefined') return fallback;
-    const key = 'gpt-image-playground-managed-task-app-instance-id';
+    const key = STORAGE_KEYS.managedTaskAppInstanceId;
     try {
         const existing = window.localStorage.getItem(key);
         if (existing) return existing;
@@ -265,28 +357,36 @@ function getManagedTaskClientSource(): 'web' | 'tauri-desktop' | 'tauri-mobile' 
     return runtime;
 }
 
-function resolveManagedTaskContext(params: TaskExecutionParams): {
+function mapProtocolToManagedProtocol(protocol: ImageExecutionProtocol): string {
+    if (protocol === 'ark-images') return 'ark-openai-compatible';
+    return protocol;
+}
+
+function resolveManagedTaskContext(
+    params: TaskExecutionParams,
+    resolved: ResolvedImageTaskContext
+): {
     endpoint: ManagedTaskEndpointDescriptor;
     model: ManagedTaskModelDescriptor;
     credentialApiKey: string;
     taskType: ManagedGenerationTaskType;
 } {
-    const accountManaged = params.providerEndpointSource === 'account-managed';
+    const taskType: ManagedGenerationTaskType = params.mode === 'edit' ? 'image.edit' : 'image.generate';
+    const tasks: ModelTaskCapability[] = ['image.generate'];
+    if (resolved.modelDefinition.supportsEditing) tasks.push('image.edit');
+    if (resolved.modelDefinition.supportsMask) tasks.push('image.maskEdit');
+
+    const accountManaged = resolved.target.source === 'account-managed';
     if (accountManaged) {
-        const modelDefinition = getImageModel(params.model, params.customImageModels);
-        const taskType: ManagedGenerationTaskType = params.mode === 'edit' ? 'image.edit' : 'image.generate';
-        const tasks: ModelTaskCapability[] = ['image.generate'];
-        if (modelDefinition.supportsEditing) tasks.push('image.edit');
-        if (modelDefinition.supportsMask) tasks.push('image.maskEdit');
-        const providerEndpointId = params.providerInstanceId || 'account-managed';
-        const provider = params.providerEndpointProvider || 'openai-compatible';
-        const protocol = params.providerEndpointProtocol || 'openai-images';
+        const providerEndpointId = resolved.target.endpointId || 'account-managed';
+        const provider = resolved.target.provider || 'openai-compatible';
+        const protocol = params.providerEndpointProtocol || mapProtocolToManagedProtocol(resolved.target.protocol);
         return {
             endpoint: {
                 id: providerEndpointId,
                 provider,
                 protocol,
-                ...(params.providerEndpointName ? { name: params.providerEndpointName } : {})
+                ...(resolved.endpointName ? { name: resolved.endpointName } : {})
             },
             model: {
                 catalogEntryId: getCatalogEntryId(providerEndpointId, params.model),
@@ -300,84 +400,39 @@ function resolveManagedTaskContext(params: TaskExecutionParams): {
             taskType
         };
     }
+
     const cfg = loadConfig();
-    const provider = getModelProvider(params.model, params.customImageModels);
-    const modelDefinition = getImageModel(params.model, params.customImageModels);
-    const providerInstance = getProviderInstance(
-        cfg.providerInstances,
-        provider,
-        params.providerInstanceId || modelDefinition.instanceId || cfg.selectedProviderInstanceId || undefined
-    );
-    const mergedConfig = {
-        ...cfg,
-        ...(params.apiKey !== undefined ? { openaiApiKey: params.apiKey } : {}),
-        ...(params.apiBaseUrl !== undefined ? { openaiApiBaseUrl: params.apiBaseUrl } : {}),
-        ...(params.geminiApiKey !== undefined ? { geminiApiKey: params.geminiApiKey } : {}),
-        ...(params.geminiApiBaseUrl !== undefined ? { geminiApiBaseUrl: params.geminiApiBaseUrl } : {}),
-        ...(params.sensenovaApiKey !== undefined ? { sensenovaApiKey: params.sensenovaApiKey } : {}),
-        ...(params.sensenovaApiBaseUrl !== undefined ? { sensenovaApiBaseUrl: params.sensenovaApiBaseUrl } : {}),
-        ...(params.seedreamApiKey !== undefined ? { seedreamApiKey: params.seedreamApiKey } : {}),
-        ...(params.seedreamApiBaseUrl !== undefined ? { seedreamApiBaseUrl: params.seedreamApiBaseUrl } : {})
-    };
-    const providerConfig = getProviderCredentialConfig(
-        mergedConfig,
-        provider,
-        providerInstance.id,
-        isDesktopProxyProvider(provider) ? getProviderCredentialOverrides(params, provider) : {}
-    );
-    const endpointFromConfig = cfg.providerEndpoints.find(
-        (endpoint) => endpoint.id === providerConfig.providerInstanceId
-    );
-    const providerEndpointId = endpointFromConfig?.id || providerConfig.providerInstanceId || providerInstance.id;
+    const providerEndpointId = resolved.target.endpointId || `${resolved.family}:default`;
     const catalogEntry =
         findModelCatalogEntry(
             {
                 providerEndpoints: cfg.providerEndpoints,
                 modelCatalog: cfg.modelCatalog,
-                modelTaskDefaultCatalogEntryIds: cfg.modelTaskDefaultCatalogEntryIds
+                taskDefaults: cfg.taskDefaults
             },
             { providerEndpointId, rawModelId: params.model }
         ) || null;
-    const taskType: ManagedGenerationTaskType = params.mode === 'edit' ? 'image.edit' : 'image.generate';
-    const tasks: ModelTaskCapability[] = ['image.generate'];
-    if (modelDefinition.supportsEditing) tasks.push('image.edit');
-    if (modelDefinition.supportsMask) tasks.push('image.maskEdit');
+    const protocol = catalogEntry?.protocol || mapProtocolToManagedProtocol(resolved.target.protocol);
 
     return {
         endpoint: {
             id: providerEndpointId,
-            provider: endpointFromConfig?.provider || imageProviderToManagedProvider(provider),
-            protocol: endpointFromConfig?.protocol || imageProviderToManagedProtocol(provider),
-            apiBaseUrl:
-                providerConfig.apiBaseUrl || endpointFromConfig?.apiBaseUrl || getProviderDefaultBaseUrl(provider),
-            name: endpointFromConfig?.name || providerConfig.providerInstanceName
+            provider: resolved.target.provider,
+            protocol,
+            apiBaseUrl: resolved.target.apiBaseUrl || getProviderDefaultBaseUrl(resolved.family),
+            name: resolved.endpointName
         },
         model: {
             catalogEntryId: catalogEntry?.id || getCatalogEntryId(providerEndpointId, params.model),
             rawModelId: params.model,
             providerEndpointId,
-            provider:
-                catalogEntry?.provider || endpointFromConfig?.provider || imageProviderToManagedProvider(provider),
-            protocol:
-                catalogEntry?.protocol || endpointFromConfig?.protocol || imageProviderToManagedProtocol(provider),
+            provider: catalogEntry?.provider || resolved.target.provider,
+            protocol,
             capabilities: { tasks }
         },
-        credentialApiKey: providerConfig.apiKey,
+        credentialApiKey: resolved.target.apiKey,
         taskType
     };
-}
-
-function getStreamingImageB64(event: { b64_json?: unknown }): string | null {
-    return typeof event.b64_json === 'string' && event.b64_json.length > 0 ? event.b64_json : null;
-}
-
-function getStreamingProgressIndex(
-    event: { partial_image_index?: unknown; index?: unknown },
-    fallback: number
-): number {
-    if (typeof event.partial_image_index === 'number') return event.partial_image_index;
-    if (typeof event.index === 'number') return event.index;
-    return fallback;
 }
 
 function createStreamingCompletedImage(
@@ -395,20 +450,14 @@ function createStreamingCompletedImage(
 }
 
 function getStorageMode(params: TaskExecutionParams): 'fs' | 'indexeddb' {
+    if (!isTauriDesktop()) return 'indexeddb';
+
     const mode = params.imageStorageMode;
     if (mode && mode !== 'auto') return mode as 'fs' | 'indexeddb';
 
     const explicitMode = process.env.NEXT_PUBLIC_IMAGE_STORAGE_MODE;
-    const vercelEnv = process.env.NEXT_PUBLIC_VERCEL_ENV;
-    const isOnVercel = vercelEnv === 'production' || vercelEnv === 'preview';
-
-    if (explicitMode === 'fs') return 'fs';
     if (explicitMode === 'indexeddb') return 'indexeddb';
-    return isOnVercel ? 'indexeddb' : 'fs';
-}
-
-function isDesktopProxyProvider(value: string): value is DesktopProxyProvider {
-    return value === 'openai' || value === 'google' || value === 'sensenova' || value === 'seedream';
+    return 'fs';
 }
 
 function bytesToNumberArray(bytes: Uint8Array): number[] {
@@ -469,50 +518,12 @@ function parseProviderUsage(value: unknown): ProviderUsage | undefined {
     return usage;
 }
 
-function getProviderCredentialOverrides(
-    params: TaskExecutionParams,
-    provider: DesktopProxyProvider
-): { apiKey?: string; apiBaseUrl?: string } {
-    if (provider === 'google') {
-        return { apiKey: params.geminiApiKey, apiBaseUrl: params.geminiApiBaseUrl };
-    }
-    if (provider === 'sensenova') {
-        return { apiKey: params.sensenovaApiKey, apiBaseUrl: params.sensenovaApiBaseUrl };
-    }
-    if (provider === 'seedream') {
-        return { apiKey: params.seedreamApiKey, apiBaseUrl: params.seedreamApiBaseUrl };
-    }
-    return { apiKey: params.apiKey, apiBaseUrl: params.apiBaseUrl };
-}
-
 async function buildDesktopProxyImagesRequest(
-    params: TaskExecutionParams
+    params: TaskExecutionParams,
+    resolved: ResolvedImageTaskContext
 ): Promise<DesktopProxyImagesRequest | TaskError> {
-    const provider = getModelProvider(params.model, params.customImageModels);
-    if (!isDesktopProxyProvider(provider)) {
-        return `${provider} 暂未接入桌面端 Rust 中转，请切换到客户端直连或等待支持。`;
-    }
-
     const cfg = loadConfig();
-    const mergedConfig = {
-        ...cfg,
-        ...(params.apiKey !== undefined ? { openaiApiKey: params.apiKey } : {}),
-        ...(params.apiBaseUrl !== undefined ? { openaiApiBaseUrl: params.apiBaseUrl } : {}),
-        ...(params.geminiApiKey !== undefined ? { geminiApiKey: params.geminiApiKey } : {}),
-        ...(params.geminiApiBaseUrl !== undefined ? { geminiApiBaseUrl: params.geminiApiBaseUrl } : {}),
-        ...(params.sensenovaApiKey !== undefined ? { sensenovaApiKey: params.sensenovaApiKey } : {}),
-        ...(params.sensenovaApiBaseUrl !== undefined ? { sensenovaApiBaseUrl: params.sensenovaApiBaseUrl } : {}),
-        ...(params.seedreamApiKey !== undefined ? { seedreamApiKey: params.seedreamApiKey } : {}),
-        ...(params.seedreamApiBaseUrl !== undefined ? { seedreamApiBaseUrl: params.seedreamApiBaseUrl } : {})
-    };
-    const providerConfig = getProviderCredentialConfig(
-        mergedConfig,
-        provider,
-        params.providerInstanceId,
-        getProviderCredentialOverrides(params, provider)
-    );
-    const modelDefinition = getImageModel(params.model, params.customImageModels);
-    const openAICompatibleProviderDefaults = getOpenAICompatibleProviderDefaults(provider);
+    const openAICompatibleProviderDefaults = getOpenAICompatibleProviderDefaults(resolved.family);
     const defaultProviderOptions = openAICompatibleProviderDefaults
         ? params.mode === 'edit'
             ? openAICompatibleProviderDefaults.defaultEditParams
@@ -520,15 +531,20 @@ async function buildDesktopProxyImagesRequest(
         : undefined;
     const providerOptions = mergeProviderOptions(
         defaultProviderOptions,
-        modelDefinition.providerOptions,
+        resolved.modelDefinition.providerOptions,
         params.providerOptions
     );
 
-    if (params.mode === 'edit' && !modelDefinition.supportsEditing) {
-        return `${modelDefinition.label} 暂不支持图像编辑。`;
+    if (params.mode === 'edit' && !resolved.modelDefinition.supportsEditing) {
+        return `${resolved.modelDefinition.label} does not support image editing.`;
     }
-    if (params.mode === 'edit' && params.editMaskFile && !modelDefinition.supportsMask && provider !== 'openai') {
-        return `${modelDefinition.label} 暂不支持蒙版编辑，请移除蒙版后重试。`;
+    if (
+        params.mode === 'edit' &&
+        params.editMaskFile &&
+        !resolved.modelDefinition.supportsMask &&
+        resolved.target.protocol !== 'openai-images'
+    ) {
+        return `${resolved.modelDefinition.label} does not support mask editing.`;
     }
 
     const editImages =
@@ -539,39 +555,49 @@ async function buildDesktopProxyImagesRequest(
     const editMaskFile = params.editMaskFile ? await fileToDesktopProxyImage(params.editMaskFile) : undefined;
 
     const proxyConfig = desktopProxyConfigFromAppConfig(cfg);
+    const effectiveBaseUrl =
+        resolved.target.apiBaseUrl || getOfficialDefaultBaseUrlForProtocol(resolved.target.protocol);
+    const endpoint = toSerializedEndpoint({
+        ...resolved.target,
+        apiBaseUrl: effectiveBaseUrl
+    });
 
-    const request = {
+    const request: DesktopProxyImagesRequest = {
         mode: params.mode,
         model: params.model,
         prompt: params.prompt,
         n: params.n,
-        size: params.size ?? modelDefinition.defaultSize ?? (params.mode === 'generate' ? 'auto' : undefined),
+        size: params.size ?? resolved.modelDefinition.defaultSize ?? (params.mode === 'generate' ? 'auto' : undefined),
         quality: params.quality,
+        ...(params.complexity ? { complexity: params.complexity } : {}),
         outputFormat: params.output_format,
         outputCompression: params.output_compression,
         background: params.background,
         moderation: params.moderation,
-        provider,
-        apiKey: providerConfig.apiKey || undefined,
-        apiBaseUrl: providerConfig.apiBaseUrl || getProviderDefaultBaseUrl(provider),
+        endpoint,
+        protocol: resolved.target.protocol,
+        provider: resolved.family,
+        apiKey: resolved.target.apiKey || undefined,
+        apiBaseUrl: effectiveBaseUrl,
         providerOptions,
         editImages,
         enableStreaming: params.enableStreaming,
         partialImages: params.partialImages,
         proxyConfig,
-        debugMode: cfg.desktopDebugMode,
+        debugMode: cfg.runtime.desktopDebugMode,
         ...(editMaskFile ? { editMaskFile } : {})
     };
 
-    if (cfg.desktopDebugMode) {
+    if (cfg.runtime.desktopDebugMode) {
         console.info('[Desktop proxy debug] image request', {
-            provider,
+            protocol: resolved.target.protocol,
+            provider: resolved.family,
             mode: params.mode,
             model: params.model,
             imageCount: params.n,
             streaming: params.enableStreaming,
             proxyMode: proxyConfig.mode,
-            hasApiBaseUrl: Boolean(providerConfig.apiBaseUrl),
+            hasApiBaseUrl: Boolean(effectiveBaseUrl),
             hasProviderOptions: Object.keys(providerOptions).length > 0
         });
     }
@@ -584,27 +610,18 @@ async function processImagesForTask(
     storageMode: 'fs' | 'indexeddb',
     options: { desktopStoragePath?: string } = {}
 ): Promise<{ results: { path: string; filename: string; size?: number }[]; actualStorageMode: ImageStorageMode }> {
-    console.log(
-        `[TaskExecutor] processImagesForTask: Input ${inputImages.length} images, requested storageMode: ${storageMode}`
-    );
-    inputImages.forEach((img, idx) => {
-        console.log(`  [${idx}] ${img.filename}: hasPath=${!!img.path}, hasB64=${!!img.b64_json}`);
-    });
-
     const results: { path: string; filename: string; size?: number }[] = [];
     let usedFallback = false;
     let usedDesktopFilesystem = false;
 
     for (const img of inputImages) {
         if (img.path) {
-            console.log(`  ✓ Using existing path for ${img.filename}: ${img.path}`);
             results.push({
                 path: img.path,
                 filename: img.filename,
                 ...(typeof img.size === 'number' ? { size: img.size } : {})
             });
         } else if (img.b64_json) {
-            console.log(`  → Processing base64 data for ${img.filename}`);
             try {
                 const byteChars = atob(img.b64_json);
                 const byteNums = new Array(byteChars.length);
@@ -624,18 +641,12 @@ async function processImagesForTask(
                     img.size = byteArray.length;
                     delete img.b64_json;
                     usedDesktopFilesystem = true;
-                    console.log(`  ✓ Saved ${saveResult.filename} to desktop filesystem: ${saveResult.path}`);
                     results.push({ path: blobUrl, filename: saveResult.filename, size: byteArray.length });
                     continue;
                 }
 
-                // Direct Mode Fallback: Always save to IndexedDB if no path exists
-                // (browser cannot write to server filesystem)
                 if (!img.path && img.b64_json) {
                     if (storageMode === 'fs') {
-                        console.warn(
-                            `⚠️ [TaskExecutor] Storage mode conflict: Fallback to IndexedDB for ${img.filename} because base64 data received without file path (Direct Mode).`
-                        );
                         usedFallback = true;
                     }
                     await db.images.put({
@@ -647,7 +658,6 @@ async function processImagesForTask(
                         lastModifiedLocal: Date.now()
                     });
                     img.size = blob.size;
-                    console.log(`  ✓ Saved ${img.filename} to IndexedDB`);
                 }
 
                 results.push({
@@ -663,7 +673,6 @@ async function processImagesForTask(
         }
     }
 
-    // Determine actual storage mode used
     const actualStorageMode: ImageStorageMode = usedDesktopFilesystem
         ? 'fs'
         : inputImages.every((img) => Boolean(img.path) && !img.b64_json)
@@ -671,37 +680,8 @@ async function processImagesForTask(
           : usedFallback
             ? 'indexeddb'
             : storageMode;
-    console.log(`[TaskExecutor] processImagesForTask: Completed, actualStorageMode: ${actualStorageMode}`);
 
     return { results, actualStorageMode };
-}
-
-function normalizeOpenAIImages(
-    data: OpenAIImageData[],
-    outputFormat: string,
-    timestamp: number = Date.now()
-): CompletedImage[] {
-    return data
-        .map((img, index): CompletedImage | null => {
-            if (img.b64_json) {
-                return {
-                    filename: `${timestamp}-${index}.${outputFormat}`,
-                    b64_json: img.b64_json,
-                    output_format: outputFormat
-                };
-            }
-
-            if (img.url) {
-                return {
-                    filename: `${timestamp}-${index}.${outputFormat}`,
-                    path: img.url,
-                    output_format: outputFormat
-                };
-            }
-
-            return null;
-        })
-        .filter((image): image is CompletedImage => image !== null);
 }
 
 function buildHistoryEntry(
@@ -719,6 +699,7 @@ function buildHistoryEntry(
     storageModeUsed: ImageStorageMode,
     usage: ProviderUsage | undefined
 ): HistoryMetadataEntry {
+    void startTime;
     return {
         timestamp: Date.now(),
         images: images.map((img) => ({
@@ -788,6 +769,7 @@ function buildManagedTaskParameters(params: TaskExecutionParams): Record<string,
         n: params.n,
         ...(params.size ? { size: params.size } : {}),
         ...(params.quality ? { quality: params.quality } : {}),
+        ...(params.complexity ? { complexity: params.complexity } : {}),
         ...(params.output_format ? { output_format: params.output_format } : {}),
         ...(params.output_compression !== undefined ? { output_compression: params.output_compression } : {}),
         ...(params.background ? { background: params.background } : {}),
@@ -830,8 +812,8 @@ function buildManagedTaskHistoryParams(params: TaskExecutionParams): ManagedTask
         model: params.model,
         n: params.n,
         ...(params.size ? { size: params.size } : {}),
-        ...(params.quality ? { quality: params.quality } : {}),
-        ...(params.output_format ? { outputFormat: params.output_format } : {}),
+        ...(params.quality ? { quality: normalizeHistoryImageQuality(params.quality) } : {}),
+        ...(params.output_format ? { outputFormat: normalizeImageOutputFormat(params.output_format) } : {}),
         ...(params.output_compression !== undefined ? { outputCompression: params.output_compression } : {}),
         ...(params.background ? { background: params.background } : {}),
         ...(params.moderation ? { moderation: params.moderation } : {}),
@@ -876,29 +858,24 @@ function buildManagedTaskClientRecord(input: {
 
 async function waitForManagedTaskSucceeded(
     record: ManagedTaskClientRecord,
-    params: TaskExecutionParams
+    params: TaskExecutionParams,
+    accountManaged: boolean
 ): Promise<ManagedTaskStatusResponse | TaskError> {
     while (true) {
         if (params.signal?.aborted) return '任务已取消';
-        const response =
-            params.providerEndpointSource === 'account-managed'
-                ? await queryAccountManagedTaskStatuses(
-                      {
-                          tasks: [
-                              {
-                                  taskServiceId: record.taskServiceId,
-                                  managedTaskId: record.managedTaskId
-                              }
-                          ]
-                      },
-                      params.signal
-                  )
-                : await queryManagedTaskStatusBatched(
-                      record.taskServiceId,
-                      record.managedTaskId,
-                      params.signal,
-                      params.passwordHash
-                  );
+        const response = accountManaged
+            ? await queryAccountManagedTaskStatuses(
+                  {
+                      tasks: [
+                          {
+                              taskServiceId: record.taskServiceId,
+                              managedTaskId: record.managedTaskId
+                          }
+                      ]
+                  },
+                  params.signal
+              )
+            : await queryManagedTaskStatusBatched(record.taskServiceId, record.managedTaskId, params.signal);
         const status = response.tasks.find((task) => task.taskId === record.managedTaskId) ?? null;
         if (!status) return '任务服务未返回任务状态。';
 
@@ -924,6 +901,7 @@ async function waitForManagedTaskSucceeded(
 async function importManagedTaskImages(
     record: ManagedTaskClientRecord,
     params: TaskExecutionParams,
+    accountManaged: boolean,
     status: ManagedTaskStatusResponse | null,
     startTime: number
 ): Promise<TaskResult | TaskError> {
@@ -931,13 +909,11 @@ async function importManagedTaskImages(
     try {
         const importRequest = {
             managedTaskId: record.managedTaskId,
-            taskServiceId: record.taskServiceId,
-            passwordHash: params.passwordHash
+            taskServiceId: record.taskServiceId
         };
-        const imported =
-            params.providerEndpointSource === 'account-managed'
-                ? await importAccountManagedTaskResult(importRequest, params.signal)
-                : await importManagedTaskResult(importRequest, params.signal);
+        const imported = accountManaged
+            ? await importAccountManagedTaskResult(importRequest, params.signal)
+            : await importManagedTaskResult(importRequest, params.signal);
         const completionImages: CompletedImage[] = imported.images.map((image) => ({
             filename: image.filename,
             b64_json: image.b64_json,
@@ -956,7 +932,7 @@ async function importManagedTaskImages(
             params.size,
             params.model,
             params.mode,
-            params.quality ?? 'auto',
+            normalizeHistoryImageQuality(params.quality),
             params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
             params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
             normalizeImageOutputFormat(params.output_format ?? completionImages[0]?.output_format),
@@ -983,14 +959,15 @@ async function importManagedTaskImages(
 
 async function executeManagedTaskMode(
     params: TaskExecutionParams,
+    resolved: ResolvedImageTaskContext,
     startTime: number
 ): Promise<ManagedTaskExecutionOutcome> {
-    const accountManaged = params.providerEndpointSource === 'account-managed';
+    const accountManaged = resolved.target.source === 'account-managed';
     if (isTauriDesktop() && !params.managedTaskRecord && !accountManaged) return { handled: false };
 
     let record = params.managedTaskRecord;
     if (!record) {
-        const context = resolveManagedTaskContext(params);
+        const context = resolveManagedTaskContext(params, resolved);
         if (!accountManaged) {
             let resolveResponse;
             try {
@@ -999,8 +976,7 @@ async function executeManagedTaskMode(
                         taskType: context.taskType,
                         endpoint: context.endpoint,
                         model: context.model,
-                        defaultMode: params.connectionMode,
-                        passwordHash: params.passwordHash
+                        defaultMode: params.connectionMode
                     },
                     params.signal
                 );
@@ -1021,34 +997,33 @@ async function executeManagedTaskMode(
         const parameters = buildManagedTaskParameters(params);
         const parameterDigest = hashManagedTaskText(JSON.stringify(parameters));
         const submitRequest = {
-                clientTaskId,
-                idempotencyKey: `managed:${clientTaskId}:${parameterDigest}`,
-                taskType: context.taskType,
-                endpoint: context.endpoint,
-                model: context.model,
-                defaultMode: params.connectionMode,
-                prompt: params.prompt,
-                parameters,
-                inputAssets: buildManagedTaskInputAssets(params, clientTaskId),
-                credential: {
-                    ...(accountManaged
-                        ? { mode: 'account-managed' as const }
-                        : { mode: 'user-delegated' as const, apiKey: context.credentialApiKey })
-                },
-                clientContext: {
-                    appInstanceId: getManagedTaskAppInstanceId(),
-                    ...(params.workspaceScope?.workspaceId ? { workspaceId: params.workspaceScope.workspaceId } : {}),
-                    source: getManagedTaskClientSource(),
-                    locale: typeof navigator !== 'undefined' ? navigator.language : undefined
-                },
+            clientTaskId,
+            idempotencyKey: `managed:${clientTaskId}:${parameterDigest}`,
+            taskType: context.taskType,
+            endpoint: context.endpoint,
+            model: context.model,
+            defaultMode: params.connectionMode,
+            prompt: params.prompt,
+            parameters,
+            inputAssets: buildManagedTaskInputAssets(params, clientTaskId),
+            credential: {
+                ...(accountManaged
+                    ? { mode: 'account-managed' as const }
+                    : { mode: 'user-delegated' as const, apiKey: context.credentialApiKey })
+            },
+            clientContext: {
+                appInstanceId: getManagedTaskAppInstanceId(),
+                ...(params.workspaceScope?.workspaceId ? { workspaceId: params.workspaceScope.workspaceId } : {}),
+                source: getManagedTaskClientSource(),
+                locale: typeof navigator !== 'undefined' ? navigator.language : undefined
+            },
                 historyInput: {
-                    ...buildManagedTaskHistoryParams(params),
-                    outputFormat: params.output_format,
-                    outputCompression: params.output_compression,
-                    imageStorageMode: params.imageStorageMode
-                },
-                ...(accountManaged ? {} : { passwordHash: params.passwordHash })
-            };
+                ...buildManagedTaskHistoryParams(params),
+                outputFormat: params.output_format ? normalizeImageOutputFormat(params.output_format) : undefined,
+                outputCompression: params.output_compression,
+                imageStorageMode: params.imageStorageMode
+            }
+        };
         const submitResponse = accountManaged
             ? await submitAccountManagedTaskRequest(submitRequest, params.signal)
             : await submitManagedTaskRequest(submitRequest, params.signal);
@@ -1077,9 +1052,9 @@ async function executeManagedTaskMode(
         });
     }
 
-    const status = await waitForManagedTaskSucceeded(record, params);
+    const status = await waitForManagedTaskSucceeded(record, params, accountManaged);
     if (typeof status === 'string') return { handled: true, result: status };
-    return { handled: true, result: await importManagedTaskImages(record, params, status, startTime) };
+    return { handled: true, result: await importManagedTaskImages(record, params, accountManaged, status, startTime) };
 }
 
 export async function executeTask(params: TaskExecutionParams): Promise<TaskResult | TaskError> {
@@ -1091,19 +1066,18 @@ export async function executeTask(params: TaskExecutionParams): Promise<TaskResu
             return '任务已取消';
         }
 
-        const managedTaskOutcome = await executeManagedTaskMode(params, startTime);
+        const resolved = resolveImageTaskContext(params);
+
+        const managedTaskOutcome = await executeManagedTaskMode(params, resolved, startTime);
         if (managedTaskOutcome.handled) return managedTaskOutcome.result;
 
-        if (params.providerEndpointSource === 'account-managed') {
-            return executeProxyMode(params, startMonotonic, { accountManaged: true });
+        if (resolved.target.source === 'account-managed') {
+            return executeProxyMode(params, resolved, startMonotonic, { accountManaged: true });
         }
-
-        const provider = getModelProvider(params.model, params.customImageModels);
-        const openAICompatibleProviderDefaults = getOpenAICompatibleProviderDefaults(provider);
 
         if (params.mode === 'edit') {
             const imageReferenceConstraints = getImageReferenceConstraints(params.model, {
-                customImageModels: params.customImageModels,
+                customImageModels: resolved.customImageModels,
                 outputCount: params.n
             });
             const imageReferenceValidation = validateImageReferenceFiles(
@@ -1115,30 +1089,11 @@ export async function executeTask(params: TaskExecutionParams): Promise<TaskResu
             }
         }
 
-        if (openAICompatibleProviderDefaults) {
-            if (params.enableStreaming) {
-                return `${openAICompatibleProviderDefaults.providerLabel} 暂不支持流式预览，请关闭流式预览后重试。`;
-            }
-
-            return params.connectionMode === 'direct'
-                ? executeOpenAICompatibleProviderMode(params, startMonotonic, openAICompatibleProviderDefaults)
-                : executeProxyMode(params, startMonotonic);
-        }
-
-        if (provider === 'google') {
-            if (params.enableStreaming) {
-                return 'Gemini Nano Banana 2 暂不支持流式预览，请关闭流式预览后重试。';
-            }
-            return params.connectionMode === 'direct'
-                ? executeGeminiMode(params, startMonotonic)
-                : executeProxyMode(params, startMonotonic);
-        }
-
         if (params.connectionMode === 'direct') {
-            return executeDirectMode(params, startMonotonic);
-        } else {
-            return executeProxyMode(params, startMonotonic);
+            return executeDirectProtocolMode(params, resolved, startMonotonic);
         }
+
+        return executeProxyMode(params, resolved, startMonotonic);
     } catch (err: unknown) {
         if (params.signal?.aborted) {
             return '任务已取消';
@@ -1180,140 +1135,126 @@ export async function executeImageToTextTask(
     }
 }
 
-async function executeGeminiMode(params: TaskExecutionParams, startTime: number): Promise<TaskResult | TaskError> {
-    const cfg = loadConfig();
-    const providerConfig = {
-        apiKey: params.geminiApiKey || cfg.geminiApiKey || undefined,
-        baseUrl: params.geminiApiBaseUrl || cfg.geminiApiBaseUrl || undefined
-    };
-    const storageMode = params.imageStorageMode === 'fs' && params.connectionMode === 'proxy' ? 'fs' : 'indexeddb';
-    const providerResult =
-        params.mode === 'generate'
-            ? await generateGeminiImage(
-                  {
-                      model: params.model,
-                      prompt: params.prompt,
-                      n: Math.max(1, Math.min(params.n, 10)),
-                      size: params.size,
-                      quality: params.quality,
-                      output_format: params.output_format,
-                      output_compression: params.output_compression,
-                      background: params.background,
-                      moderation: params.moderation,
-                      signal: params.signal
-                  },
-                  providerConfig
-              )
-            : await editGeminiImage(
-                  {
-                      model: params.model,
-                      prompt: params.prompt,
-                      imageFiles: params.editImages ?? [],
-                      maskFile: params.editMaskFile,
-                      n: Math.max(1, Math.min(params.n, 10)),
-                      size: params.size,
-                      quality: params.quality,
-                      signal: params.signal
-                  },
-                  providerConfig
-              );
-
-    const completedImages: CompletedImage[] = providerResult.images.map((image, index) => ({
-        filename: `${Date.now()}-${index}.${image.output_format}`,
-        b64_json: image.b64_json,
-        output_format: image.output_format
-    }));
-
-    const durationMs = Math.round(performance.now() - startTime);
-    const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-        desktopStoragePath: params.imageStoragePath
-    });
-    const historyEntry = buildHistoryEntry(
-        completedImages,
-        startTime,
-        durationMs,
-        params.size,
-        params.model,
-        params.mode,
-        params.quality ?? 'auto',
-        params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
-        params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
-        providerResult.images[0]?.output_format ?? params.output_format ?? 'png',
-        params.prompt,
-        actualStorageMode,
-        providerResult.usage
-    );
-
-    return { images: paths, historyEntry, durationMs };
-}
-
-async function executeOpenAICompatibleProviderMode(
+async function executeDirectProtocolMode(
     params: TaskExecutionParams,
-    startTime: number,
-    providerDefaults: OpenAICompatibleProviderDefaults
+    resolved: ResolvedImageTaskContext,
+    startTime: number
 ): Promise<TaskResult | TaskError> {
-    const cfg = loadConfig();
-    const provider = getModelProvider(params.model, params.customImageModels);
-    const providerConfig = getProviderCredentialConfig(
-        {
-            ...cfg,
-            ...(provider === 'sensenova' && params.sensenovaApiKey !== undefined
-                ? { sensenovaApiKey: params.sensenovaApiKey }
-                : {}),
-            ...(provider === 'sensenova' && params.sensenovaApiBaseUrl !== undefined
-                ? { sensenovaApiBaseUrl: params.sensenovaApiBaseUrl }
-                : {}),
-            ...(provider === 'seedream' && params.seedreamApiKey !== undefined
-                ? { seedreamApiKey: params.seedreamApiKey }
-                : {}),
-            ...(provider === 'seedream' && params.seedreamApiBaseUrl !== undefined
-                ? { seedreamApiBaseUrl: params.seedreamApiBaseUrl }
-                : {})
-        },
-        provider,
-        params.providerInstanceId,
-        getProviderCredentialOverrides(params, provider)
-    );
-    const modelDefinition = getImageModel(params.model, params.customImageModels);
-    const providerOptions = { ...(modelDefinition.providerOptions ?? {}), ...(params.providerOptions ?? {}) };
-    const storageMode = params.imageStorageMode === 'fs' && params.connectionMode === 'proxy' ? 'fs' : 'indexeddb';
-    const providerResult =
-        params.mode === 'generate'
-            ? await generateOpenAICompatibleImage(
-                  {
-                      model: params.model,
-                      prompt: params.prompt,
-                      n: params.n,
-                      size: params.size ?? modelDefinition.defaultSize,
-                      quality: params.quality,
-                      output_format: params.output_format,
-                      output_compression: params.output_compression,
-                      background: params.background,
-                      moderation: params.moderation,
-                      providerOptions,
-                      signal: params.signal
-                  },
-                  { apiKey: providerConfig.apiKey || undefined, baseUrl: providerConfig.apiBaseUrl || undefined },
-                  providerDefaults
-              )
-            : await editOpenAICompatibleImage(
-                  {
-                      model: params.model,
-                      prompt: params.prompt,
-                      imageFiles: params.editImages ?? [],
-                      maskFile: params.editMaskFile,
-                      n: params.n,
-                      size: params.size ?? modelDefinition.defaultSize,
-                      quality: params.quality,
-                      providerOptions,
-                      signal: params.signal
-                  },
-                  { apiKey: providerConfig.apiKey || undefined, baseUrl: providerConfig.apiBaseUrl || undefined },
-                  providerDefaults
-              );
+    const storageMode =
+        isTauriDesktop() && params.imageStorageMode === 'fs' && resolved.target.protocol === 'openai-images'
+            ? 'fs'
+            : 'indexeddb';
+    const providerOptions = {
+        ...(resolved.modelDefinition.providerOptions ?? {}),
+        ...(params.providerOptions ?? {})
+    };
+    const defaultOutputFormat: ImageOutputFormatOption =
+        params.mode === 'edit' ? (params.output_format ?? 'png') : (params.output_format ?? 'png');
 
+    const protocolRequest: ImageProtocolRequest = {
+        target: {
+            protocol: resolved.target.protocol,
+            provider: resolved.family,
+            apiBaseUrl: resolved.target.apiBaseUrl,
+            apiKey: resolved.target.apiKey,
+            rawModelId: resolved.target.rawModelId,
+            modelLabel: resolved.modelDefinition.label,
+            supportsEditing: resolved.modelDefinition.supportsEditing,
+            supportsMask: resolved.modelDefinition.supportsMask,
+            defaultSize: resolved.modelDefinition.defaultSize
+        },
+        mode: params.mode,
+        prompt: params.prompt,
+        n: params.n,
+        size: params.size ?? resolved.modelDefinition.defaultSize,
+        quality: params.quality,
+        complexity: params.complexity,
+        outputFormat: defaultOutputFormat,
+        outputCompression: params.output_compression,
+        background: params.background,
+        moderation: params.moderation,
+        providerOptions,
+        editImages: params.editImages,
+        maskFile: params.editMaskFile,
+        partialImages: params.partialImages,
+        signal: params.signal
+    };
+
+    if (params.enableStreaming) {
+        const stream = await executeImageProtocolStream(protocolRequest, { dangerouslyAllowBrowser: true });
+        const completedImages: CompletedImage[] = [];
+        let latestPartialImage: CompletedImage | null = null;
+        let finalUsage: ProviderUsage | undefined;
+        const streamTimestamp = Date.now();
+
+        for await (const event of stream) {
+            if (params.signal?.aborted) return '任务已取消';
+
+            if (event.type === 'partial_image' && event.b64_json) {
+                const progressIndex =
+                    typeof event.partial_image_index === 'number' ? event.partial_image_index : event.index;
+                params.onProgress?.({
+                    type: 'streaming_partial',
+                    index: progressIndex,
+                    b64_json: event.b64_json
+                });
+                latestPartialImage = createStreamingCompletedImage(
+                    streamTimestamp,
+                    event.index,
+                    event.b64_json,
+                    event.output_format ?? defaultOutputFormat
+                );
+            } else if (event.type === 'completed') {
+                const resolvedB64 = event.b64_json ?? latestPartialImage?.b64_json;
+                if (resolvedB64) {
+                    completedImages.push(
+                        createStreamingCompletedImage(
+                            streamTimestamp,
+                            event.index,
+                            resolvedB64,
+                            event.output_format ?? latestPartialImage?.output_format ?? defaultOutputFormat
+                        )
+                    );
+                }
+                if (event.usage) {
+                    finalUsage = event.usage;
+                }
+            }
+        }
+
+        const durationMs = Math.round(performance.now() - startTime);
+        const finalImages =
+            completedImages.length > 0 ? completedImages : latestPartialImage ? [latestPartialImage] : [];
+        if (finalImages.length === 0) {
+            return '未生成任何图片';
+        }
+
+        const { results: paths, actualStorageMode } = await processImagesForTask(finalImages, storageMode, {
+            desktopStoragePath: params.imageStoragePath
+        });
+        const historyEntry = buildHistoryEntry(
+            finalImages,
+            startTime,
+            durationMs,
+            params.size,
+            params.model,
+            params.mode,
+            normalizeHistoryImageQuality(params.quality),
+            params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
+            params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
+            normalizeImageOutputFormat(finalImages[0]?.output_format ?? defaultOutputFormat),
+            params.prompt,
+            actualStorageMode,
+            finalUsage
+        );
+
+        return { images: paths, historyEntry, durationMs };
+    }
+
+    const providerResult = await executeImageProtocol(protocolRequest, { dangerouslyAllowBrowser: true });
+    const timestamp = Date.now();
     const completedImages: CompletedImage[] = providerResult.images.map((image, index) => ({
-        filename: `${Date.now()}-${index}.${image.output_format}`,
+        filename: `${timestamp}-${index}.${image.output_format}`,
         ...(image.b64_json ? { b64_json: image.b64_json } : {}),
         ...(image.path ? { path: image.path } : {}),
         output_format: image.output_format
@@ -1330,10 +1271,10 @@ async function executeOpenAICompatibleProviderMode(
         params.size,
         params.model,
         params.mode,
-        params.quality ?? 'auto',
+        normalizeHistoryImageQuality(params.quality),
         params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
         params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
-        providerResult.images[0]?.output_format ?? params.output_format ?? 'png',
+        normalizeImageOutputFormat(providerResult.images[0]?.output_format ?? defaultOutputFormat),
         params.prompt,
         actualStorageMode,
         providerResult.usage
@@ -1342,301 +1283,19 @@ async function executeOpenAICompatibleProviderMode(
     return { images: paths, historyEntry, durationMs };
 }
 
-async function executeDirectMode(params: TaskExecutionParams, startTime: number): Promise<TaskResult | TaskError> {
-    const { apiKey, apiBaseUrl, signal, onProgress } = params;
-
-    if (!apiKey) {
-        return CONFIGURATION_REQUIRED_MESSAGE;
-    }
-
-    if (!isOpenAIImageModel(params.model, params.customImageModels)) {
-        return `OpenAI 执行器不支持模型 ${params.model}`;
-    }
-
-    const directClient = new OpenAI({
-        apiKey,
-        ...(apiBaseUrl && { baseURL: apiBaseUrl }),
-        dangerouslyAllowBrowser: true
-    });
-
-    const storageMode = params.imageStorageMode === 'fs' ? 'fs' : 'indexeddb';
-
-    if (params.mode === 'generate') {
-        const modelDefinition = getImageModel(params.model, params.customImageModels);
-        const providerOptions = { ...(modelDefinition.providerOptions ?? {}), ...(params.providerOptions ?? {}) };
-        const outputFormat = normalizeImageOutputFormat(params.output_format ?? 'png');
-        const baseParams: Record<string, unknown> = {
-            model: params.model,
-            prompt: params.prompt,
-            n: Math.max(1, Math.min(params.n, 10)),
-            size: (params.size ?? 'auto') as OpenAI.Images.ImageGenerateParams['size'],
-            quality: params.quality,
-            output_format: params.output_format,
-            background: params.background,
-            moderation: params.moderation,
-            ...providerOptions
-        };
-
-        if (
-            (params.output_format === 'jpeg' || params.output_format === 'webp') &&
-            params.output_compression !== undefined
-        ) {
-            baseParams.output_compression = params.output_compression;
-        }
-
-        if (params.enableStreaming) {
-            const actualPartial = Math.max(1, Math.min(params.partialImages, 3)) as 1 | 2 | 3;
-            const streamParams = {
-                ...baseParams,
-                stream: true as const,
-                partial_images: actualPartial
-            } as unknown as OpenAI.Images.ImageGenerateParamsStreaming;
-            const stream = await directClient.images.generate(streamParams);
-
-            let imageIndex = 0;
-            const completedImages: CompletedImage[] = [];
-            let latestPartialImage: CompletedImage | null = null;
-            let finalUsage: OpenAI.Images.ImagesResponse['usage'] | undefined;
-            const streamTimestamp = Date.now();
-
-            for await (const event of stream) {
-                if (signal?.aborted) return '任务已取消';
-
-                if (event.type === 'image_generation.partial_image') {
-                    const b64 = getStreamingImageB64(event);
-                    if (b64) {
-                        onProgress?.({
-                            type: 'streaming_partial',
-                            index: getStreamingProgressIndex(event, imageIndex),
-                            b64_json: b64
-                        });
-                        latestPartialImage = createStreamingCompletedImage(
-                            streamTimestamp,
-                            imageIndex,
-                            b64,
-                            event.output_format ?? outputFormat
-                        );
-                    }
-                } else if (event.type === 'image_generation.completed') {
-                    const b64 = getStreamingImageB64(event) ?? latestPartialImage?.b64_json;
-                    if (b64) {
-                        completedImages.push(
-                            createStreamingCompletedImage(
-                                streamTimestamp,
-                                imageIndex,
-                                b64,
-                                event.output_format ?? latestPartialImage?.output_format ?? outputFormat
-                            )
-                        );
-                    }
-                    if ('usage' in event && event.usage) {
-                        finalUsage = event.usage as OpenAI.Images.ImagesResponse['usage'];
-                    }
-                    imageIndex++;
-                }
-            }
-
-            const durationMs = Math.round(performance.now() - startTime);
-            const finalImages =
-                completedImages.length > 0 ? completedImages : latestPartialImage ? [latestPartialImage] : [];
-            if (finalImages.length === 0) {
-                return '未生成任何图片';
-            }
-
-            const { results: paths, actualStorageMode } = await processImagesForTask(finalImages, storageMode, {
-                desktopStoragePath: params.imageStoragePath
-            });
-            const historyEntry = buildHistoryEntry(
-                finalImages,
-                startTime,
-                durationMs,
-                params.size,
-                params.model,
-                'generate',
-                params.quality ?? 'auto',
-                params.background ?? 'auto',
-                params.moderation ?? 'auto',
-                outputFormat,
-                params.prompt,
-                actualStorageMode,
-                finalUsage
-            );
-
-            return { images: paths, historyEntry, durationMs };
-        }
-
-        const result = await directClient.images.generate(
-            baseParams as unknown as OpenAI.Images.ImageGenerateParamsNonStreaming
-        );
-        if (hasApiErrorPayload(result)) return formatApiError(result);
-        if (!result.data?.length) return 'API 响应中没有有效的图片数据。';
-
-        const durationMs = Math.round(performance.now() - startTime);
-        const completedImages = normalizeOpenAIImages(result.data, outputFormat);
-        if (completedImages.length === 0) return 'API 响应中没有有效的图片数据。';
-
-        const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-            desktopStoragePath: params.imageStoragePath
-        });
-        const historyEntry = buildHistoryEntry(
-            completedImages,
-            startTime,
-            durationMs,
-            params.size,
-            params.model,
-            'generate',
-            params.quality ?? 'auto',
-            params.background ?? 'auto',
-            params.moderation ?? 'auto',
-            outputFormat,
-            params.prompt,
-            actualStorageMode,
-            result.usage
-        );
-
-        return { images: paths, historyEntry, durationMs };
-    } else {
-        const editImages = params.editImages ?? [];
-        if (editImages.length === 0) return '编辑模式至少需要一张图片。';
-
-        const modelDefinition = getImageModel(params.model, params.customImageModels);
-        const providerOptions = { ...(modelDefinition.providerOptions ?? {}), ...(params.providerOptions ?? {}) };
-        const editParams: Record<string, unknown> = {
-            model: params.model,
-            prompt: params.prompt,
-            image: editImages,
-            n: Math.max(1, Math.min(params.n, 10)),
-            size: params.size === 'auto' ? undefined : (params.size as OpenAI.Images.ImageEditParams['size']),
-            quality: params.quality === 'auto' ? undefined : params.quality,
-            ...providerOptions,
-            ...(params.editMaskFile ? { mask: params.editMaskFile } : {})
-        };
-
-        if (params.enableStreaming) {
-            const actualPartial = Math.max(1, Math.min(params.partialImages, 3)) as 1 | 2 | 3;
-            const streamEditParams = {
-                ...editParams,
-                stream: true as const,
-                partial_images: actualPartial
-            } as unknown as OpenAI.Images.ImageEditParamsStreaming;
-            const stream = await directClient.images.edit(streamEditParams);
-
-            let imageIndex = 0;
-            const completedImages: CompletedImage[] = [];
-            let latestPartialImage: CompletedImage | null = null;
-            let finalUsage: OpenAI.Images.ImagesResponse['usage'] | undefined;
-            const streamTimestamp = Date.now();
-
-            for await (const event of stream) {
-                if (signal?.aborted) return '任务已取消';
-
-                if (event.type === 'image_edit.partial_image') {
-                    const b64 = getStreamingImageB64(event);
-                    if (b64) {
-                        onProgress?.({
-                            type: 'streaming_partial',
-                            index: getStreamingProgressIndex(event, imageIndex),
-                            b64_json: b64
-                        });
-                        latestPartialImage = createStreamingCompletedImage(
-                            streamTimestamp,
-                            imageIndex,
-                            b64,
-                            event.output_format ?? 'png'
-                        );
-                    }
-                } else if (event.type === 'image_edit.completed') {
-                    const b64 = getStreamingImageB64(event) ?? latestPartialImage?.b64_json;
-                    if (b64) {
-                        completedImages.push(
-                            createStreamingCompletedImage(
-                                streamTimestamp,
-                                imageIndex,
-                                b64,
-                                event.output_format ?? latestPartialImage?.output_format ?? 'png'
-                            )
-                        );
-                    }
-                    if ('usage' in event && event.usage) {
-                        finalUsage = event.usage as OpenAI.Images.ImagesResponse['usage'];
-                    }
-                    imageIndex++;
-                }
-            }
-
-            const durationMs = Math.round(performance.now() - startTime);
-            const finalImages =
-                completedImages.length > 0 ? completedImages : latestPartialImage ? [latestPartialImage] : [];
-            if (finalImages.length === 0) return '未生成任何图片';
-
-            const { results: paths, actualStorageMode } = await processImagesForTask(finalImages, storageMode, {
-                desktopStoragePath: params.imageStoragePath
-            });
-            const historyEntry = buildHistoryEntry(
-                finalImages,
-                startTime,
-                durationMs,
-                params.size,
-                params.model,
-                'edit',
-                params.quality ?? 'auto',
-                'auto',
-                'auto',
-                'png',
-                params.prompt,
-                actualStorageMode,
-                finalUsage
-            );
-
-            return { images: paths, historyEntry, durationMs };
-        }
-
-        const result = await directClient.images.edit(
-            editParams as unknown as OpenAI.Images.ImageEditParamsNonStreaming
-        );
-        if (hasApiErrorPayload(result)) return formatApiError(result);
-        if (!result.data?.length) return 'API 响应中没有有效的图片数据。';
-
-        const durationMs = Math.round(performance.now() - startTime);
-        const completedImages = normalizeOpenAIImages(result.data, 'png');
-        if (completedImages.length === 0) return 'API 响应中没有有效的图片数据。';
-
-        const { results: paths, actualStorageMode } = await processImagesForTask(completedImages, storageMode, {
-            desktopStoragePath: params.imageStoragePath
-        });
-        const historyEntry = buildHistoryEntry(
-            completedImages,
-            startTime,
-            durationMs,
-            params.size,
-            params.model,
-            'edit',
-            params.quality ?? 'auto',
-            'auto',
-            'auto',
-            'png',
-            params.prompt,
-            actualStorageMode,
-            result.usage
-        );
-
-        return { images: paths, historyEntry, durationMs };
-    }
-}
-
 async function executeProxyMode(
     params: TaskExecutionParams,
+    resolved: ResolvedImageTaskContext,
     startTime: number,
     options: { accountManaged?: boolean } = {}
 ): Promise<TaskResult | TaskError> {
     if (isTauriDesktop() && !options.accountManaged) {
-        return executeDesktopRustProxyMode(params, startTime);
+        return executeDesktopRustProxyMode(params, resolved, startTime);
     }
 
-    const { signal, passwordHash, onProgress } = params;
+    const { signal, onProgress } = params;
 
     const apiFormData = new FormData();
-    if (params.passwordHash && !options.accountManaged) apiFormData.append('passwordHash', params.passwordHash);
     apiFormData.append('mode', params.mode);
 
     if (params.enableStreaming) {
@@ -1644,8 +1303,9 @@ async function executeProxyMode(
         apiFormData.append('partial_images', params.partialImages.toString());
     }
 
-    if (params.providerInstanceId) {
-        apiFormData.append('providerInstanceId', params.providerInstanceId);
+    const providerInstanceId = resolved.target.endpointId || params.providerInstanceId;
+    if (providerInstanceId) {
+        apiFormData.append('providerInstanceId', providerInstanceId);
     }
 
     if (params.mode === 'generate') {
@@ -1654,6 +1314,9 @@ async function executeProxyMode(
         apiFormData.append('n', params.n.toString());
         apiFormData.append('size', params.size ?? 'auto');
         apiFormData.append('quality', params.quality ?? 'auto');
+        if (params.complexity) {
+            apiFormData.append('complexity', params.complexity);
+        }
         apiFormData.append('output_format', params.output_format ?? 'png');
         if (
             (params.output_format === 'jpeg' || params.output_format === 'webp') &&
@@ -1669,6 +1332,15 @@ async function executeProxyMode(
         apiFormData.append('n', params.n.toString());
         apiFormData.append('size', params.size ?? 'auto');
         apiFormData.append('quality', params.quality ?? 'auto');
+        if (params.complexity) {
+            apiFormData.append('complexity', params.complexity);
+        }
+        if (params.output_format) {
+            apiFormData.append('output_format', params.output_format);
+        }
+        if (params.background) {
+            apiFormData.append('background', params.background);
+        }
         if (params.editImages) {
             params.editImages.forEach((file, index) => {
                 apiFormData.append(`image_${index}`, file, file.name);
@@ -1679,67 +1351,21 @@ async function executeProxyMode(
         }
     }
 
-    const cfg = loadConfig();
-    const proxyCustomImageModels = params.customImageModels ?? cfg.customImageModels;
-    const provider = getModelProvider(params.model, proxyCustomImageModels);
-    const providerConfig = getProviderCredentialConfig(
-        {
-            ...cfg,
-            ...(params.apiKey !== undefined ? { openaiApiKey: params.apiKey } : {}),
-            ...(params.apiBaseUrl !== undefined ? { openaiApiBaseUrl: params.apiBaseUrl } : {}),
-            ...(params.geminiApiKey !== undefined ? { geminiApiKey: params.geminiApiKey } : {}),
-            ...(params.geminiApiBaseUrl !== undefined ? { geminiApiBaseUrl: params.geminiApiBaseUrl } : {}),
-            ...(params.sensenovaApiKey !== undefined ? { sensenovaApiKey: params.sensenovaApiKey } : {}),
-            ...(params.sensenovaApiBaseUrl !== undefined ? { sensenovaApiBaseUrl: params.sensenovaApiBaseUrl } : {}),
-            ...(params.seedreamApiKey !== undefined ? { seedreamApiKey: params.seedreamApiKey } : {}),
-            ...(params.seedreamApiBaseUrl !== undefined ? { seedreamApiBaseUrl: params.seedreamApiBaseUrl } : {})
-        },
-        provider,
-        params.providerInstanceId,
-        isDesktopProxyProvider(provider) ? getProviderCredentialOverrides(params, provider) : {}
-    );
-    const proxyApiKey = provider === 'openai' ? providerConfig.apiKey : params.apiKey || cfg.openaiApiKey;
-    const proxyApiBaseUrl =
-        provider === 'openai' ? providerConfig.apiBaseUrl : params.apiBaseUrl || cfg.openaiApiBaseUrl;
-    const proxyGeminiApiKey = provider === 'google' ? providerConfig.apiKey : params.geminiApiKey || cfg.geminiApiKey;
-    const proxyGeminiApiBaseUrl =
-        provider === 'google' ? providerConfig.apiBaseUrl : params.geminiApiBaseUrl || cfg.geminiApiBaseUrl;
-    const proxySensenovaApiKey =
-        provider === 'sensenova' ? providerConfig.apiKey : params.sensenovaApiKey || cfg.sensenovaApiKey;
-    const proxySensenovaApiBaseUrl =
-        provider === 'sensenova' ? providerConfig.apiBaseUrl : params.sensenovaApiBaseUrl || cfg.sensenovaApiBaseUrl;
-    const proxySeedreamApiKey =
-        provider === 'seedream' ? providerConfig.apiKey : params.seedreamApiKey || cfg.seedreamApiKey;
-    const proxySeedreamApiBaseUrl =
-        provider === 'seedream' ? providerConfig.apiBaseUrl : params.seedreamApiBaseUrl || cfg.seedreamApiBaseUrl;
-    const proxyStorageMode = params.imageStorageMode !== 'auto' ? params.imageStorageMode : cfg.imageStorageMode;
-
     if (!options.accountManaged) {
-        if (proxyApiKey) apiFormData.append('x_config_api_key', proxyApiKey);
-        if (proxyApiBaseUrl) apiFormData.append('x_config_api_base_url', proxyApiBaseUrl);
-        if (proxyGeminiApiKey) apiFormData.append('x_config_gemini_api_key', proxyGeminiApiKey);
-        if (proxyGeminiApiBaseUrl) apiFormData.append('x_config_gemini_api_base_url', proxyGeminiApiBaseUrl);
-        if (proxySensenovaApiKey) apiFormData.append('x_config_sensenova_api_key', proxySensenovaApiKey);
-        if (proxySensenovaApiBaseUrl) apiFormData.append('x_config_sensenova_api_base_url', proxySensenovaApiBaseUrl);
-        if (proxySeedreamApiKey) apiFormData.append('x_config_seedream_api_key', proxySeedreamApiKey);
-        if (proxySeedreamApiBaseUrl) apiFormData.append('x_config_seedream_api_base_url', proxySeedreamApiBaseUrl);
+        apiFormData.append('endpoint', JSON.stringify(toSerializedEndpoint(resolved.target)));
     }
-    if (proxyCustomImageModels.length > 0)
-        apiFormData.append('x_config_custom_image_models', JSON.stringify(proxyCustomImageModels));
+    if (resolved.customImageModels.length > 0) {
+        apiFormData.append('x_config_custom_image_models', JSON.stringify(resolved.customImageModels));
+    }
     if (params.providerOptions && Object.keys(params.providerOptions).length > 0) {
         apiFormData.append('provider_options', JSON.stringify(params.providerOptions));
     }
-    if (proxyStorageMode && proxyStorageMode !== 'auto') apiFormData.append('x_config_storage_mode', proxyStorageMode);
-
-    const headers: HeadersInit = {};
-    if (passwordHash) headers['x-app-password'] = passwordHash;
 
     const response = options.accountManaged
         ? await accountFetchResponse('/api/account/images', { method: 'POST', body: apiFormData, signal })
         : await fetch('/api/images', {
               method: 'POST',
               body: apiFormData,
-              headers,
               signal
           });
 
@@ -1796,10 +1422,10 @@ async function executeProxyMode(
                                 params.size,
                                 params.model,
                                 params.mode,
-                                params.quality ?? 'auto',
+                                normalizeHistoryImageQuality(params.quality),
                                 params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
                                 params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
-                                params.output_format ?? 'png',
+                                normalizeImageOutputFormat(params.output_format ?? completionImages[0]?.output_format),
                                 params.prompt,
                                 actualStorageMode,
                                 event.usage
@@ -1829,9 +1455,6 @@ async function executeProxyMode(
     }
 
     if (!response.ok) {
-        if (response.status === 401 && params.passwordHash) {
-            return '密码错误。请重新输入。';
-        }
         return formatApiError(result, `API request failed with status ${response.status}`);
     }
 
@@ -1857,10 +1480,10 @@ async function executeProxyMode(
         params.size,
         params.model,
         params.mode,
-        params.quality ?? 'auto',
+        normalizeHistoryImageQuality(params.quality),
         params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
         params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
-        params.output_format ?? 'png',
+        normalizeImageOutputFormat(params.output_format ?? completionImages[0]?.output_format),
         params.prompt,
         actualStorageMode,
         result.usage
@@ -1871,15 +1494,16 @@ async function executeProxyMode(
 
 async function executeDesktopRustProxyMode(
     params: TaskExecutionParams,
+    resolved: ResolvedImageTaskContext,
     startTime: number
 ): Promise<TaskResult | TaskError> {
     if (params.signal?.aborted) return '任务已取消';
 
-    const request = await buildDesktopProxyImagesRequest(params);
+    const request = await buildDesktopProxyImagesRequest(params, resolved);
     if (typeof request === 'string') return request;
 
     if (params.enableStreaming) {
-        return executeDesktopStreamingProxyMode(params, request, startTime);
+        return executeDesktopStreamingProxyMode(params, resolved, request, startTime);
     }
 
     let result: ProxyImagesResponse;
@@ -1912,7 +1536,7 @@ async function executeDesktopRustProxyMode(
         params.size,
         params.model,
         params.mode,
-        params.quality ?? 'auto',
+        normalizeHistoryImageQuality(params.quality),
         params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
         params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
         normalizeImageOutputFormat(params.output_format ?? completionImages[0]?.output_format),
@@ -1926,12 +1550,12 @@ async function executeDesktopRustProxyMode(
 
 async function executeDesktopStreamingProxyMode(
     params: TaskExecutionParams,
+    resolved: ResolvedImageTaskContext,
     request: DesktopProxyImagesRequest,
     startTime: number
 ): Promise<TaskResult | TaskError> {
-    const provider = getModelProvider(params.model, params.customImageModels);
-    if (provider !== 'openai') {
-        return `${provider} 暂不支持桌面端流式预览，请关闭流式预览后重试。`;
+    if (resolved.target.protocol !== 'openai-images') {
+        return `${resolved.modelDefinition.label} does not support streaming preview.`;
     }
 
     let streamingError: string | null = null;
@@ -2054,7 +1678,7 @@ async function executeDesktopStreamingProxyMode(
         params.size,
         params.model,
         params.mode,
-        params.quality ?? 'auto',
+        normalizeHistoryImageQuality(params.quality),
         params.mode === 'generate' ? (params.background ?? 'auto') : 'auto',
         params.mode === 'generate' ? (params.moderation ?? 'auto') : 'auto',
         normalizeImageOutputFormat(params.output_format ?? completionImages[0]?.output_format),

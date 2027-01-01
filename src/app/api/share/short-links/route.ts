@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { publicShortLinkCreateSchema } from '@/lib/server/short-link-schemas';
-import { createPublicShortLink } from '@/lib/server/short-links';
+import { createPublicShortLink, ShortLinkRateLimitError } from '@/lib/server/short-links';
 
 async function readBody(request: NextRequest): Promise<unknown> {
     return request.json().catch(() => null);
@@ -21,6 +21,12 @@ export async function POST(request: NextRequest) {
             warnings: result.warnings
         });
     } catch (error) {
+        if (error instanceof ShortLinkRateLimitError) {
+            return NextResponse.json(
+                { error: error.message },
+                { status: 429, headers: { 'Retry-After': String(error.retryAfterSeconds) } }
+            );
+        }
         const message = error instanceof Error ? error.message : '创建短链失败。';
         const status = message.includes('未开放') || message.includes('无法创建短链') ? 403 : 400;
         return NextResponse.json({ error: message }, { status });

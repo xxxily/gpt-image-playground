@@ -1,60 +1,34 @@
 'use client';
 
 import { useAppLanguage } from '@/components/app-language-provider';
+import {
+    HistoryItemCostDialog,
+    HistoryItemDeleteDialog,
+    HistoryItemPromptDialog
+} from '@/components/history/history-image-card-dialogs';
+import {
+    formatHistoryDuration,
+    getDesktopDisplayImagePath,
+    isBrowserAddressableImagePath
+} from '@/components/history/types';
 import { LocalizedMessage } from '@/components/localized-message';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-    DialogTrigger,
-    DialogFooter,
-    DialogClose
-} from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { useImageSrc } from '@/hooks/useImageSrc';
-import { getModelRates, type GptImageModel } from '@/lib/cost-utils';
 import { isTauriDesktop } from '@/lib/desktop-runtime';
 import { isExampleHistoryImage, isExampleHistoryItem, type ExampleHistoryMetadata } from '@/lib/example-history';
 import type { AppLanguage } from '@/lib/i18n/language';
 import { translateMessage } from '@/lib/i18n/translator';
-import { DEFAULT_IMAGE_MODEL, isImageModelId } from '@/lib/model-registry';
+import { DEFAULT_IMAGE_MODEL } from '@/lib/model-registry';
 import { cn } from '@/lib/utils';
 import type { HistoryImage, HistoryMetadata, ImageStorageMode } from '@/types/history';
-import { convertFileSrc } from '@tauri-apps/api/core';
-import {
-    Check,
-    Cloud,
-    CloudUpload,
-    Copy,
-    DollarSign,
-    Download,
-    FileImage,
-    Layers,
-    Pencil,
-    Sparkles as SparklesIcon,
-    Trash2
-} from 'lucide-react';
+import { Cloud, CloudUpload, Download, FileImage, Layers, Pencil, Sparkles as SparklesIcon, Trash2 } from 'lucide-react';
 import Image from 'next/image';
 import * as React from 'react';
 
 const HISTORY_THUMBNAIL_EAGER_COUNT = 10;
 
-const formatDuration = (ms: number): string => {
-    if (ms < 1000) return `${ms}ms`;
-    return `${(ms / 1000).toFixed(1)}s`;
-};
-
-const calculateCost = (value: number, rate: number): string => {
-    const cost = value * rate;
-    return isNaN(cost) ? 'N/A' : cost.toFixed(4);
-};
-
-const formatCostShort = (value: number): string => value.toFixed(2);
-const formatCostPrecise = (value: number): string => value.toFixed(4);
 const formatHistoryFileSize = (bytes: number): string => {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} KB`;
     return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
@@ -71,7 +45,7 @@ const formatHistoryDateLabel = (timestamp: number, language: AppLanguage): strin
         day: 'numeric'
     });
 
-    if (diffMin < 1) return translateMessage(language, 'phase4b.justNow');
+    if (diffMin < 1) return translateMessage(language, 'common.justNow');
     if (diffMin < 60) return relativeFormatter.format(-diffMin, 'minute');
 
     const diffHr = Math.floor(diffMin / 60);
@@ -83,28 +57,13 @@ const formatHistoryDateLabel = (timestamp: number, language: AppLanguage): strin
     return shortDateFormatter.format(date);
 };
 
-function isBrowserAddressableImagePath(pathOrUrl: string): boolean {
-    try {
-        const url = new URL(pathOrUrl, window.location.href);
-        return ['http:', 'https:', 'blob:', 'data:', 'asset:'].includes(url.protocol);
-    } catch {
-        return false;
-    }
-}
-
-function getDesktopDisplayImagePath(pathOrUrl: string): string {
-    if (!isTauriDesktop() || isBrowserAddressableImagePath(pathOrUrl)) return pathOrUrl;
-    return convertFileSrc(pathOrUrl);
-}
-
-function resolveDirectThumbnailUrl(image: HistoryImage, storageMode: ImageStorageMode): string | undefined {
+function resolveDirectThumbnailUrl(image: HistoryImage): string | undefined {
     if (isExampleHistoryImage(image)) return image.thumbnailPath;
-    if (image.path) {
+    if (image.path && !image.path.startsWith('/api/image/')) {
         if (isTauriDesktop() && !isBrowserAddressableImagePath(image.path)) return undefined;
         return getDesktopDisplayImagePath(image.path);
     }
-    if (storageMode === 'indexeddb') return undefined;
-    return `/api/image/${image.filename}`;
+    return undefined;
 }
 
 export type HistoryImageCardProps = {
@@ -176,15 +135,14 @@ function HistoryImageCardImpl({
     const { language, formatDateTime, t } = useAppLanguage();
     const cardRef = React.useRef<HTMLDivElement | null>(null);
     const shouldEagerLoadThumbnail = itemIndex < HISTORY_THUMBNAIL_EAGER_COUNT;
-    const [isVisible, setIsVisible] = React.useState(shouldEagerLoadThumbnail);
+    const [isVisible, setIsVisible] = React.useState(
+        () => shouldEagerLoadThumbnail || typeof IntersectionObserver === 'undefined'
+    );
 
     React.useEffect(() => {
         if (isVisible) return;
         const node = cardRef.current;
-        if (!node || typeof IntersectionObserver === 'undefined') {
-            setIsVisible(true);
-            return;
-        }
+        if (!node || typeof IntersectionObserver === 'undefined') return;
         const observer = new IntersectionObserver(
             (entries) => {
                 if (entries.some((entry) => entry.isIntersecting)) {
@@ -211,19 +169,21 @@ function HistoryImageCardImpl({
     const shouldShowBackground = Boolean(item.background && item.background !== 'auto');
     const shouldShowModeration = Boolean(item.moderation && item.moderation !== 'auto');
     const itemKey = item.timestamp;
-    const originalStorageMode = item.storageModeUsed || 'fs';
+    const originalStorageMode = item.storageModeUsed || (isTauriDesktop() ? 'fs' : 'indexeddb');
     const outputFormat = item.output_format || 'png';
     const isExampleItem = isExampleHistoryItem(item);
 
-    const directUrl = firstImage ? resolveDirectThumbnailUrl(firstImage, originalStorageMode) : undefined;
+    const directUrl = firstImage ? resolveDirectThumbnailUrl(firstImage) : undefined;
     const idbFilename = !directUrl && firstImage ? firstImage.filename : null;
     const idbUrl = useImageSrc(idbFilename, { enabled: isVisible });
     const thumbnailUrl = directUrl ?? idbUrl;
 
-    const [thumbnailStatus, setThumbnailStatus] = React.useState<'pending' | 'ready' | 'error'>('pending');
-    React.useEffect(() => {
-        setThumbnailStatus('pending');
-    }, [thumbnailUrl]);
+    const [thumbnailLoadState, setThumbnailLoadState] = React.useState<{
+        url: string;
+        status: 'ready' | 'error';
+    } | null>(null);
+    const thumbnailStatus: 'pending' | 'ready' | 'error' =
+        thumbnailUrl && thumbnailLoadState?.url === thumbnailUrl ? thumbnailLoadState.status : 'pending';
 
     const thumbnailImageReady = thumbnailUrl != null && thumbnailStatus === 'ready';
     const thumbnailLoadFailed = thumbnailStatus === 'error';
@@ -255,7 +215,7 @@ function HistoryImageCardImpl({
                     }}
                     data-history-card-open
                     className='focus:ring-primary group/history-thumbnail bg-muted/30 relative block aspect-square w-full cursor-pointer overflow-hidden rounded-none border-0 transition-transform duration-150 focus:ring-2 focus:ring-offset-2 focus:outline-none'
-                    aria-label={t('phase4b.viewHistoryImageAria', {
+                    aria-label={t('history.viewHistoryImageAria', {
                         time: formatDateTime(item.timestamp, { dateStyle: 'medium', timeStyle: 'short' })
                     })}>
                     {!thumbnailImageReady && (
@@ -271,7 +231,7 @@ function HistoryImageCardImpl({
                     {thumbnailUrl && !thumbnailLoadFailed ? (
                         <Image
                             src={thumbnailUrl}
-                            alt={t('phase4b.batchPreviewAlt', {
+                            alt={t('history.batchPreviewAlt', {
                                 time: formatDateTime(item.timestamp, { dateStyle: 'medium', timeStyle: 'short' })
                             })}
                             width={150}
@@ -283,8 +243,8 @@ function HistoryImageCardImpl({
                             loading={shouldEagerLoadThumbnail ? 'eager' : 'lazy'}
                             decoding='async'
                             fetchPriority={shouldEagerLoadThumbnail ? 'high' : 'low'}
-                            onLoad={() => setThumbnailStatus('ready')}
-                            onError={() => setThumbnailStatus('error')}
+                            onLoad={() => setThumbnailLoadState({ url: thumbnailUrl, status: 'ready' })}
+                            onError={() => setThumbnailLoadState({ url: thumbnailUrl, status: 'error' })}
                             unoptimized
                         />
                     ) : (
@@ -310,26 +270,24 @@ function HistoryImageCardImpl({
                     className={cn(
                         'pointer-events-none absolute top-2 left-2 z-10 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-white shadow-sm transition-opacity duration-200',
                         thumbnailChromeClass,
-                        item.mode === 'edit'
-                            ? 'bg-orange-500 text-white'
-                            : 'dark:bg-primary/80 bg-violet-600 text-white'
+                        item.mode === 'edit' ? 'bg-orange-500 text-white' : 'dark:bg-primary/80 bg-violet-600 text-white'
                     )}>
                     {item.mode === 'edit' ? (
                         <Pencil size={11} className='shrink-0' />
                     ) : (
                         <SparklesIcon size={11} className='shrink-0' />
                     )}
-                    {item.mode === 'edit' ? t('common.edit') : t('phase4b.generate.4aa230')}
+                    {item.mode === 'edit' ? t('common.edit') : t('common.generate')}
                 </div>
 
                 {isExampleItem && (
                     <div
                         className={cn(
-                            'pointer-events-none absolute top-2 right-2 z-10 flex max-w-[calc(100%-4.75rem)] items-center gap-1 truncate rounded-md border border-white/60 bg-white/80 px-1.5 py-0.5 text-[11px] font-medium text-slate-950 shadow-sm backdrop-blur-sm transition-opacity duration-200 dark:border-white/20 dark:bg-white/75 dark:text-slate-950',
+                            'border-border/60 bg-background/85 text-foreground pointer-events-none absolute top-2 right-2 z-10 flex max-w-[calc(100%-4.75rem)] items-center gap-1 truncate rounded-md border px-1.5 py-0.5 text-[11px] font-medium shadow-sm backdrop-blur-sm transition-opacity duration-200',
                             thumbnailChromeClass
                         )}>
                         <span className='truncate'>
-                            <LocalizedMessage id='phase4b.example' /> {item.featureLabel}
+                            <LocalizedMessage id='history.example' /> {item.featureLabel}
                         </span>
                     </div>
                 )}
@@ -353,8 +311,8 @@ function HistoryImageCardImpl({
                                 'absolute right-2 bottom-2 z-20 flex h-8 w-8 items-center justify-center text-emerald-400 drop-shadow-[0_1px_2px_rgb(0_0_0_/_0.7)] transition-opacity duration-200',
                                 thumbnailChromeClass
                             )}
-                            title={t('phase4b.syncedToCloudStorage')}
-                            aria-label={t('phase4b.syncedToCloudStorage')}>
+                            title={t('history.syncedToCloudStorage')}
+                            aria-label={t('history.syncedToCloudStorage')}>
                             <Cloud size={18} />
                         </div>
                     ) : (
@@ -370,143 +328,21 @@ function HistoryImageCardImpl({
                                 'dark:text-on-panel-muted absolute right-2 bottom-2 z-20 flex h-8 w-8 items-center justify-center text-slate-950/75 drop-shadow-[0_1px_2px_rgb(255_255_255_/_0.75)] transition-[opacity,color,filter] duration-200 hover:text-sky-600 hover:drop-shadow-[0_1px_3px_rgb(255_255_255_/_0.95)] aria-disabled:cursor-not-allowed dark:drop-shadow-[0_1px_2px_rgb(0_0_0_/_0.75)] dark:hover:text-sky-300 dark:hover:drop-shadow-[0_1px_3px_rgb(0_0_0_/_0.9)]',
                                 thumbnailChromeClass
                             )}
-                            title={t('phase4b.notSyncedClickToUploadToCloudStorage')}
-                            aria-label={t('phase4b.syncThisHistoryImageToCloudStorage')}>
+                            title={t('history.notSyncedClickToUploadToCloudStorage')}
+                            aria-label={t('history.syncThisHistoryImageToCloudStorage')}>
                             {isSyncing ? <Spinner size='md' /> : <CloudUpload size={18} />}
                         </button>
                     ))}
 
                 {/* Cost pill — top-right */}
-                {item.costDetails && (
-                    <Dialog
-                        open={openCostDialogTimestamp === itemKey}
-                        onOpenChange={(isOpen) => !isOpen && setOpenCostDialogTimestamp(null)}>
-                        <DialogTrigger asChild>
-                            <button
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    setOpenCostDialogTimestamp(itemKey);
-                                }}
-                                className={cn(
-                                    'absolute top-2 right-2 z-20 flex items-center gap-0.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 backdrop-blur-sm transition-[opacity,background-color,color] duration-200 hover:bg-black/85 hover:text-emerald-200',
-                                    thumbnailChromeClass
-                                )}
-                                disabled={!thumbnailImageReady}
-                                tabIndex={thumbnailImageReady ? 0 : -1}
-                                aria-hidden={!thumbnailImageReady}
-                                title={`$${formatCostPrecise(item.costDetails.estimated_cost_usd)}`}
-                                aria-label={t('phase4b.costDetailsAria', {
-                                    cost: `$${formatCostPrecise(item.costDetails.estimated_cost_usd)}`
-                                })}>
-                                <DollarSign size={11} className='shrink-0' />
-                                {formatCostShort(item.costDetails.estimated_cost_usd)}
-                            </button>
-                        </DialogTrigger>
-                        <DialogContent className='border-border bg-background text-foreground sm:max-w-[450px]'>
-                            <DialogHeader>
-                                <DialogTitle>
-                                    <LocalizedMessage id='phase4b.costDetails' />
-                                </DialogTitle>
-                                <DialogDescription className='sr-only'>
-                                    <LocalizedMessage id='phase4b.costDetailsForThisGeneratedImage' />
-                                </DialogDescription>
-                            </DialogHeader>
-                            {(() => {
-                                const modelForRates: GptImageModel = isImageModelId(item.model)
-                                    ? item.model
-                                    : DEFAULT_IMAGE_MODEL;
-                                const rates = getModelRates(modelForRates);
-                                return (
-                                    <>
-                                        <div className='text-muted-foreground space-y-1 pt-1 text-xs'>
-                                            <p>
-                                                {modelForRates} <LocalizedMessage id='phase4b.pricing' />
-                                            </p>
-                                            <ul className='list-disc pl-4'>
-                                                <li>
-                                                    {t('phase4b.textInputTokenPrice', {
-                                                        price: `$${rates.textInputPerMillion}`
-                                                    })}
-                                                </li>
-                                                <li>
-                                                    {t('phase4b.imageInputTokenPrice', {
-                                                        price: `$${rates.imageInputPerMillion}`
-                                                    })}
-                                                </li>
-                                                <li>
-                                                    {t('phase4b.imageOutputTokenPrice', {
-                                                        price: `$${rates.imageOutputPerMillion}`
-                                                    })}
-                                                </li>
-                                            </ul>
-                                        </div>
-                                        <div className='text-muted-foreground space-y-2 py-4 text-sm'>
-                                            <div className='flex justify-between'>
-                                                <span>
-                                                    <LocalizedMessage id='phase4b.textInputTokens' />
-                                                </span>{' '}
-                                                <span>
-                                                    {item.costDetails.text_input_tokens.toLocaleString()} (~$
-                                                    {calculateCost(
-                                                        item.costDetails.text_input_tokens,
-                                                        rates.textInputPerToken
-                                                    )}
-                                                    )
-                                                </span>
-                                            </div>
-                                            {item.costDetails.image_input_tokens > 0 && (
-                                                <div className='flex justify-between'>
-                                                    <span>
-                                                        <LocalizedMessage id='phase4b.imageInputTokens' />
-                                                    </span>{' '}
-                                                    <span>
-                                                        {item.costDetails.image_input_tokens.toLocaleString()} (~$
-                                                        {calculateCost(
-                                                            item.costDetails.image_input_tokens,
-                                                            rates.imageInputPerToken
-                                                        )}
-                                                        )
-                                                    </span>
-                                                </div>
-                                            )}
-                                            <div className='flex justify-between'>
-                                                <span>
-                                                    <LocalizedMessage id='phase4b.imageOutputTokens' />
-                                                </span>{' '}
-                                                <span>
-                                                    {item.costDetails.image_output_tokens.toLocaleString()} (~$
-                                                    {calculateCost(
-                                                        item.costDetails.image_output_tokens,
-                                                        rates.imageOutputPerToken
-                                                    )}
-                                                    )
-                                                </span>
-                                            </div>
-                                            <hr className='border-border my-2' />
-                                            <div className='text-foreground flex justify-between font-medium'>
-                                                <span>
-                                                    <LocalizedMessage id='phase4b.total.947640' />
-                                                </span>
-                                                <span>${item.costDetails.estimated_cost_usd.toFixed(4)}</span>
-                                            </div>
-                                        </div>
-                                    </>
-                                );
-                            })()}
-                            <DialogFooter>
-                                <DialogClose asChild>
-                                    <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
-                                        className='bg-secondary text-secondary-foreground hover:bg-secondary/80'>
-                                        <LocalizedMessage id='tasks.dismiss' />
-                                    </Button>
-                                </DialogClose>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
-                )}
+                <HistoryItemCostDialog
+                    item={item}
+                    itemKey={itemKey}
+                    open={openCostDialogTimestamp === itemKey}
+                    onOpenChange={setOpenCostDialogTimestamp}
+                    thumbnailImageReady={thumbnailImageReady}
+                    thumbnailChromeClass={thumbnailChromeClass}
+                />
             </div>
 
             {/* -- Metadata & actions -- */}
@@ -516,16 +352,16 @@ function HistoryImageCardImpl({
                     <time
                         title={
                             isExampleItem
-                                ? t('phase4b.builtInExample')
-                                : t('phase4b.generatedAtTime', {
+                                ? t('history.builtInExample')
+                                : t('history.generatedAtTime', {
                                       time: formatDateTime(item.timestamp, { dateStyle: 'medium', timeStyle: 'short' })
                                   })
                         }
                         className='text-muted-foreground truncate text-[11px]'>
-                        {isExampleItem ? t('phase4b.builtInExample') : formatHistoryDateLabel(item.timestamp, language)}
+                        {isExampleItem ? t('history.builtInExample') : formatHistoryDateLabel(item.timestamp, language)}
                     </time>
                     <span className='text-muted-foreground shrink-0 text-[11px] tabular-nums'>
-                        {formatDuration(item.durationMs)}
+                        {formatHistoryDuration(item.durationMs)}
                     </span>
                 </div>
 
@@ -570,24 +406,24 @@ function HistoryImageCardImpl({
                     )}
                     {shouldShowBackground && (
                         <span className='bg-muted/60 text-muted-foreground inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px]'>
-                            <LocalizedMessage id='phase4b.background' /> {item.background}
+                            <LocalizedMessage id='common.background' /> {item.background}
                         </span>
                     )}
                     {shouldShowModeration && (
                         <span className='bg-muted/60 text-muted-foreground inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px]'>
-                            <LocalizedMessage id='phase4b.moderation.fe945e' /> {item.moderation}
+                            <LocalizedMessage id='history.item.moderationLabel' /> {item.moderation}
                         </span>
                     )}
                     {imageSizeLabel && (
                         <span
                             className='bg-muted/60 text-muted-foreground inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] tabular-nums'
-                            title={isMultiImage ? t('phase4b.totalImageSize') : t('zoomViewer.info.fileSize')}>
+                            title={isMultiImage ? t('history.totalImageSize') : t('zoomViewer.info.fileSize')}>
                             {imageSizeLabel}
                         </span>
                     )}
                     {originalStorageMode === 'indexeddb' && (
                         <span className='bg-muted/60 text-muted-foreground inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px]'>
-                            <LocalizedMessage id='phase4b.indexeddb' />
+                            <LocalizedMessage id='history.indexeddb' />
                         </span>
                     )}
                 </div>
@@ -599,66 +435,20 @@ function HistoryImageCardImpl({
                         size='sm'
                         className='text-muted-foreground hover:text-foreground h-7 w-7 p-0 sm:h-6 sm:w-auto sm:px-1.5 sm:text-[11px]'
                         onClick={(e) => onDownloadItem(item, e)}
-                        aria-label={t('phase4b.downloadThisImage')}>
+                        aria-label={t('history.downloadThisImage')}>
                         <Download size={13} className='shrink-0 opacity-60 sm:mr-1' />
                         <span className='sr-only sm:not-sr-only sm:inline'>
                             <LocalizedMessage id='assets.action.download' />
                         </span>
                     </Button>
-                    <Dialog
+                    <HistoryItemPromptDialog
+                        prompt={item.prompt}
+                        itemKey={itemKey}
                         open={openPromptDialogTimestamp === itemKey}
-                        onOpenChange={(isOpen) => !isOpen && setOpenPromptDialogTimestamp(null)}>
-                        <DialogTrigger asChild>
-                            <Button
-                                variant='ghost'
-                                size='sm'
-                                className='text-muted-foreground hover:text-foreground h-7 w-7 p-0 sm:h-6 sm:w-auto sm:px-1.5 sm:text-[11px]'
-                                onClick={() => setOpenPromptDialogTimestamp(itemKey)}>
-                                <FileImage size={13} className='shrink-0 opacity-60 sm:mr-1' />
-                                <span className='sr-only sm:not-sr-only sm:inline'>
-                                    <LocalizedMessage id='phase4b.viewPrompt' />
-                                </span>
-                            </Button>
-                        </DialogTrigger>
-                        <DialogContent className='border-border bg-background text-foreground sm:max-w-[625px]'>
-                            <DialogHeader>
-                                <DialogTitle>
-                                    <LocalizedMessage id='video.history.prompt' />
-                                </DialogTitle>
-                                <DialogDescription className='sr-only'>
-                                    <LocalizedMessage id='phase4b.fullPromptUsedToGenerateThisImage' />
-                                </DialogDescription>
-                            </DialogHeader>
-                            <div
-                                className='border-border bg-muted text-foreground max-h-[400px] overflow-y-auto rounded-md border p-3 py-4 text-sm'
-                                data-i18n-skip={item.prompt ? 'true' : undefined}>
-                                {item.prompt || t('phase4b.emptyPromptText')}
-                            </div>
-                            <DialogFooter>
-                                <Button
-                                    variant='outline'
-                                    size='sm'
-                                    onClick={() => onCopyPrompt(item.prompt, itemKey)}
-                                    className='border-border text-muted-foreground hover:bg-accent hover:text-foreground'>
-                                    {copiedTimestamp === itemKey ? (
-                                        <Check className='mr-2 h-4 w-4 text-green-400' />
-                                    ) : (
-                                        <Copy className='mr-2 h-4 w-4' />
-                                    )}
-                                    {copiedTimestamp === itemKey ? t('share.shortLink.copied') : t('phase4b.copy')}
-                                </Button>
-                                <DialogClose asChild>
-                                    <Button
-                                        type='button'
-                                        variant='secondary'
-                                        size='sm'
-                                        className='bg-secondary text-secondary-foreground hover:bg-secondary/80'>
-                                        <LocalizedMessage id='tasks.dismiss' />
-                                    </Button>
-                                </DialogClose>
-                            </DialogFooter>
-                        </DialogContent>
-                    </Dialog>
+                        onOpenChange={setOpenPromptDialogTimestamp}
+                        copiedTimestamp={copiedTimestamp}
+                        onCopyPrompt={onCopyPrompt}
+                    />
                     {isExampleItem ? (
                         <Button
                             variant='ghost'
@@ -668,85 +458,22 @@ function HistoryImageCardImpl({
                                 e.stopPropagation();
                                 onDeleteExampleItem?.(item);
                             }}
-                            aria-label={t('phase4b.deleteThisExample')}>
+                            aria-label={t('history.deleteThisExample')}>
                             <Trash2 size={13} />
                         </Button>
                     ) : (
-                        <Dialog
+                        <HistoryItemDeleteDialog
+                            item={item}
                             open={itemPendingDeleteConfirmation?.timestamp === item.timestamp}
-                            onOpenChange={(isOpen) => {
-                                if (!isOpen) onCancelDeletion();
-                            }}>
-                            <DialogTrigger asChild>
-                                <Button
-                                    variant='ghost'
-                                    size='sm'
-                                    className='text-muted-foreground/50 hover:text-destructive ml-auto h-6 w-6 p-0'
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        onDeleteItemRequest(item);
-                                    }}
-                                    aria-label={t('phase4b.deleteThisHistoryItem.0df50a')}>
-                                    <Trash2 size={13} />
-                                </Button>
-                            </DialogTrigger>
-                            <DialogContent className='border-border bg-background text-foreground sm:max-w-md'>
-                                <DialogHeader>
-                                    <DialogTitle>
-                                        <LocalizedMessage id='phase4b.confirmDeletion' />
-                                    </DialogTitle>
-                                    <p className='text-muted-foreground pt-2'>
-                                        <LocalizedMessage id='phase4b.deleteThisHistoryItemThisRemoves' />{' '}
-                                        {item.images.length} <LocalizedMessage id='phase4b.imagesThisCannotBeUndone' />
-                                    </p>
-                                </DialogHeader>
-                                <div className='flex items-center space-x-2 py-2'>
-                                    <Checkbox
-                                        id={`dont-ask-${item.timestamp}`}
-                                        checked={deletePreferenceDialogValue}
-                                        onCheckedChange={(checked) => onDeletePreferenceDialogChange(!!checked)}
-                                    />
-                                    <label
-                                        htmlFor={`dont-ask-${item.timestamp}`}
-                                        className='text-muted-foreground text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70'>
-                                        <LocalizedMessage id='phase4b.doNotAskAgain' />
-                                    </label>
-                                </div>
-                                {showRemoteDeleteOption && (
-                                    <div className='border-border bg-muted/30 flex items-start gap-2 rounded-md border p-2'>
-                                        <Checkbox
-                                            id={`delete-remote-${item.timestamp}`}
-                                            checked={Boolean(deleteRemoteDialogValue)}
-                                            onCheckedChange={(checked) => onDeleteRemoteDialogChange?.(!!checked)}
-                                            className='mt-0.5'
-                                        />
-                                        <label
-                                            htmlFor={`delete-remote-${item.timestamp}`}
-                                            className='text-muted-foreground cursor-pointer text-sm leading-5'>
-                                            <LocalizedMessage id='phase4b.alsoDeleteRemoteImages' />
-                                        </label>
-                                    </div>
-                                )}
-                                <DialogFooter className='gap-2 sm:justify-end'>
-                                    <Button
-                                        type='button'
-                                        variant='outline'
-                                        size='sm'
-                                        onClick={onCancelDeletion}
-                                        className='border-border text-muted-foreground hover:bg-accent hover:text-foreground'>
-                                        <LocalizedMessage id='tasks.cancel' />
-                                    </Button>
-                                    <Button
-                                        type='button'
-                                        variant='destructive'
-                                        size='sm'
-                                        onClick={onConfirmDeletion}
-                                        className='bg-red-600 text-white hover:bg-red-500'>
-                                        <LocalizedMessage id='assets.action.delete' />
-                                    </Button>
-                                </DialogFooter>
-                            </DialogContent>
-                        </Dialog>
+                            onRequestDelete={onDeleteItemRequest}
+                            onConfirmDeletion={onConfirmDeletion}
+                            onCancelDeletion={onCancelDeletion}
+                            deletePreferenceDialogValue={deletePreferenceDialogValue}
+                            onDeletePreferenceDialogChange={onDeletePreferenceDialogChange}
+                            showRemoteDeleteOption={showRemoteDeleteOption}
+                            deleteRemoteDialogValue={deleteRemoteDialogValue}
+                            onDeleteRemoteDialogChange={onDeleteRemoteDialogChange}
+                        />
                     )}
                 </div>
             </div>

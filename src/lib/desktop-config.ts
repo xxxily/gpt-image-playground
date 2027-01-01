@@ -213,24 +213,14 @@ export function isNewerVersion(current: string, latest: string): boolean {
 
 /** Build DesktopProxyConfig directly from an AppConfig object. */
 export function desktopProxyConfigFromAppConfig(config: AppConfig): DesktopProxyConfig {
-    const mode =
-        'desktopProxyMode' in config
-            ? normalizeDesktopProxyMode((config as unknown as Record<string, unknown>).desktopProxyMode)
-            : 'disabled';
-    const url =
-        'desktopProxyUrl' in config ? String((config as unknown as Record<string, unknown>).desktopProxyUrl ?? '') : '';
+    const mode = normalizeDesktopProxyMode(config.runtime?.desktopProxyMode);
+    const url = String(config.runtime?.desktopProxyUrl ?? '');
     return buildDesktopProxyConfig(mode, url);
 }
 
 export function desktopPromoServiceConfigFromAppConfig(config: AppConfig): DesktopPromoServiceConfig {
-    const mode =
-        'desktopPromoServiceMode' in config
-            ? normalizeDesktopPromoServiceMode((config as unknown as Record<string, unknown>).desktopPromoServiceMode)
-            : 'current';
-    const url =
-        'desktopPromoServiceUrl' in config
-            ? String((config as unknown as Record<string, unknown>).desktopPromoServiceUrl ?? '')
-            : '';
+    const mode = normalizeDesktopPromoServiceMode(config.runtime?.desktopPublicServiceMode);
+    const url = String(config.runtime?.desktopPublicServiceUrl ?? '');
     const placementsUrl = buildDesktopPromoPlacementsUrl(mode, url);
 
     if (mode === 'disabled' || !placementsUrl) return { mode: 'disabled', placementsUrl: null };
@@ -239,14 +229,8 @@ export function desktopPromoServiceConfigFromAppConfig(config: AppConfig): Deskt
 }
 
 export function desktopShowcaseServiceConfigFromAppConfig(config: AppConfig): DesktopShowcaseServiceConfig {
-    const mode =
-        'desktopPromoServiceMode' in config
-            ? normalizeDesktopPromoServiceMode((config as unknown as Record<string, unknown>).desktopPromoServiceMode)
-            : 'current';
-    const url =
-        'desktopPromoServiceUrl' in config
-            ? String((config as unknown as Record<string, unknown>).desktopPromoServiceUrl ?? '')
-            : '';
+    const mode = normalizeDesktopPromoServiceMode(config.runtime?.desktopPublicServiceMode);
+    const url = String(config.runtime?.desktopPublicServiceUrl ?? '');
     const catalogUrl = buildDesktopShowcaseCatalogUrl(mode, url);
 
     if (mode === 'disabled' || !catalogUrl) return { mode: 'disabled', catalogUrl: null };
@@ -255,14 +239,8 @@ export function desktopShowcaseServiceConfigFromAppConfig(config: AppConfig): De
 }
 
 export function desktopPublicRuntimeConfigFromAppConfig(config: AppConfig): DesktopPublicRuntimeConfig {
-    const mode =
-        'desktopPromoServiceMode' in config
-            ? normalizeDesktopPromoServiceMode((config as unknown as Record<string, unknown>).desktopPromoServiceMode)
-            : 'current';
-    const url =
-        'desktopPromoServiceUrl' in config
-            ? String((config as unknown as Record<string, unknown>).desktopPromoServiceUrl ?? '')
-            : '';
+    const mode = normalizeDesktopPromoServiceMode(config.runtime?.desktopPublicServiceMode);
+    const url = String(config.runtime?.desktopPublicServiceUrl ?? '');
     const configUrl = buildDesktopPublicRuntimeConfigUrl(mode, url);
 
     if (mode === 'disabled' || !configUrl) return { mode: 'disabled', configUrl: null };

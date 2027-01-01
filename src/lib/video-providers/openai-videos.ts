@@ -13,14 +13,14 @@ import {
 } from '@/lib/video-providers/adapter';
 import type { VideoGenerationStatus } from '@/lib/video-types';
 
-const DEFAULT_SORA_BASE_URL = 'https://api.openai.com/v1';
+const DEFAULT_OPENAI_VIDEOS_BASE_URL = 'https://api.openai.com/v1';
 
 function trimTrailingSlash(value: string): string {
     return value.endsWith('/') ? value.slice(0, -1) : value;
 }
 
 function resolveBaseUrl(apiBaseUrl: string | undefined): string {
-    const base = apiBaseUrl && apiBaseUrl.trim() ? apiBaseUrl.trim() : DEFAULT_SORA_BASE_URL;
+    const base = apiBaseUrl && apiBaseUrl.trim() ? apiBaseUrl.trim() : DEFAULT_OPENAI_VIDEOS_BASE_URL;
     return trimTrailingSlash(base);
 }
 
@@ -49,7 +49,7 @@ function sourceImageToDataUrl(image: VideoAdapterSourceImage): string | null {
     return null;
 }
 
-type SoraSubmitBody = {
+type OpenAIVideosSubmitBody = {
     model: string;
     prompt: string;
     negative_prompt?: string;
@@ -62,8 +62,8 @@ type SoraSubmitBody = {
     watermark?: boolean;
 };
 
-function buildSubmitBody(input: VideoAdapterSubmitInput): SoraSubmitBody {
-    const body: SoraSubmitBody = {
+function buildSubmitBody(input: VideoAdapterSubmitInput): OpenAIVideosSubmitBody {
+    const body: OpenAIVideosSubmitBody = {
         model: input.catalogEntry.rawModelId,
         prompt: input.prompt
     };
@@ -81,14 +81,14 @@ function buildSubmitBody(input: VideoAdapterSubmitInput): SoraSubmitBody {
         if (!reference) {
             throw new VideoAdapterError({
                 code: 'missing_source_image',
-                message: 'Image-to-video requires at least one source image for Sora.'
+                message: 'Image-to-video requires at least one source image.'
             });
         }
         const dataUrl = sourceImageToDataUrl(reference);
         if (!dataUrl) {
             throw new VideoAdapterError({
                 code: 'invalid_source_image',
-                message: 'Sora image-to-video requires either base64 bytes or a public URL for the source image.'
+                message: 'Image-to-video requires either base64 bytes or a public URL for the source image.'
             });
         }
         body.input_reference = dataUrl;
@@ -139,7 +139,7 @@ async function readJsonOrError<T>(response: Response, fallback: string): Promise
             parsed = null;
         }
         throw new VideoAdapterError({
-            code: 'sora_http_error',
+            code: 'openai_videos_http_error',
             message: formatApiError(parsed ?? text, fallback),
             status: response.status,
             providerResponse: parsed ?? text
@@ -148,9 +148,9 @@ async function readJsonOrError<T>(response: Response, fallback: string): Promise
     return (await response.json()) as T;
 }
 
-export const soraVideoAdapter: VideoProviderAdapter = {
+export const openAIVideosAdapter: VideoProviderAdapter = {
     protocol: 'openai-videos',
-    displayName: 'OpenAI Sora',
+    displayName: 'OpenAI-Compatible Videos (/v1/videos)',
 
     async submit(input: VideoAdapterSubmitInput, fetcher: VideoFetcher): Promise<VideoAdapterSubmitResult> {
         const url = `${resolveBaseUrl(input.endpoint.apiBaseUrl)}/videos`;
@@ -166,12 +166,12 @@ export const soraVideoAdapter: VideoProviderAdapter = {
             status?: string;
             progress?: number;
             created?: number;
-        }>(response, 'Sora video submit failed.');
+        }>(response, 'OpenAI-compatible video submit failed.');
 
         if (!json.id) {
             throw new VideoAdapterError({
-                code: 'sora_missing_id',
-                message: 'Sora response did not include a video job id.',
+                code: 'openai_videos_missing_id',
+                message: 'Video gateway response did not include a video job id.',
                 providerResponse: json
             });
         }
@@ -194,7 +194,7 @@ export const soraVideoAdapter: VideoProviderAdapter = {
             output?: { url?: string; expires_at?: number; thumbnail_url?: string } | null;
             error?: { code?: string; message?: string } | null;
             completed_at?: number;
-        }>(response, 'Sora video poll failed.');
+        }>(response, 'OpenAI-compatible video poll failed.');
 
         const status = normalizeStatus(json.status);
         const result: VideoAdapterPollResult = {
@@ -223,12 +223,33 @@ export const soraVideoAdapter: VideoProviderAdapter = {
 
     async download(input: VideoAdapterDownloadInput, fetcher: VideoFetcher): Promise<Response> {
         if (input.resultRemoteUrl) {
-            return fetcher(input.resultRemoteUrl, { method: 'GET' });
+            let parsedUrl: URL;
+            try {
+                parsedUrl = new URL(input.resultRemoteUrl);
+            } catch {
+                throw new VideoAdapterError({
+                    code: 'openai_videos_invalid_remote_url',
+                    message: 'Video download resultRemoteUrl is not a valid URL.',
+                    status: 400
+                });
+            }
+            if (
+                (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') ||
+                parsedUrl.username ||
+                parsedUrl.password
+            ) {
+                throw new VideoAdapterError({
+                    code: 'openai_videos_invalid_remote_url',
+                    message: 'Video download resultRemoteUrl must be a credential-free HTTP(S) URL.',
+                    status: 400
+                });
+            }
+            return fetcher(input.resultRemoteUrl, { method: 'GET', credentials: 'omit' });
         }
         if (!input.providerJobId) {
             throw new VideoAdapterError({
-                code: 'sora_missing_job_id',
-                message: 'Sora download requires either resultRemoteUrl or providerJobId.'
+                code: 'openai_videos_missing_job_id',
+                message: 'Video download requires either resultRemoteUrl or providerJobId.'
             });
         }
         const url = `${resolveBaseUrl(input.endpoint.apiBaseUrl)}/videos/${encodeURIComponent(input.providerJobId)}/content`;
@@ -241,8 +262,8 @@ export const soraVideoAdapter: VideoProviderAdapter = {
         if (!response.ok && response.status !== 404) {
             const text = await response.text().catch(() => '');
             throw new VideoAdapterError({
-                code: 'sora_cancel_failed',
-                message: text || `Sora cancel failed with status ${response.status}.`,
+                code: 'openai_videos_cancel_failed',
+                message: text || `Video cancel failed with status ${response.status}.`,
                 status: response.status
             });
         }

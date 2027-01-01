@@ -138,8 +138,8 @@ function isHttpUrl(value: string): boolean {
 
 function maskSecret(value: string, t: ReturnType<typeof useAppLanguage>['t']): string {
     const trimmed = value.trim();
-    if (!trimmed) return t('phase4b.notConfigured');
-    if (trimmed.length <= 8) return t('phase4b.configured');
+    if (!trimmed) return t('common.notConfigured');
+    if (trimmed.length <= 8) return t('common.configured');
     return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`;
 }
 
@@ -151,8 +151,8 @@ function parsePositiveInteger(value: string, fallback: number): number {
 function formatRecentRestoreLabel(amount: string, unit: RecentRestoreUnit, t: ReturnType<typeof useAppLanguage>['t']): string {
     const normalizedAmount = parsePositiveInteger(amount, unit === 'hours' ? 24 : 7);
     return unit === 'hours'
-        ? t('phase4b.recentHoursImages', { count: normalizedAmount })
-        : t('phase4b.recentDaysImages', { count: normalizedAmount });
+        ? t('share.recentHoursImages', { count: normalizedAmount })
+        : t('share.recentDaysImages', { count: normalizedAmount });
 }
 
 function ShareOptionRow({
@@ -180,7 +180,7 @@ function ShareOptionRow({
                     disabled={disabled}
                     onCheckedChange={(value) => onCheckedChange(value === true)}
                     aria-describedby={descriptionId}
-                    className='mt-0.5 border-violet-300/70 data-[state=checked]:border-violet-500 data-[state=checked]:bg-violet-600 data-[state=checked]:text-white'
+                    className='mt-0.5 border-violet-300/70 data-[state=checked]:border-violet-500 data-[state=checked]:bg-violet-600 data-[state=checked]:text-violet-50'
                 />
                 <div className='min-w-0 flex-1'>
                     <Label htmlFor={id} className='text-foreground cursor-pointer text-sm font-medium'>
@@ -349,7 +349,6 @@ function ShareDialogBase({
     React.useEffect(() => {
         if (!open) return;
         let cancelled = false;
-        setIsLoadingShortLinkSettings(true);
         fetch('/api/share/short-links/settings')
             .then((response) => (response.ok ? response.json() : null))
             .then((payload: { settings?: ShortLinkPublicSettings } | null) => {
@@ -426,7 +425,7 @@ function ShareDialogBase({
     const securePasswordMismatch = options.useSecureShare ? sharePassword !== sharePasswordConfirmation : false;
     const securePasswordMismatchMessage =
         options.useSecureShare && !securePasswordRequiredMessage && securePasswordMismatch
-            ? t('phase4b.decryptionPasswordsMismatch')
+            ? t('share.decryptionPasswordsMismatch')
             : null;
     const syncConfigBasePrefix =
         canShareSyncConfig && syncConfig ? buildBasePrefix(syncConfig.s3.profileId, syncConfig.s3.prefix) : '';
@@ -446,17 +445,17 @@ function ShareDialogBase({
     }, [syncAutoRestore, syncImageRestoreScope, syncRecentRestoreAmount, syncRecentRestoreUnit, syncRestoreMetadata]);
     const syncRestoreSummary = React.useMemo(() => {
         const parts: string[] = [];
-        if (selectedSyncRestoreOptions.restoreMetadata) parts.push(t('phase4b.configAndHistory'));
+        if (selectedSyncRestoreOptions.restoreMetadata) parts.push(t('share.configAndHistory'));
         if (selectedSyncRestoreOptions.imageRestoreScope === 'recent') {
             parts.push(formatRecentRestoreLabel(syncRecentRestoreAmount, syncRecentRestoreUnit, t));
         }
-        if (selectedSyncRestoreOptions.imageRestoreScope === 'full') parts.push(t('phase4b.allHistoryImages'));
-        if (parts.length === 0) return t('phase4b.syncRestoreSummaryDefault');
-        return t('phase4b.syncRestoreSummary', {
+        if (selectedSyncRestoreOptions.imageRestoreScope === 'full') parts.push(t('share.allHistoryImages'));
+        if (parts.length === 0) return t('share.syncRestoreSummaryDefault');
+        return t('share.syncRestoreSummary', {
             mode: selectedSyncRestoreOptions.autoRestore
-                ? t('phase4b.autoRestoreAfterSaving')
-                : t('phase4b.manualRestoreAfterRecipientConfirm'),
-            parts: parts.join(t('phase4b.listSeparator'))
+                ? t('share.autoRestoreAfterSaving')
+                : t('share.manualRestoreAfterRecipientConfirm'),
+            parts: parts.join(t('share.listSeparator'))
         });
     }, [selectedSyncRestoreOptions, syncRecentRestoreAmount, syncRecentRestoreUnit, t]);
 
@@ -529,30 +528,43 @@ function ShareDialogBase({
         if (!currentUrl) return '';
         return buildCleanShareEntryUrl(currentUrl);
     }, [currentUrl]);
+    const canAutoGenerateSecureShare = Boolean(
+        open &&
+        options.useSecureShare &&
+        currentUrl &&
+        !securePasswordRequiredMessage &&
+        !securePasswordMismatchMessage &&
+        !apiKeyNeedsAcknowledgement &&
+        !syncConfigNeedsAcknowledgement &&
+        !fullSyncRestoreNeedsAcknowledgement
+    );
+    const effectiveIsEncrypting = canAutoGenerateSecureShare && isEncrypting;
     const generatedSecureShareUrl =
-        secureShareUrl && secureShareFingerprint === currentShareFingerprint ? secureShareUrl : '';
+        canAutoGenerateSecureShare && secureShareUrl && secureShareFingerprint === currentShareFingerprint
+            ? secureShareUrl
+            : '';
     const displayedShareUrl = options.useSecureShare ? generatedSecureShareUrl || cleanEntryUrl : shareUrl;
 
     const selectedItems = React.useMemo(() => {
         const items: string[] = [];
         if (selectedShareParams.prompt) items.push(t('video.history.prompt'));
         if (selectedShareParams.model) items.push(t('workbench.visionText.model.model'));
-        if (selectedShareParams.providerInstanceId) items.push(t('phase4b.providerEndpoint'));
-        if (selectedShareParams.promoProfileId) items.push(t('phase4b.sharePromoContent'));
-        if (selectedShareParams.baseUrl) items.push(t('phase4b.apiUrl'));
+        if (selectedShareParams.providerInstanceId) items.push(t('share.providerEndpoint'));
+        if (selectedShareParams.promoProfileId) items.push(t('share.sharePromoContent'));
+        if (selectedShareParams.baseUrl) items.push(t('share.apiUrl'));
         if (selectedShareParams.apiKey) items.push('API Key');
-        if (selectedShareParams.apiKeyTempOnly) items.push(t('phase4b.temporaryUseOnly'));
+        if (selectedShareParams.apiKeyTempOnly) items.push(t('share.temporaryUseOnly'));
         if (selectedShareParams.disableBatch) items.push(t('share.apiKey.disableBatch.summary'));
-        if (selectedShareParams.autostart) items.push(t('phase4b.autoGenerateFlag'));
-        if (selectedShareParams.syncConfig) items.push(t('phase4b.cloudStorageSyncSettings'));
-        if (selectedShareParams.syncConfig) items.push(t('phase4b.syncRestoreStrategy'));
-        if (options.useSecureShare) items.push(t('phase4b.passwordEncryption'));
-        if (options.useSecureShare && options.includeSecurePasswordInUrl) items.push(t('phase4b.includesDecryptionPassword'));
+        if (selectedShareParams.autostart) items.push(t('common.autoGenerateFlag'));
+        if (selectedShareParams.syncConfig) items.push(t('share.cloudStorageSyncSettings'));
+        if (selectedShareParams.syncConfig) items.push(t('share.syncRestoreStrategy'));
+        if (options.useSecureShare) items.push(t('share.passwordEncryption'));
+        if (options.useSecureShare && options.includeSecurePasswordInUrl) items.push(t('share.includesDecryptionPassword'));
         return items;
     }, [options.includeSecurePasswordInUrl, options.useSecureShare, selectedShareParams, t]);
 
     const secureShareDisabled = Boolean(
-        options.useSecureShare && (securePasswordRequiredMessage || securePasswordMismatchMessage || isEncrypting)
+        options.useSecureShare && (securePasswordRequiredMessage || securePasswordMismatchMessage || effectiveIsEncrypting)
     );
     const copyDisabled =
         !shareUrl ||
@@ -575,21 +587,7 @@ function ShareDialogBase({
     );
 
     React.useEffect(() => {
-        if (!open || !options.useSecureShare || !currentUrl) return;
-
-        if (
-            securePasswordRequiredMessage ||
-            securePasswordMismatchMessage ||
-            apiKeyNeedsAcknowledgement ||
-            syncConfigNeedsAcknowledgement ||
-            fullSyncRestoreNeedsAcknowledgement
-        ) {
-            setIsEncrypting(false);
-            resetSecureShareDraft();
-            return;
-        }
-
-        if (generatedSecureShareUrl) return;
+        if (!canAutoGenerateSecureShare || generatedSecureShareUrl) return;
 
         let cancelled = false;
         const fingerprint = currentShareFingerprint;
@@ -622,26 +620,23 @@ function ShareDialogBase({
             window.clearTimeout(timeoutId);
         };
     }, [
-        apiKeyNeedsAcknowledgement,
+        canAutoGenerateSecureShare,
         currentShareFingerprint,
         currentUrl,
-        fullSyncRestoreNeedsAcknowledgement,
         generatedSecureShareUrl,
-        open,
         options.includeSecurePasswordInUrl,
-        options.useSecureShare,
         resetSecureShareDraft,
-        securePasswordMismatchMessage,
-        securePasswordRequiredMessage,
         selectedShareParams,
         sharePassword,
-        syncConfigNeedsAcknowledgement,
         t
     ]);
 
     const handleOpenChange = (nextOpen: boolean) => {
         setOpen(nextOpen);
-        if (nextOpen) resetOptions();
+        if (nextOpen) {
+            resetOptions();
+            setIsLoadingShortLinkSettings(true);
+        }
     };
 
     const handleGeneratePassword = () => {
@@ -766,8 +761,8 @@ function ShareDialogBase({
                         'dark:text-on-panel-muted dark:hover:bg-accent dark:hover:text-foreground h-7 min-w-0 cursor-pointer rounded-md px-2 text-[11px] text-slate-600 transition-all duration-200 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-violet-400/50 focus-visible:ring-offset-1 focus-visible:ring-offset-transparent active:scale-[0.98] active:bg-slate-200 sm:h-8 sm:px-2.5 sm:text-xs sm:text-slate-700 sm:hover:bg-slate-100 sm:hover:text-slate-900',
                         triggerClassName
                     )}
-                    aria-label={t('phase4b.shareCurrentPromptAndSettings')}
-                    title={t('phase4b.shareCurrentPromptAndSettings')}>
+                    aria-label={t('share.shareCurrentPromptAndSettings')}
+                    title={t('share.shareCurrentPromptAndSettings')}>
                     <Share2 className='h-3 w-3' aria-hidden='true' />
                     <span className='sr-only sm:not-sr-only sm:ml-1 sm:inline'>
                         <LocalizedMessage id='settings.promptToolbar.share' />
@@ -777,15 +772,15 @@ function ShareDialogBase({
             <DialogContent className='border-border bg-background text-foreground top-0 left-0 h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none p-0 shadow-2xl sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[92vh] sm:w-[min(720px,calc(100vw-2rem))] sm:max-w-[720px] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl'>
                 <DialogHeader className='border-border bg-card/60 dark:bg-panel-ghost border-b px-5 py-5 pt-[max(1.25rem,env(safe-area-inset-top))] text-left sm:px-6 sm:pt-5'>
                     <div className='flex items-start gap-3 pr-8'>
-                        <span className='mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-600/20'>
+                        <span className='mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 text-violet-50 shadow-lg shadow-violet-600/20'>
                             <Link2 className='h-5 w-5' aria-hidden='true' />
                         </span>
                         <div className='min-w-0'>
                             <DialogTitle className='text-xl font-semibold tracking-tight'>
-                                <LocalizedMessage id='phase4b.shareCurrentSettings' />
+                                <LocalizedMessage id='share.shareCurrentSettings' />
                             </DialogTitle>
                             <DialogDescription className='text-muted-foreground mt-2 text-sm leading-6'>
-                                <LocalizedMessage id='phase4b.chooseWhatToWriteIntoTheLinkRecipients' />
+                                <LocalizedMessage id='share.chooseWhatToWriteIntoTheLinkRecipients' />
                             </DialogDescription>
                         </div>
                     </div>
@@ -795,10 +790,10 @@ function ShareDialogBase({
                     <Alert className='border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100'>
                         <AlertTriangle className='h-4 w-4' aria-hidden='true' />
                         <AlertTitle>
-                            <LocalizedMessage id='phase4b.shareOnlyWhatYouExplicitlySelect' />
+                            <LocalizedMessage id='share.shareOnlyWhatYouExplicitlySelect' />
                         </AlertTitle>
                         <AlertDescription>
-                            <LocalizedMessage id='phase4b.normalSharingWritesSelectedParametersIntoTheUrl' />
+                            <LocalizedMessage id='share.normalSharingWritesSelectedParametersIntoTheUrl' />
                         </AlertDescription>
                     </Alert>
 
@@ -810,8 +805,8 @@ function ShareDialogBase({
                             title={t('video.history.prompt')}
                             description={
                                 canSharePrompt
-                                    ? t('phase4b.includesCurrentPromptChars', { count: trimmedPrompt.length })
-                                    : t('phase4b.currentPromptEmptyCanShareConfig')
+                                    ? t('share.includesCurrentPromptChars', { count: trimmedPrompt.length })
+                                    : t('share.currentPromptEmptyCanShareConfig')
                             }
                             onCheckedChange={(checked) => updateOption('includePrompt', checked)}
                         />
@@ -819,11 +814,11 @@ function ShareDialogBase({
                         <ShareOptionRow
                             id={`${idPrefix}-model`}
                             checked={options.includeModel}
-                            title={t('phase4b.modelId')}
+                            title={t('share.modelId')}
                             description={
                                 trimmedModel
-                                    ? t('phase4b.recipientWillUseModel', { model: trimmedModel })
-                                    : t('phase4b.currentModelEmptyNoLink')
+                                    ? t('share.recipientWillUseModel', { model: trimmedModel })
+                                    : t('share.currentModelEmptyNoLink')
                             }
                             onCheckedChange={(checked) => updateOption('includeModel', checked)}
                         />
@@ -832,13 +827,13 @@ function ShareDialogBase({
                             id={`${idPrefix}-provider-instance`}
                             checked={options.includeProviderInstanceId}
                             disabled={!canShareProviderInstance || !options.includeModel}
-                            title={t('phase4b.providerEndpoint')}
+                            title={t('share.providerEndpoint')}
                             description={
                                 canShareProviderInstance
-                                    ? t('phase4b.recipientWillSwitchProvider', {
+                                    ? t('share.recipientWillSwitchProvider', {
                                           provider: trimmedProviderInstanceId
                                       })
-                                    : t('phase4b.modelIdRequiredForProviderRestore')
+                                    : t('share.modelIdRequiredForProviderRestore')
                             }
                             onCheckedChange={(checked) => updateOption('includeProviderInstanceId', checked)}
                         />
@@ -847,11 +842,11 @@ function ShareDialogBase({
                             id={`${idPrefix}-base-url`}
                             checked={options.includeBaseUrl}
                             disabled={!hasValidBaseUrl}
-                            title={t('phase4b.providerApiUrlTitle', { provider: providerLabel })}
+                            title={t('share.providerApiUrlTitle', { provider: providerLabel })}
                             description={
                                 hasValidBaseUrl
-                                    ? t('phase4b.thirdPartyEndpointShareWarning')
-                                    : t('phase4b.noShareableHttpApiUrl')
+                                    ? t('share.thirdPartyEndpointShareWarning')
+                                    : t('share.noShareableHttpApiUrl')
                             }
                             onCheckedChange={(checked) => updateOption('includeBaseUrl', checked)}>
                             {hasValidBaseUrl && (
@@ -865,11 +860,11 @@ function ShareDialogBase({
                             id={`${idPrefix}-autostart`}
                             checked={options.includeAutostart}
                             disabled={!canAutostart}
-                            title={t('phase4b.generateAutomaticallyAfterOpening')}
+                            title={t('share.generateAutomaticallyAfterOpening')}
                             description={
                                 canAutostart
-                                    ? t('phase4b.autostartMayCost')
-                                    : t('phase4b.autostartRequiresPrompt')
+                                    ? t('share.autostartMayCost')
+                                    : t('share.autostartRequiresPrompt')
                             }
                             onCheckedChange={(checked) => updateOption('includeAutostart', checked)}
                         />
@@ -879,15 +874,15 @@ function ShareDialogBase({
                         <div className='flex flex-wrap items-start justify-between gap-2'>
                             <div>
                                 <Label htmlFor={`${idPrefix}-promo-profile-id`} className='text-sm font-medium'>
-                                    <LocalizedMessage id='phase4b.promoProfileId' />
+                                    <LocalizedMessage id='common.promoProfileId' />
                                 </Label>
                                 <p className='text-muted-foreground mt-1 text-xs leading-5'>
-                                    <LocalizedMessage id='phase4b.providedAfterAnAdminCreatesASharedPromo' />
+                                    <LocalizedMessage id='share.providedAfterAnAdminCreatesASharedPromo' />
                                 </p>
                             </div>
                             {promoProfileId?.trim() && (
                                 <span className='bg-muted text-muted-foreground rounded-full px-2 py-1 text-[11px] font-medium'>
-                                    <LocalizedMessage id='phase4b.currentPage' />
+                                    <LocalizedMessage id='share.currentPage' />
                                 </span>
                             )}
                         </div>
@@ -900,7 +895,7 @@ function ShareDialogBase({
                                 setSecureShareError('');
                                 resetCopyStatus();
                             }}
-                            placeholder={t('phase4b.leaveEmptyToOmitSharedPromoContent')}
+                            placeholder={t('share.leaveEmptyToOmitSharedPromoContent')}
                             autoCorrect='off'
                             autoCapitalize='none'
                             className='bg-background h-10 rounded-xl font-mono text-xs'
@@ -915,10 +910,10 @@ function ShareDialogBase({
                             title={`${providerLabel} API Key`}
                             description={
                                 canShareApiKey
-                                    ? t('phase4b.apiKeyDetectedShareLimited', {
+                                    ? t('share.apiKeyDetectedShareLimited', {
                                           key: maskSecret(trimmedApiKey, t)
                                       })
-                                    : t('phase4b.noShareableApiKey')
+                                    : t('share.noShareableApiKey')
                             }
                             onCheckedChange={(checked) => updateOption('includeApiKey', checked)}
                         />
@@ -933,7 +928,7 @@ function ShareDialogBase({
                                             onCheckedChange={(value) =>
                                                 updateOption('acknowledgeApiKey', value === true)
                                             }
-                                            className='mt-0.5 border-red-400 data-[state=checked]:border-red-600 data-[state=checked]:bg-red-600 data-[state=checked]:text-white'
+                                            className='mt-0.5 border-red-400 data-[state=checked]:border-red-600 data-[state=checked]:bg-red-600 data-[state=checked]:text-red-50'
                                         />
                                         <div className='min-w-0 flex-1'>
                                             <p className='inline-flex items-start gap-1.5 text-sm text-red-700 dark:text-red-200'>
@@ -941,7 +936,7 @@ function ShareDialogBase({
                                                 <Label
                                                     htmlFor={`${idPrefix}-api-key-ack`}
                                                     className='cursor-pointer font-semibold'>
-                                                    <LocalizedMessage id='phase4b.iUnderstandThisLinkWillIncludeAPlaintext' />
+                                                    <LocalizedMessage id='share.iUnderstandThisLinkWillIncludeAPlaintext' />
                                                 </Label>
                                             </p>
                                             <p className='mt-1 inline-flex items-start gap-1.5 text-xs text-red-700/80 dark:text-red-200/80'>
@@ -950,7 +945,7 @@ function ShareDialogBase({
                                                     aria-hidden='true'
                                                 />
                                                 <span>
-                                                    <LocalizedMessage id='phase4b.anyoneWithTheLinkMaySeeAndUse' />
+                                                    <LocalizedMessage id='share.anyoneWithTheLinkMaySeeAndUse' />
                                                 </span>
                                             </p>
                                         </div>
@@ -960,8 +955,8 @@ function ShareDialogBase({
                                     id={`${idPrefix}-api-key-temp-only`}
                                     checked={options.apiKeyTempOnly}
                                     disabled={!canShareApiKey}
-                                    title={t('phase4b.allowTemporaryUseOnly')}
-                                    description={t('phase4b.recipientsWillApplyItTemporarilyWithoutSeeingThe')}
+                                    title={t('share.allowTemporaryUseOnly')}
+                                    description={t('share.recipientsWillApplyItTemporarilyWithoutSeeingThe')}
                                     onCheckedChange={(checked) => updateOption('apiKeyTempOnly', checked)}
                                 />
                                 {options.apiKeyTempOnly && (
@@ -985,42 +980,42 @@ function ShareDialogBase({
                             id={`${idPrefix}-sync-config`}
                             checked={options.includeSyncConfig}
                             disabled={!canShareSyncConfig}
-                            title={t('phase4b.cloudStorageSyncSettings')}
+                            title={t('share.cloudStorageSyncSettings')}
                             description={
                                 canShareSyncConfig && syncConfig
-                                    ? t('phase4b.syncConfigShareDescription')
-                                    : t('phase4b.syncConfigMissingShareDescription')
+                                    ? t('share.syncConfigShareDescription')
+                                    : t('share.syncConfigMissingShareDescription')
                             }
                             onCheckedChange={(checked) => updateOption('includeSyncConfig', checked)}>
                             {canShareSyncConfig && syncConfig && (
                                 <div className='bg-background/70 mt-2 grid gap-1 rounded-lg border border-sky-500/20 p-2 text-[11px] sm:grid-cols-2'>
                                     <p className='min-w-0 truncate'>
                                         <span className='text-muted-foreground'>
-                                            <LocalizedMessage id='phase4b.endpoint' />{' '}
+                                            <LocalizedMessage id='common.endpoint' />{' '}
                                         </span>
                                         <span className='font-mono'>{syncConfig.s3.endpoint}</span>
                                     </p>
                                     <p className='min-w-0 truncate'>
                                         <span className='text-muted-foreground'>
-                                            <LocalizedMessage id='phase4b.bucket' />{' '}
+                                            <LocalizedMessage id='common.bucket' />{' '}
                                         </span>
                                         <span className='font-mono'>{syncConfig.s3.bucket}</span>
                                     </p>
                                     <p className='min-w-0 truncate'>
                                         <span className='text-muted-foreground'>
-                                            <LocalizedMessage id='phase4b.accessKey' />{' '}
+                                            <LocalizedMessage id='share.accessKey' />{' '}
                                         </span>
                                         <span className='font-mono'>{maskSecret(syncConfig.s3.accessKeyId, t)}</span>
                                     </p>
                                     <p className='min-w-0 truncate'>
                                         <span className='text-muted-foreground'>
-                                            <LocalizedMessage id='phase4b.secret' />{' '}
+                                            <LocalizedMessage id='share.secret' />{' '}
                                         </span>
                                         <span className='font-mono'>{maskSecret(syncConfig.s3.secretAccessKey, t)}</span>
                                     </p>
                                     <p className='min-w-0 truncate sm:col-span-2'>
                                         <span className='text-muted-foreground'>
-                                            <LocalizedMessage id='phase4b.remotePath' />{' '}
+                                            <LocalizedMessage id='share.remotePath' />{' '}
                                         </span>
                                         <span className='font-mono'>{syncConfigBasePrefix}</span>
                                     </p>
@@ -1046,10 +1041,10 @@ function ShareDialogBase({
                                             <Label
                                                 htmlFor={`${idPrefix}-sync-auto-restore`}
                                                 className='cursor-pointer text-sm font-medium'>
-                                                <LocalizedMessage id='phase4b.autoRestoreAfterSavingCloudStorageSettings' />
+                                                <LocalizedMessage id='share.autoRestoreAfterSavingCloudStorageSettings' />
                                             </Label>
                                             <p className='text-muted-foreground mt-1 text-xs leading-5'>
-                                                <LocalizedMessage id='phase4b.offByDefaultWhenOffRecipientsOnlySee' />
+                                                <LocalizedMessage id='share.offByDefaultWhenOffRecipientsOnlySee' />
                                             </p>
                                         </div>
                                     </div>
@@ -1069,24 +1064,24 @@ function ShareDialogBase({
                                             <Label
                                                 htmlFor={`${idPrefix}-sync-restore-metadata`}
                                                 className='cursor-pointer text-sm font-medium'>
-                                                <LocalizedMessage id='phase4b.restoreSettingsAndHistory' />
+                                                <LocalizedMessage id='share.restoreSettingsAndHistory' />
                                             </Label>
                                             <p className='text-muted-foreground mt-1 text-xs leading-5'>
-                                                <LocalizedMessage id='phase4b.includesAppSettingsPromptHistoryPromptTemplatesAnd' />
+                                                <LocalizedMessage id='share.includesAppSettingsPromptHistoryPromptTemplatesAnd' />
                                             </p>
                                         </div>
                                     </div>
 
                                     <div className='space-y-2'>
                                         <Label className='text-muted-foreground text-xs font-medium'>
-                                            <LocalizedMessage id='phase4b.historyImageFiles' />
+                                            <LocalizedMessage id='share.historyImageFiles' />
                                         </Label>
                                         <div className='grid gap-2 sm:grid-cols-3'>
                                             {(
                                                 [
-                                                    ['none', t('phase4b.doNotRestoreImages')],
-                                                    ['recent', t('phase4b.recentImages')],
-                                                    ['full', t('phase4b.allImages')]
+                                                    ['none', t('share.doNotRestoreImages')],
+                                                    ['recent', t('share.recentImages')],
+                                                    ['full', t('share.allImages')]
                                                 ] as Array<[SharedSyncImageRestoreScope, string]>
                                             ).map(([scope, label]) => (
                                                 <button
@@ -1125,7 +1120,7 @@ function ShareDialogBase({
                                                 inputMode='numeric'
                                                 placeholder='7'
                                                 className='bg-background h-10 rounded-xl'
-                                                aria-label={t('phase4b.recentImageRestoreRangeValue')}
+                                                aria-label={t('share.recentImageRestoreRangeValue')}
                                             />
                                             <div className='grid grid-cols-2 gap-2'>
                                                 {(['hours', 'days'] as RecentRestoreUnit[]).map((unit) => (
@@ -1144,7 +1139,7 @@ function ShareDialogBase({
                                                                 ? 'border-sky-500/50 bg-sky-500/15 text-sky-800 dark:text-sky-100'
                                                                 : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground'
                                                         )}>
-                                                        {unit === 'hours' ? t('phase4b.hours') : t('phase4b.days')}
+                                                        {unit === 'hours' ? t('share.hours') : t('share.days')}
                                                     </button>
                                                 ))}
                                             </div>
@@ -1154,7 +1149,7 @@ function ShareDialogBase({
                                     {syncImageRestoreScope === 'full' && (
                                         <div className='space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-900 dark:text-amber-100'>
                                             <p className='text-xs leading-5'>
-                                                <LocalizedMessage id='phase4b.fullRestoreScansAndDownloadsAllHistoryImages' />
+                                                <LocalizedMessage id='share.fullRestoreScansAndDownloadsAllHistoryImages' />
                                             </p>
                                             <div className='flex items-start gap-3'>
                                                 <Checkbox
@@ -1170,7 +1165,7 @@ function ShareDialogBase({
                                                 <Label
                                                     htmlFor={`${idPrefix}-sync-full-ack`}
                                                     className='cursor-pointer text-xs leading-5 font-semibold'>
-                                                    <LocalizedMessage id='phase4b.iUnderstandFullRestoreMayTakeALong' />
+                                                    <LocalizedMessage id='share.iUnderstandFullRestoreMayTakeALong' />
                                                 </Label>
                                             </div>
                                         </div>
@@ -1194,10 +1189,10 @@ function ShareDialogBase({
                                         <Label
                                             htmlFor={`${idPrefix}-sync-config-ack`}
                                             className='cursor-pointer text-sm font-semibold text-sky-800 dark:text-sky-100'>
-                                            <LocalizedMessage id='phase4b.iUnderstandThisLinkWillIncludeCloudStorage' />
+                                            <LocalizedMessage id='share.iUnderstandThisLinkWillIncludeCloudStorage' />
                                         </Label>
                                         <p className='mt-1 text-xs leading-5 text-sky-800/80 dark:text-sky-100/80'>
-                                            <LocalizedMessage id='phase4b.checkingThisAutomaticallyEnablesPasswordEncryptionAndCopies' />
+                                            <LocalizedMessage id='share.checkingThisAutomaticallyEnablesPasswordEncryptionAndCopies' />
                                         </p>
                                     </div>
                                 </div>
@@ -1209,8 +1204,8 @@ function ShareDialogBase({
                         <ShareOptionRow
                             id={`${idPrefix}-secure-share`}
                             checked={options.useSecureShare}
-                            title={t('phase4b.encryptTheEntireShareLinkWithAPassword')}
-                            description={t('phase4b.whenEnabledTheLinkExposesOnlyAnSdata')}
+                            title={t('share.encryptTheEntireShareLinkWithAPassword')}
+                            description={t('share.whenEnabledTheLinkExposesOnlyAnSdata')}
                             onCheckedChange={(checked) => updateOption('useSecureShare', checked)}
                         />
 
@@ -1219,7 +1214,7 @@ function ShareDialogBase({
                                 <div className='grid gap-3 sm:grid-cols-2'>
                                     <div className='space-y-1.5'>
                                         <Label htmlFor={`${idPrefix}-share-password`} className='text-sm font-medium'>
-                                            <LocalizedMessage id='phase4b.decryptionPassword' />
+                                            <LocalizedMessage id='share.decryptionPassword' />
                                         </Label>
                                         <div className='flex gap-2'>
                                             <div className='relative min-w-0 flex-1'>
@@ -1234,7 +1229,7 @@ function ShareDialogBase({
                                                         setSecureShareError('');
                                                         resetCopyStatus();
                                                     }}
-                                                    placeholder={t('phase4b.passwordMinLengthSuggestion', {
+                                                    placeholder={t('share.passwordMinLengthSuggestion', {
                                                         count: SHARE_PASSWORD_MIN_LENGTH
                                                     })}
                                                     autoComplete='one-time-code'
@@ -1252,8 +1247,8 @@ function ShareDialogBase({
                                                     className='absolute top-1/2 right-1 -translate-y-1/2'
                                                     aria-label={
                                                         sharePasswordVisible
-                                                            ? t('phase4b.hideDecryptionPassword')
-                                                            : t('phase4b.showDecryptionPassword')
+                                                            ? t('share.hideDecryptionPassword')
+                                                            : t('share.showDecryptionPassword')
                                                     }>
                                                     {sharePasswordVisible ? (
                                                         <EyeOff className='h-4 w-4' aria-hidden='true' />
@@ -1267,7 +1262,7 @@ function ShareDialogBase({
                                                 variant='outline'
                                                 onClick={handleGeneratePassword}
                                                 className='h-10 shrink-0 rounded-xl px-3'
-                                                aria-label={t('phase4b.generateRandomDecryptionPasswordAria', {
+                                                aria-label={t('share.generateRandomDecryptionPasswordAria', {
                                                     count: SHARE_PASSWORD_MIN_LENGTH
                                                 })}>
                                                 <KeyRound className='h-4 w-4' aria-hidden='true' />
@@ -1279,7 +1274,7 @@ function ShareDialogBase({
                                         <Label
                                             htmlFor={`${idPrefix}-share-password-confirm`}
                                             className='text-sm font-medium'>
-                                            <LocalizedMessage id='phase4b.enterAgain' />
+                                            <LocalizedMessage id='share.enterAgain' />
                                         </Label>
                                         <div className='relative'>
                                             <Input
@@ -1293,7 +1288,7 @@ function ShareDialogBase({
                                                     setSecureShareError('');
                                                     resetCopyStatus();
                                                 }}
-                                                placeholder={t('phase4b.confirmDecryptionPassword')}
+                                                placeholder={t('share.confirmDecryptionPassword')}
                                                 autoComplete='one-time-code'
                                                 autoCorrect='off'
                                                 autoCapitalize='none'
@@ -1309,8 +1304,8 @@ function ShareDialogBase({
                                                 className='absolute top-1/2 right-1 -translate-y-1/2'
                                                 aria-label={
                                                     sharePasswordConfirmationVisible
-                                                        ? t('phase4b.hideConfirmationPassword')
-                                                        : t('phase4b.showConfirmationPassword')
+                                                        ? t('share.hideConfirmationPassword')
+                                                        : t('share.showConfirmationPassword')
                                                 }>
                                                 {sharePasswordConfirmationVisible ? (
                                                     <EyeOff className='h-4 w-4' aria-hidden='true' />
@@ -1324,12 +1319,12 @@ function ShareDialogBase({
                                 <ShareOptionRow
                                     id={`${idPrefix}-secure-share-inline-password`}
                                     checked={options.includeSecurePasswordInUrl}
-                                    title={t('phase4b.includeDecryptionPasswordWhenCopying')}
-                                    description={t('phase4b.theCopiedFullLinkCarriesThePasswordIn')}
+                                    title={t('share.includeDecryptionPasswordWhenCopying')}
+                                    description={t('share.theCopiedFullLinkCarriesThePasswordIn')}
                                     onCheckedChange={(checked) => updateOption('includeSecurePasswordInUrl', checked)}
                                 />
                                 <p className='text-xs leading-5 text-emerald-800 dark:text-emerald-100/90'>
-                                    <LocalizedMessage id='phase4b.whenUncheckedThePasswordIsNotWrittenInto' />
+                                    <LocalizedMessage id='share.whenUncheckedThePasswordIsNotWrittenInto' />
                                 </p>
                                 {(securePasswordRequiredMessage ||
                                     securePasswordMismatchMessage ||
@@ -1355,7 +1350,7 @@ function ShareDialogBase({
                                             <AlertTriangle className='mt-0.5 h-3.5 w-3.5 shrink-0' aria-hidden='true' />
                                             <span>
                                                 {securePasswordWarningMessage}{' '}
-                                                <LocalizedMessage id='phase4b.thisIsOnlyASecurityReminderAndWill' />
+                                                <LocalizedMessage id='share.thisIsOnlyASecurityReminderAndWill' />
                                             </span>
                                         </p>
                                     )}
@@ -1367,14 +1362,14 @@ function ShareDialogBase({
                         <div className='flex flex-wrap items-center justify-between gap-2'>
                             <div>
                                 <Label htmlFor={`${idPrefix}-share-url`} className='text-sm font-medium'>
-                                    <LocalizedMessage id='phase4b.generatedShareLink' />
+                                    <LocalizedMessage id='share.generatedShareLink' />
                                 </Label>
                                 <p className='text-muted-foreground mt-1 text-xs'>
                                     {selectedItems.length > 0
-                                        ? t('phase4b.includesSelectedItems', {
-                                              items: selectedItems.join(t('phase4b.listSeparator'))
+                                        ? t('share.includesSelectedItems', {
+                                              items: selectedItems.join(t('share.listSeparator'))
                                           })
-                                        : t('phase4b.noParamsSelectedEntryLinkOnly')}
+                                        : t('share.noParamsSelectedEntryLinkOnly')}
                                     {options.useSecureShare && !generatedSecureShareUrl
                                         ? ` ${t('share.secure.autoGeneratePending')}`
                                         : ''}
@@ -1382,7 +1377,7 @@ function ShareDialogBase({
                             </div>
                             <span className='bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium'>
                                 <SlidersHorizontal className='h-3 w-3' aria-hidden='true' />
-                                {displayedShareUrl.length} <LocalizedMessage id='phase4b.characters' />
+                                {displayedShareUrl.length} <LocalizedMessage id='share.characters' />
                             </span>
                         </div>
 
@@ -1394,15 +1389,15 @@ function ShareDialogBase({
                                 readOnly
                                 onFocus={(event) => event.currentTarget.select()}
                                 className='bg-background text-foreground h-10 rounded-xl font-mono text-xs'
-                                aria-label={t('phase4b.generatedShareLink')}
+                                aria-label={t('share.generatedShareLink')}
                             />
                             <Button
                                 type='button'
                                 onClick={handleCopy}
                                 disabled={copyDisabled}
-                                className='disabled:from-muted disabled:to-muted disabled:text-muted-foreground h-10 shrink-0 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-600/20 hover:brightness-110 disabled:shadow-none'
+                                className='disabled:from-muted disabled:to-muted disabled:text-muted-foreground h-10 shrink-0 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-violet-50 shadow-lg shadow-violet-600/20 hover:brightness-110 disabled:shadow-none'
                                 aria-label={
-                                    copyStatus === 'copied' ? t('phase4b.shareLinkCopied') : t('phase4b.copyShareLink')
+                                    copyStatus === 'copied' ? t('share.shareLinkCopied') : t('share.copyShareLink')
                                 }>
                                 {copyStatus === 'copied' ? (
                                     <Check className='h-4 w-4' aria-hidden='true' />
@@ -1417,30 +1412,30 @@ function ShareDialogBase({
                             {apiKeyNeedsAcknowledgement && (
                                 <p className='flex items-center gap-1 text-red-600 dark:text-red-300'>
                                     <KeyRound className='h-3 w-3' aria-hidden='true' />
-                                    <LocalizedMessage id='phase4b.confirmTheApiKeyRiskBeforeCopyingA' />
+                                    <LocalizedMessage id='share.confirmTheApiKeyRiskBeforeCopyingA' />
                                 </p>
                             )}
                             {syncConfigNeedsAcknowledgement && (
                                 <p className='flex items-center gap-1 text-sky-700 dark:text-sky-300'>
                                     <Cloud className='h-3 w-3' aria-hidden='true' />
-                                    <LocalizedMessage id='phase4b.confirmTheCloudStorageCredentialRiskBeforeCopying' />
+                                    <LocalizedMessage id='share.confirmTheCloudStorageCredentialRiskBeforeCopying' />
                                 </p>
                             )}
                             {fullSyncRestoreNeedsAcknowledgement && (
                                 <p className='flex items-center gap-1 text-amber-700 dark:text-amber-300'>
                                     <AlertTriangle className='h-3 w-3' aria-hidden='true' />
-                                    <LocalizedMessage id='phase4b.confirmTheTimeBandwidthAndLocalStorageRisks' />
+                                    <LocalizedMessage id='share.confirmTheTimeBandwidthAndLocalStorageRisks' />
                                 </p>
                             )}
                             {copyStatus === 'failed' && (
                                 <p className='inline-flex items-start gap-1.5 text-red-600 dark:text-red-300'>
                                     <XCircle className='mt-0.5 h-3.5 w-3.5 shrink-0' aria-hidden='true' />
                                     <span>
-                                        <LocalizedMessage id='phase4b.copyFailedSelectTheLinkManuallyToCopy' />
+                                        <LocalizedMessage id='share.copyFailedSelectTheLinkManuallyToCopy' />
                                     </span>
                                 </p>
                             )}
-                            {isEncrypting && (
+                            {effectiveIsEncrypting && (
                                 <p className='flex items-center gap-1 text-emerald-700 dark:text-emerald-300'>
                                     <LockKeyhole className='h-3 w-3 animate-pulse' aria-hidden='true' />
                                     {t('share.secure.generating')}
@@ -1462,14 +1457,14 @@ function ShareDialogBase({
                                     )}
                                     <span>
                                         {lengthSeverity === 'critical'
-                                            ? t('phase4b.shareUrlLengthCritical', {
+                                            ? t('share.shareUrlLengthCritical', {
                                                   count: urlLength.toLocaleString()
                                               })
                                             : lengthSeverity === 'severe'
-                                              ? t('phase4b.shareUrlLengthSevere', {
+                                              ? t('share.shareUrlLengthSevere', {
                                                     count: urlLength.toLocaleString()
                                                 })
-                                              : t('phase4b.shareUrlLengthWarning', {
+                                              : t('share.shareUrlLengthWarning', {
                                                     count: urlLength.toLocaleString()
                                                 })}
                                     </span>
@@ -1607,19 +1602,19 @@ function ShareDialogBase({
                             resetOptions();
                             urlInputRef.current?.focus();
                         }}>
-                        <LocalizedMessage id='phase4b.resetSelection' />
+                        <LocalizedMessage id='share.resetSelection' />
                     </Button>
                     <Button
                         type='button'
                         onClick={handleCopy}
                         disabled={copyDisabled}
-                        className='disabled:from-muted disabled:to-muted disabled:text-muted-foreground rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-600/20 hover:brightness-110 disabled:shadow-none'>
+                        className='disabled:from-muted disabled:to-muted disabled:text-muted-foreground rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-violet-50 shadow-lg shadow-violet-600/20 hover:brightness-110 disabled:shadow-none'>
                         {options.useSecureShare ? (
                             <LockKeyhole className='h-4 w-4' aria-hidden='true' />
                         ) : (
                             <Play className='h-4 w-4' aria-hidden='true' />
                         )}
-                        {isEncrypting ? t('phase4b.encrypting') : t('phase4b.copyShareLink')}
+                        {effectiveIsEncrypting ? t('share.encrypting') : t('share.copyShareLink')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

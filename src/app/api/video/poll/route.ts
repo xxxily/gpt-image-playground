@@ -8,7 +8,6 @@ import {
     parseJsonBody,
     parseProviderEndpoint,
     validateEndpointUrl,
-    validatePassword,
     videoErrorResponse
 } from '@/lib/video-route-helpers';
 
@@ -17,8 +16,6 @@ const logger = createServerLogger('api.video.poll');
 export async function POST(request: NextRequest) {
     try {
         const body = await parseJsonBody(request);
-        const auth = validatePassword(request, body.passwordHash);
-        if (auth) return auth;
 
         const endpoint = parseProviderEndpoint(body.endpoint);
         if (!endpoint) {
@@ -36,7 +33,7 @@ export async function POST(request: NextRequest) {
         if (error) return error;
 
         const catalogEntry = findCatalogEntryByPayload(body, endpoint) ?? undefined;
-        const fetcher = buildServerFetcher(endpoint);
+        const fetcher = buildServerFetcher(endpoint, request.signal);
         const result = await adapter!.poll(
             { endpoint, catalogEntry, providerJobId },
             fetcher

@@ -93,7 +93,7 @@ function StatusPill({ status }: { status: AdminStatus }) {
             : 'bg-muted text-muted-foreground';
     return (
         <span className={cn('inline-flex items-center rounded-md px-2 py-1 text-xs font-medium', tone)}>
-            {status === 'active' ? t('phase4b.statusActive') : t('phase4b.statusDisabled')}
+            {status === 'active' ? t('admin.users.statusActive') : t('admin.users.statusDisabled')}
         </span>
     );
 }
@@ -108,7 +108,7 @@ function RolePill({ role }: { role: AdminRole }) {
               : 'bg-muted text-muted-foreground';
     return (
         <span className={cn('inline-flex items-center rounded-md px-2 py-1 text-xs font-medium', tone)}>
-            {role === 'owner' ? t('phase4b.roleOwner') : role === 'admin' ? t('phase4b.roleAdmin') : t('phase4b.roleViewer')}
+            {role === 'owner' ? t('admin.users.roleOwner') : role === 'admin' ? t('admin.users.roleAdmin') : t('admin.users.roleViewer')}
         </span>
     );
 }
@@ -151,10 +151,10 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
             const payload = await requestJson<{ users: AdminUser[] }>('/api/admin/users');
             setUsers(payload.users);
             if (options?.notify !== false) {
-                setMessage(t('phase4b.userListRefreshed'));
+                setMessage(t('admin.users.userListRefreshed'));
             }
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.refreshFailed'));
+            setError(err instanceof Error ? err.message : t('admin.common.refreshFailed'));
         } finally {
             setBusyKey('');
         }
@@ -194,13 +194,13 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                         status: body.status
                     })
                 });
-                setMessage(t('phase4b.userUpdated'));
+                setMessage(t('admin.users.userUpdated'));
             } else {
                 await requestJson('/api/admin/users', {
                     method: 'POST',
                     body: JSON.stringify(body)
                 });
-                setMessage(t('phase4b.userCreated'));
+                setMessage(t('admin.users.userCreated'));
             }
             setDraft(emptyUserDraft);
         });
@@ -211,10 +211,10 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
             <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
                 <div>
                     <Heading level={1} size='section'>
-                        <LocalizedMessage id='phase4b.adminAccounts' />
+                        <LocalizedMessage id='admin.users.adminAccounts' />
                     </Heading>
                     <p className='text-muted-foreground mt-1 text-sm'>
-                        <LocalizedMessage id='phase4b.reviewAccountStatusBeforeEditingOrCreatingRole' />
+                        <LocalizedMessage id='admin.users.reviewAccountStatusBeforeEditingOrCreatingRole' />
                     </p>
                 </div>
                 <Button
@@ -249,7 +249,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                         <Users className='text-muted-foreground size-5' />
                         <div>
                             <p className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.allAccounts' />
+                                <LocalizedMessage id='admin.users.allAccounts' />
                             </p>
                             <p className='text-xl font-semibold'>{stats.total}</p>
                         </div>
@@ -260,7 +260,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                         <UserCheck className='size-5 text-emerald-600 dark:text-emerald-300' />
                         <div>
                             <p className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.enabled' />
+                                <LocalizedMessage id='admin.users.enabled' />
                             </p>
                             <p className='text-xl font-semibold'>{stats.active}</p>
                         </div>
@@ -271,7 +271,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                         <Shield className='size-5 text-amber-600 dark:text-amber-300' />
                         <div>
                             <p className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.roleOwner' />
+                                <LocalizedMessage id='admin.users.roleOwner' />
                             </p>
                             <p className='text-xl font-semibold'>{stats.owner}</p>
                         </div>
@@ -294,10 +294,10 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                 <Card className='2xl:order-1'>
                     <CardHeader>
                         <CardTitle>
-                            <LocalizedMessage id='phase4b.accountList' />
+                            <LocalizedMessage id='admin.users.accountList' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.theListFocusesOnIdentityPermissionsLoginStatus' />
+                            <LocalizedMessage id='admin.users.theListFocusesOnIdentityPermissionsLoginStatus' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='space-y-3'>
@@ -316,9 +316,9 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                 </div>
                                 <div className='bg-muted/40 text-muted-foreground rounded-md px-3 py-2 text-xs'>
                                     <p className='text-foreground font-medium'>
-                                        <LocalizedMessage id='phase4b.lastLogin' />
+                                        <LocalizedMessage id='admin.users.lastLogin' />
                                     </p>
-                                    <p className='mt-1'>{formatDateTime(user.lastLoginAt, t('phase4b.notLoggedInYet'))}</p>
+                                    <p className='mt-1'>{formatDateTime(user.lastLoginAt, t('admin.users.notLoggedInYet'))}</p>
                                 </div>
                                 <div className='flex min-w-0 flex-wrap gap-2'>
                                     <Button
@@ -353,7 +353,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                                 });
                                             })
                                         }>
-                                        {user.status === 'active' ? t('phase4b.disable') : t('phase4b.restoreAction')}
+                                        {user.status === 'active' ? t('admin.common.disable') : t('admin.common.restoreAction')}
                                     </Button>
                                     <Button
                                         type='button'
@@ -370,7 +370,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                                     })
                                                 });
                                                 setMessage(
-                                                    t('phase4b.passwordResetToChangeImmediately', {
+                                                    t('admin.users.passwordResetToChangeImmediately', {
                                                         password: generatedPassword
                                                     })
                                                 );
@@ -381,14 +381,14 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                         ) : (
                                             <KeyRound className='size-4' />
                                         )}
-                                        <LocalizedMessage id='phase4b.resetPassword' />
+                                        <LocalizedMessage id='admin.users.resetPassword' />
                                     </Button>
                                 </div>
                             </div>
                         ))}
                         {users.length === 0 && (
                             <div className='text-muted-foreground rounded-md border border-dashed p-8 text-center text-sm'>
-                                <LocalizedMessage id='phase4b.noAdminAccountsYet' />
+                                <LocalizedMessage id='admin.users.noAdminAccountsYet' />
                             </div>
                         )}
                     </CardContent>
@@ -396,11 +396,11 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
 
                 <Card className='2xl:sticky 2xl:top-6 2xl:order-2 2xl:self-start'>
                     <CardHeader>
-                        <CardTitle>{draft.id ? t('phase4b.editAccount') : t('phase4b.newAccount')}</CardTitle>
+                        <CardTitle>{draft.id ? t('admin.users.editAccount') : t('admin.users.newAccount')}</CardTitle>
                         <CardDescription>
                             {draft.id
-                                ? t('phase4b.emailCannotBeChangedPasswordBlankKeeps')
-                                : t('phase4b.onlyOwnerCanCreateAdmins')}
+                                ? t('admin.users.emailCannotBeChangedPasswordBlankKeeps')
+                                : t('admin.users.onlyOwnerCanCreateAdmins')}
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -423,7 +423,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                     }
                                 />
                             </Field>
-                            <Field label={draft.id ? t('phase4b.newPassword') : t('phase4b.initialPassword')}>
+                            <Field label={draft.id ? t('admin.users.newPassword') : t('admin.users.initialPassword')}>
                                 <PasswordInput
                                     value={draft.password}
                                     onChange={(event) =>
@@ -442,9 +442,9 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                                 role: event.target.value as AdminRole
                                             }))
                                         }>
-                                        <option value='owner'>{t('phase4b.roleOwner')}</option>
-                                        <option value='admin'>{t('phase4b.roleAdmin')}</option>
-                                        <option value='viewer'>{t('phase4b.roleViewer')}</option>
+                                        <option value='owner'>{t('admin.users.roleOwner')}</option>
+                                        <option value='admin'>{t('admin.users.roleAdmin')}</option>
+                                        <option value='viewer'>{t('admin.users.roleViewer')}</option>
                                     </select>
                                 </Field>
                                 <Field label={<LocalizedMessage id='video.history.detail.status' />}>
@@ -457,8 +457,8 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                                 status: event.target.value as AdminStatus
                                             }))
                                         }>
-                                        <option value='active'>{t('phase4b.statusActive')}</option>
-                                        <option value='disabled'>{t('phase4b.statusDisabled')}</option>
+                                        <option value='active'>{t('admin.users.statusActive')}</option>
+                                        <option value='disabled'>{t('admin.users.statusDisabled')}</option>
                                     </select>
                                 </Field>
                             </div>
@@ -478,7 +478,7 @@ export function UsersAdminClient({ initialUsers }: UsersAdminClientProps) {
                                     ) : (
                                         <UserPlus className='size-4' />
                                     )}
-                                    {draft.id ? t('phase4b.saveAccount') : t('phase4b.createAccount')}
+                                    {draft.id ? t('admin.users.saveAccount') : t('admin.users.createAccount')}
                                 </Button>
                                 {draft.id && (
                                     <Button type='button' variant='outline' onClick={() => setDraft(emptyUserDraft)}>

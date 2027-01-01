@@ -78,20 +78,22 @@ function formatViewerFileSize(
     return `${formatNumber(value, { maximumFractionDigits })} ${units[unitIndex]}`;
 }
 
+const ZERO_NATURAL_SIZE = { w: 0, h: 0 };
+
+function subscribeReducedMotion(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    mediaQuery.addEventListener('change', onStoreChange);
+    return () => mediaQuery.removeEventListener('change', onStoreChange);
+}
+
+function getReducedMotionSnapshot(): boolean {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function usePrefersReducedMotion() {
-    const [prefersReducedMotion, setPrefersReducedMotion] = React.useState(false);
-
-    React.useEffect(() => {
-        const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-        const handleChange = () => setPrefersReducedMotion(mediaQuery.matches);
-
-        handleChange();
-        mediaQuery.addEventListener('change', handleChange);
-
-        return () => mediaQuery.removeEventListener('change', handleChange);
-    }, []);
-
-    return prefersReducedMotion;
+    return React.useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
 }
 
 export const ZoomViewer = React.memo(function ZoomViewer({
@@ -137,14 +139,44 @@ export const ZoomViewer = React.memo(function ZoomViewer({
     const zoomRef = React.useRef(1);
     const offsetXRef = React.useRef(0);
     const offsetYRef = React.useRef(0);
+    const sessionKey = open && currentSrc ? currentSrc : '';
 
-    const [imgNatural, setImgNatural] = React.useState({ w: 0, h: 0 });
-    const [uiScale, setUiScale] = React.useState(1);
-    const [imageLoadState, setImageLoadState] = React.useState<ImageLoadState>('idle');
-    const [galleryOffsetX, setGalleryOffsetX] = React.useState(0);
-    const [galleryPhase, setGalleryPhase] = React.useState<GalleryTransitionPhase>('idle');
-    const [galleryPreviewDirection, setGalleryPreviewDirection] = React.useState<SwipeDirection | null>(null);
-    const [, forceViewerChromeRender] = React.useReducer((version: number) => version + 1, 0);
+    const [loadedImage, setLoadedImage] = React.useState<{
+        src: string;
+        status: 'ready' | 'error';
+        natural: { w: number; h: number };
+        fitScale: number;
+    } | null>(null);
+    const [uiScaleOverride, setUiScaleOverride] = React.useState<{ key: string; scale: number } | null>(null);
+    const [galleryDragState, setGalleryDragState] = React.useState<{
+        key: string;
+        offsetX: number;
+        offsetY: number;
+        phase: GalleryTransitionPhase;
+        previewDirection: SwipeDirection | null;
+    } | null>(null);
+    const [viewerChromeState, setViewerChromeState] = React.useState<{ key: string; visible: boolean } | null>(null);
+
+    const imageLoadState: ImageLoadState = !sessionKey
+        ? 'idle'
+        : loadedImage?.src === sessionKey
+          ? loadedImage.status
+          : 'loading';
+    const imgNatural =
+        imageLoadState === 'ready' && loadedImage?.src === sessionKey ? loadedImage.natural : ZERO_NATURAL_SIZE;
+    const uiScale =
+        uiScaleOverride?.key === sessionKey
+            ? uiScaleOverride.scale
+            : imageLoadState === 'ready' && loadedImage?.src === sessionKey
+              ? loadedImage.fitScale
+              : 1;
+    const galleryOffsetX = galleryDragState?.key === sessionKey ? galleryDragState.offsetX : 0;
+    const galleryOffsetY = galleryDragState?.key === sessionKey ? galleryDragState.offsetY : 0;
+    const galleryPhase: GalleryTransitionPhase =
+        galleryDragState?.key === sessionKey ? galleryDragState.phase : 'idle';
+    const galleryPreviewDirection: SwipeDirection | null =
+        galleryDragState?.key === sessionKey ? galleryDragState.previewDirection : null;
+    const isViewerChromeVisible = viewerChromeState?.key === sessionKey ? viewerChromeState.visible : true;
 
     const resetTransform = React.useCallback(() => {
         fitScaleRef.current = 1;
@@ -153,10 +185,26 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         offsetYRef.current = 0;
     }, []);
 
-    const setGalleryDragOffset = React.useCallback((offsetX: number) => {
-        galleryOffsetXRef.current = offsetX;
-        setGalleryOffsetX(offsetX);
-    }, []);
+    const setUiScale = React.useCallback(
+        (scale: number) => {
+            setUiScaleOverride({ key: sessionKey, scale });
+        },
+        [sessionKey]
+    );
+
+    const updateGalleryDragVisuals = React.useCallback(
+        (offsetX: number, phase: GalleryTransitionPhase, previewDirection: SwipeDirection | null) => {
+            galleryOffsetXRef.current = offsetX;
+            setGalleryDragState({
+                key: sessionKey,
+                offsetX,
+                offsetY: offsetYRef.current,
+                phase,
+                previewDirection
+            });
+        },
+        [sessionKey]
+    );
 
     const commitTransform = React.useCallback(() => {
         const el = wrapperRef.current;
@@ -179,10 +227,13 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         }
     }, []);
 
-    const setViewerChromeVisibility = React.useCallback((visible: boolean) => {
-        viewerChromeVisibleRef.current = visible;
-        forceViewerChromeRender();
-    }, []);
+    const setViewerChromeVisibility = React.useCallback(
+        (visible: boolean) => {
+            viewerChromeVisibleRef.current = visible;
+            setViewerChromeState({ key: sessionKey, visible });
+        },
+        [sessionKey]
+    );
 
     const scheduleViewerChromeHide = React.useCallback(() => {
         clearViewerChromeTimer();
@@ -223,12 +274,8 @@ export const ZoomViewer = React.memo(function ZoomViewer({
             if (next === null || next === galleryIndex) return;
             revealViewerChrome(true);
             clearGallerySettleTimer();
-            setGalleryPhase('idle');
-            setGalleryPreviewDirection(null);
-            setGalleryDragOffset(0);
+            updateGalleryDragVisuals(0, 'idle', null);
             resetTransform();
-            setImgNatural({ w: 0, h: 0 });
-            setUiScale(1);
             onNavigate?.(next);
         },
         [
@@ -238,15 +285,13 @@ export const ZoomViewer = React.memo(function ZoomViewer({
             onNavigate,
             resetTransform,
             revealViewerChrome,
-            setGalleryDragOffset
+            updateGalleryDragVisuals
         ]
     );
 
     const settleGalleryDrag = React.useCallback(() => {
         if (!hasGallery) {
-            setGalleryPhase('idle');
-            setGalleryPreviewDirection(null);
-            setGalleryDragOffset(0);
+            updateGalleryDragVisuals(0, 'idle', null);
             requestAnimationFrame(commitTransform);
             return;
         }
@@ -256,8 +301,14 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         const duration = prefersReducedMotion ? 0 : GALLERY_SETTLE_DURATION_MS;
 
         clearGallerySettleTimer();
-        setGalleryPhase('settling');
-        setGalleryDragOffset(target.targetOffsetX);
+        setGalleryDragState((prev) => ({
+            key: sessionKey,
+            offsetX: target.targetOffsetX,
+            offsetY: offsetYRef.current,
+            phase: 'settling',
+            previewDirection: prev?.key === sessionKey ? prev.previewDirection : null
+        }));
+        galleryOffsetXRef.current = target.targetOffsetX;
         requestAnimationFrame(commitTransform);
 
         gallerySettleTimerRef.current = window.setTimeout(() => {
@@ -266,9 +317,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
                 navigateTo(target.direction);
                 return;
             }
-            setGalleryDragOffset(0);
-            setGalleryPreviewDirection(null);
-            setGalleryPhase('idle');
+            updateGalleryDragVisuals(0, 'idle', null);
             requestAnimationFrame(commitTransform);
         }, duration);
     }, [
@@ -279,7 +328,8 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         images?.length,
         navigateTo,
         prefersReducedMotion,
-        setGalleryDragOffset
+        sessionKey,
+        updateGalleryDragVisuals
     ]);
 
     const handleNavigatePrevious = React.useCallback(() => navigateTo('right'), [navigateTo]);
@@ -316,15 +366,12 @@ export const ZoomViewer = React.memo(function ZoomViewer({
 
             offsetXRef.current = dragOffsets.imageOffsetX;
             offsetYRef.current = proposedOffsetY;
-            setGalleryDragOffset(galleryDragOffset);
 
             if (galleryDragOffset !== 0) {
                 clearGallerySettleTimer();
-                setGalleryPreviewDirection(previewDirection);
-                setGalleryPhase('dragging');
+                updateGalleryDragVisuals(galleryDragOffset, 'dragging', previewDirection);
             } else {
-                setGalleryPreviewDirection(null);
-                setGalleryPhase('idle');
+                updateGalleryDragVisuals(0, 'idle', null);
             }
 
             requestAnimationFrame(commitTransform);
@@ -336,7 +383,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
             hasGallery,
             images?.length,
             imgNatural.w,
-            setGalleryDragOffset
+            updateGalleryDragVisuals
         ]
     );
 
@@ -344,32 +391,24 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         if (!open) {
             clearGallerySettleTimer();
             resetTransform();
+            galleryOffsetXRef.current = 0;
             isDragging.current = false;
             touchSwipeRef.current = null;
             hasMovedDuringDrag.current = false;
             suppressNextOverlayClick.current = false;
-            setGalleryPhase('idle');
-            setGalleryPreviewDirection(null);
-            setGalleryDragOffset(0);
-            setUiScale(1);
-            setImageLoadState('idle');
-            setImgNatural({ w: 0, h: 0 });
             clearViewerChromeTimer();
-            setViewerChromeVisibility(true);
+            viewerChromeVisibleRef.current = true;
             return;
         }
         if (currentSrc) {
             let active = true;
 
-            revealViewerChrome(true);
             clearGallerySettleTimer();
-            setGalleryPhase('idle');
-            setGalleryPreviewDirection(null);
-            setGalleryDragOffset(0);
+            galleryOffsetXRef.current = 0;
             resetTransform();
-            setUiScale(1);
-            setImgNatural({ w: 0, h: 0 });
-            setImageLoadState('loading');
+            viewerChromeVisibleRef.current = true;
+            lastViewerChromeActivityAtRef.current = Date.now();
+            scheduleViewerChromeHide();
 
             const img = new window.Image();
             img.onload = () => {
@@ -379,27 +418,27 @@ export const ZoomViewer = React.memo(function ZoomViewer({
 
                 if (width <= 0 || height <= 0) {
                     resetTransform();
-                    setUiScale(1);
-                    setImgNatural({ w: 0, h: 0 });
-                    setImageLoadState('error');
+                    setLoadedImage({ src: currentSrc, status: 'error', natural: ZERO_NATURAL_SIZE, fitScale: 1 });
                     return;
                 }
 
-                fitScaleRef.current = getZoomViewerFitScale({ width, height }, getViewportSize());
+                const nextFitScale = getZoomViewerFitScale({ width, height }, getViewportSize());
+                fitScaleRef.current = nextFitScale;
                 zoomRef.current = 1;
                 offsetXRef.current = 0;
                 offsetYRef.current = 0;
-                setImgNatural({ w: width, h: height });
-                setUiScale(fitScaleRef.current);
-                setImageLoadState('ready');
+                setLoadedImage({
+                    src: currentSrc,
+                    status: 'ready',
+                    natural: { w: width, h: height },
+                    fitScale: nextFitScale
+                });
                 revealViewerChrome(true);
             };
             img.onerror = () => {
                 if (!active) return;
                 resetTransform();
-                setUiScale(1);
-                setImgNatural({ w: 0, h: 0 });
-                setImageLoadState('error');
+                setLoadedImage({ src: currentSrc, status: 'error', natural: ZERO_NATURAL_SIZE, fitScale: 1 });
             };
             img.src = currentSrc;
 
@@ -416,8 +455,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         currentSrc,
         resetTransform,
         revealViewerChrome,
-        setGalleryDragOffset,
-        setViewerChromeVisibility
+        scheduleViewerChromeHide
     ]);
 
     React.useEffect(() => () => clearGallerySettleTimer(), [clearGallerySettleTimer]);
@@ -434,7 +472,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
         resetTransform();
         setUiScale(fitScaleRef.current);
         requestAnimationFrame(commitTransform);
-    }, [commitTransform, resetTransform, revealViewerChrome]);
+    }, [commitTransform, resetTransform, revealViewerChrome, setUiScale]);
 
     const adjustZoom = React.useCallback(
         (factor: number) => {
@@ -443,7 +481,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
             setUiScale(fitScaleRef.current * zoomRef.current);
             requestAnimationFrame(commitTransform);
         },
-        [commitTransform, revealViewerChrome]
+        [commitTransform, revealViewerChrome, setUiScale]
     );
 
     const isZoomInputTarget = React.useCallback((target: EventTarget | null) => {
@@ -613,22 +651,20 @@ export const ZoomViewer = React.memo(function ZoomViewer({
             window.removeEventListener('gesturestart', onGestureStart);
             window.removeEventListener('gesturechange', onGestureChange);
         };
-    }, [open, commitTransform, isZoomInputTarget]);
+    }, [open, commitTransform, isZoomInputTarget, setUiScale]);
 
     const handleMouseDown = React.useCallback(
         (e: React.MouseEvent) => {
             if (e.button !== 0) return;
             revealViewerChrome();
             clearGallerySettleTimer();
-            setGalleryPhase('idle');
-            setGalleryPreviewDirection(null);
-            setGalleryDragOffset(0);
+            updateGalleryDragVisuals(0, 'idle', null);
             isDragging.current = true;
             dragStartPoint.current = { x: e.clientX, y: e.clientY };
             hasMovedDuringDrag.current = false;
             lastPos.current = { x: e.clientX - offsetXRef.current, y: e.clientY - offsetYRef.current };
         },
-        [clearGallerySettleTimer, revealViewerChrome, setGalleryDragOffset]
+        [clearGallerySettleTimer, revealViewerChrome, updateGalleryDragVisuals]
     );
 
     const handleTouchStart = React.useCallback(
@@ -643,9 +679,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
                 );
             } else if (e.touches.length === 1) {
                 clearGallerySettleTimer();
-                setGalleryPhase('idle');
-                setGalleryPreviewDirection(null);
-                setGalleryDragOffset(0);
+                updateGalleryDragVisuals(0, 'idle', null);
                 isDragging.current = true;
                 const touch = e.touches[0];
                 dragStartPoint.current = { x: touch.clientX, y: touch.clientY };
@@ -657,7 +691,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
                 touchSwipeRef.current = createSwipeState(touch.clientX, touch.clientY);
             }
         },
-        [clearGallerySettleTimer, setGalleryDragOffset]
+        [clearGallerySettleTimer, updateGalleryDragVisuals]
     );
 
     const handleTouchMove = React.useCallback(
@@ -679,7 +713,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
                 updateDragPosition(touch.clientX, touch.clientY);
             }
         },
-        [commitTransform, updateDragPosition]
+        [commitTransform, setUiScale, updateDragPosition]
     );
 
     const handleTouchEnd = React.useCallback(
@@ -763,7 +797,6 @@ export const ZoomViewer = React.memo(function ZoomViewer({
               })
             : unknownLabel;
     const fileSizeValue = formatViewerFileSize(currentImageMetadata?.sizeBytes, formatNumber, unknownLabel);
-    const isViewerChromeVisible = viewerChromeVisibleRef.current;
     const viewerChromeVisibilityClass = isViewerChromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0';
 
     const content = (
@@ -796,7 +829,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
                             style={{
                                 ...previewBaseStyle,
                                 opacity: previewOpacity,
-                                transform: `translate(calc(-50% - ${previewViewportWidth}px + ${galleryOffsetX}px), calc(-50% + ${offsetYRef.current}px))`
+                                transform: `translate(calc(-50% - ${previewViewportWidth}px + ${galleryOffsetX}px), calc(-50% + ${galleryOffsetY}px))`
                             }}>
                             <Image
                                 src={previousImage.src}
@@ -815,7 +848,7 @@ export const ZoomViewer = React.memo(function ZoomViewer({
                             style={{
                                 ...previewBaseStyle,
                                 opacity: previewOpacity,
-                                transform: `translate(calc(-50% + ${previewViewportWidth}px + ${galleryOffsetX}px), calc(-50% + ${offsetYRef.current}px))`
+                                transform: `translate(calc(-50% + ${previewViewportWidth}px + ${galleryOffsetX}px), calc(-50% + ${galleryOffsetY}px))`
                             }}>
                             <Image
                                 src={nextImage.src}

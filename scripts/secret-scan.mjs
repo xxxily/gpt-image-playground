@@ -12,11 +12,19 @@ const maxFileBytes = 2 * 1024 * 1024;
 const rules = [
     {
         name: 'private-key-block',
-        pattern: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |)?PRIVATE KEY-----/u
+        pattern: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/u
+    },
+    {
+        name: 'anthropic-api-key',
+        pattern: /\bsk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{20,}\b/u
     },
     {
         name: 'openai-api-key',
         pattern: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/u
+    },
+    {
+        name: 'google-api-key',
+        pattern: /\bAIza[0-9A-Za-z_-]{35}\b/u
     },
     {
         name: 'github-token',
@@ -25,6 +33,10 @@ const rules = [
     {
         name: 'aws-access-key-id',
         pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/u
+    },
+    {
+        name: 'hardcoded-bearer-jwt',
+        pattern: /\bBearer\s+eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/u
     }
 ];
 

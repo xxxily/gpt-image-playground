@@ -1,5 +1,6 @@
 import type { GptImageModel } from '@/lib/cost-utils';
 import { getImageModel, type StoredCustomImageModel } from '@/lib/model-registry';
+import { resolveModelSpec } from '@/lib/models';
 
 export type SizeValidation = { valid: true } | { valid: false; reason: string };
 export type GptImage2SizeRecommendationComparison = 'smaller' | 'same' | 'larger';
@@ -13,11 +14,25 @@ export type GptImage2SizeRecommendation = {
     wasPixelCountClamped: boolean;
 };
 
-export const GPT_IMAGE_2_MIN_PIXELS = 655_360;
-export const GPT_IMAGE_2_MAX_PIXELS = 8_294_400;
-export const GPT_IMAGE_2_MAX_EDGE = 3840;
-export const GPT_IMAGE_2_EDGE_MULTIPLE = 16;
-export const GPT_IMAGE_2_MAX_ASPECT = 3;
+const DEFAULT_OPENAI_SIZE_POLICY = (() => {
+    const spec = resolveModelSpec('gpt-image-2.6-sunburst');
+    if (spec?.image?.sizePolicy.kind === 'custom-bounds') {
+        return spec.image.sizePolicy;
+    }
+    return {
+        minPixels: 655_360,
+        maxPixels: 8_294_400,
+        maxEdge: 3840,
+        multiple: 16,
+        maxAspect: 3
+    };
+})();
+
+export const GPT_IMAGE_2_MIN_PIXELS = DEFAULT_OPENAI_SIZE_POLICY.minPixels;
+export const GPT_IMAGE_2_MAX_PIXELS = DEFAULT_OPENAI_SIZE_POLICY.maxPixels;
+export const GPT_IMAGE_2_MAX_EDGE = DEFAULT_OPENAI_SIZE_POLICY.maxEdge;
+export const GPT_IMAGE_2_EDGE_MULTIPLE = DEFAULT_OPENAI_SIZE_POLICY.multiple;
+export const GPT_IMAGE_2_MAX_ASPECT = DEFAULT_OPENAI_SIZE_POLICY.maxAspect;
 export const GPT_IMAGE_2_RECOMMENDATION_LIMIT = 8;
 export const LEGACY_SIZE_PRESETS = ['auto', 'portrait', 'landscape', 'square', 'custom'] as const;
 

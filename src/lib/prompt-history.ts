@@ -1,4 +1,5 @@
 import { reportStorageQuotaIfApplicable } from '@/lib/storage-quota';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 
 export type PromptHistoryEntry = {
     prompt: string;
@@ -9,7 +10,7 @@ export const DEFAULT_PROMPT_HISTORY_LIMIT = 20;
 export const MIN_PROMPT_HISTORY_LIMIT = 1;
 export const MAX_PROMPT_HISTORY_LIMIT = 100;
 
-const PROMPT_HISTORY_STORAGE_KEY = 'gpt-image-playground-prompt-history';
+const PROMPT_HISTORY_STORAGE_KEY = STORAGE_KEYS.promptHistory;
 export const PROMPT_HISTORY_CHANGED_EVENT = 'gpt-image-playground-prompt-history-changed';
 
 function isRecord(value: unknown): value is Record<string, unknown> {

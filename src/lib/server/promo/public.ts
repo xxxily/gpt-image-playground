@@ -1,5 +1,4 @@
 import { desc, eq, inArray } from 'drizzle-orm';
-import { getGenerationHeaderAdConfig } from '@/lib/ad-config';
 import { getServerDatabaseReady } from '@/lib/server/db';
 import {
     promoConfigs,
@@ -174,35 +173,6 @@ function getValidPromoItemsForConfig(
         .filter((item) => matchesDevice(normalizeDevice(item.device), requestedDevice))
         .map(toPublicItem)
         .filter((item): item is PromoPlacementItem => !!item);
-}
-
-function buildLegacyPlacement(slot: PromoSlotRow): PromoPlacement | null {
-    if (slot.key !== 'generation_form_header') return null;
-    const legacy = getGenerationHeaderAdConfig();
-    if (!legacy) return null;
-
-    return {
-        slotKey: slot.key,
-        slotName: slot.name,
-        description: slot.description,
-        enabled: true,
-        intervalMs: clampInterval(slot.defaultIntervalMs, PROMO_DEFAULT_INTERVAL_MS),
-        transition: normalizeTransition(slot.defaultTransition),
-        source: 'legacy',
-        aspectRatio: getDefaultPromoAspectRatioForSlot(slot.key),
-        items: [
-            {
-                title: legacy.alt.trim() || '横幅内容',
-                alt: legacy.alt.trim() || '横幅内容',
-                desktopImageUrl: legacy.imageUrl,
-                mobileImageUrl: legacy.imageUrl,
-                linkUrl: legacy.linkUrl,
-                device: 'all',
-                sortOrder: 0,
-                weight: 100
-            }
-        ]
-    };
 }
 
 async function loadPromoSlotsByKeys(slotKeys: string[]): Promise<PromoSlotRow[]> {
@@ -405,12 +375,6 @@ export async function getPromoPlacements(query: PromoPlacementsQuery): Promise<P
         const globalCandidate = buildGlobalCandidate(slot, configs, itemsByConfigId, requestedDevice, context);
         if (globalCandidate?.placement) {
             placements.push(globalCandidate.placement);
-            continue;
-        }
-
-        const legacyPlacement = buildLegacyPlacement(slot);
-        if (legacyPlacement && slot.key === 'generation_form_header') {
-            placements.push(legacyPlacement);
         }
     }
 

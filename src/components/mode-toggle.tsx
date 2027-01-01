@@ -22,7 +22,7 @@ export function ModeToggle({ currentMode, onModeChange }: ModeToggleProps) {
                             ? 'border-panel-divider bg-gradient-to-r from-violet-500 to-indigo-500 text-white shadow-lg shadow-violet-500/25'
                             : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground dark:border-panel-divider dark:bg-panel-soft dark:text-on-panel-muted dark:hover:border-panel-divider dark:hover:bg-accent dark:hover:text-on-panel-muted'
                     } `}>
-                    <LocalizedMessage id='phase4b.generate.4aa230' />
+                    <LocalizedMessage id='common.generate' />
                 </TabsTrigger>
                 <TabsTrigger
                     value='edit'

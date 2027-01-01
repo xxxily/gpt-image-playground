@@ -58,8 +58,24 @@ export function AccountSecurityPage() {
     }, [errorMessage]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void accountFetch<{ sessions: AccountSessionSummary[] }>('/api/account/sessions')
+            .then((result) => {
+                if (!cancelled) {
+                    setSessions(result.sessions);
+                    setError('');
+                }
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(errorMessage(nextError));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [errorMessage]);
 
     const revoke = async () => {
         if (!selected || selected.current) return;

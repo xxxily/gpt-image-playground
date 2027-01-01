@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { adminJsonError, assertAdminMutationOrigin } from '@/lib/server/admin-api';
 import { loginAdmin } from '@/lib/server/auth';
-import { checkInMemoryRateLimit } from '@/lib/server/security';
+import { checkInMemoryRateLimit, getRateLimitClientIp } from '@/lib/server/security';
 
 const loginSchema = z.object({
     email: z.string().email(),
@@ -10,7 +10,7 @@ const loginSchema = z.object({
 });
 
 function getClientKey(request: Request): string {
-    return request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'local';
+    return getRateLimitClientIp(request);
 }
 
 export async function POST(request: NextRequest) {

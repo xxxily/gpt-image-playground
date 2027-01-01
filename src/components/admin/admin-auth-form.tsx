@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { cn } from '@/lib/utils';
 import { Loader2, LockKeyhole, Mail, Shield } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import * as React from 'react';
 
 type AdminAuthFormProps = {
@@ -20,6 +21,7 @@ type AdminAuthFormProps = {
 
 export function AdminAuthForm({ mode, actionUrl, submitLabelId, hintId, className }: AdminAuthFormProps) {
     const { t } = useAppLanguage();
+    const router = useRouter();
     const [email, setEmail] = React.useState('');
     const [name, setName] = React.useState('');
     const [password, setPassword] = React.useState('');
@@ -67,7 +69,8 @@ export function AdminAuthForm({ mode, actionUrl, submitLabelId, hintId, classNam
                 return;
             }
 
-            window.location.assign('/admin');
+            router.push('/admin');
+            router.refresh();
         } catch (error) {
             setError(error instanceof Error ? error.message : t('admin.publicActions.notice.failed'));
         } finally {
@@ -80,7 +83,7 @@ export function AdminAuthForm({ mode, actionUrl, submitLabelId, hintId, classNam
             <div className='space-y-2'>
                 <Label htmlFor='admin-email' className='flex items-center gap-2'>
                     <Mail className='size-4' />
-                    <LocalizedMessage id='phase4b.account' />
+                    <LocalizedMessage id='admin.common.account' />
                 </Label>
                 <Input
                     id='admin-email'
@@ -108,7 +111,7 @@ export function AdminAuthForm({ mode, actionUrl, submitLabelId, hintId, classNam
                 <div className='space-y-2'>
                     <Label htmlFor='admin-bootstrap-secret' className='flex items-center gap-2'>
                         <LockKeyhole className='size-4' />
-                        <LocalizedMessage id='phase4b.restore' />
+                        <LocalizedMessage id='admin.auth.restore' />
                     </Label>
                     <PasswordInput
                         id='admin-bootstrap-secret'
@@ -121,7 +124,7 @@ export function AdminAuthForm({ mode, actionUrl, submitLabelId, hintId, classNam
             <div className='space-y-2'>
                 <Label htmlFor='admin-password' className='flex items-center gap-2'>
                     <LockKeyhole className='size-4' />
-                    <LocalizedMessage id='phase4b.password' />
+                    <LocalizedMessage id='admin.auth.password' />
                 </Label>
                 <PasswordInput
                     id='admin-password'

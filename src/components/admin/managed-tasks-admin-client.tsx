@@ -127,16 +127,15 @@ const PROVIDER_KIND_OPTIONS: ProviderKind[] = [
     'openai-compatible',
     'google-gemini',
     'volcengine-ark',
-    'fal',
-    'xai'
+    'sensenova',
+    'aliyun-dashscope'
 ];
 const PROVIDER_PROTOCOL_OPTIONS: ProviderProtocol[] = [
     'openai-images',
     'openai-responses',
     'openai-chat-completions',
     'gemini-generate-content',
-    'ark-openai-compatible',
-    'fal-model-api'
+    'ark-openai-compatible'
 ];
 const EMPTY_SELECT_VALUE = '__none__';
 
@@ -301,10 +300,61 @@ export function ManagedTasksAdminClient({ initialServices, initialPolicies }: Ma
     const [isCreatingPolicy, setIsCreatingPolicy] = React.useState(initialPolicies.length === 0);
     const selectedService = services.find((service) => service.id === selectedServiceId) || null;
     const selectedPolicy = policies.find((policy) => policy.id === selectedPolicyId) || null;
-    const [serviceDraft, setServiceDraft] = React.useState(() => buildServiceDraft(selectedService));
-    const [policyDraft, setPolicyDraft] = React.useState(() =>
-        buildPolicyDraft(selectedPolicy, initialServices[0]?.id || EMPTY_SELECT_VALUE)
+    const serviceDraftSource = isCreatingService ? null : selectedService;
+    const baseServiceDraft = React.useMemo(() => buildServiceDraft(serviceDraftSource), [serviceDraftSource]);
+    const [serviceDraftState, setServiceDraftState] = React.useState<{
+        source: AdminManagedTaskService | null;
+        draft: ServiceDraft;
+    } | null>(null);
+    const serviceDraft =
+        serviceDraftState && serviceDraftState.source === serviceDraftSource
+            ? serviceDraftState.draft
+            : baseServiceDraft;
+    const setServiceDraft = React.useCallback(
+        (updater: ServiceDraft | ((current: ServiceDraft) => ServiceDraft)) => {
+            setServiceDraftState((previous) => {
+                const current =
+                    previous && previous.source === serviceDraftSource ? previous.draft : baseServiceDraft;
+                const next = typeof updater === 'function' ? updater(current) : updater;
+                return { source: serviceDraftSource, draft: next };
+            });
+        },
+        [baseServiceDraft, serviceDraftSource]
     );
+
+    const policyDraftSource = isCreatingPolicy ? null : selectedPolicy;
+    const fallbackPolicyServiceId = services[0]?.id || EMPTY_SELECT_VALUE;
+    const basePolicyDraft = React.useMemo(
+        () => buildPolicyDraft(policyDraftSource, fallbackPolicyServiceId),
+        [fallbackPolicyServiceId, policyDraftSource]
+    );
+    const [policyDraftState, setPolicyDraftState] = React.useState<{
+        source: AdminManagedTaskPolicy | null;
+        fallbackServiceId: string;
+        draft: PolicyDraft;
+    } | null>(null);
+    const policyDraft =
+        policyDraftState &&
+        policyDraftState.source === policyDraftSource &&
+        policyDraftState.fallbackServiceId === fallbackPolicyServiceId
+            ? policyDraftState.draft
+            : basePolicyDraft;
+    const setPolicyDraft = React.useCallback(
+        (updater: PolicyDraft | ((current: PolicyDraft) => PolicyDraft)) => {
+            setPolicyDraftState((previous) => {
+                const current =
+                    previous &&
+                    previous.source === policyDraftSource &&
+                    previous.fallbackServiceId === fallbackPolicyServiceId
+                        ? previous.draft
+                        : basePolicyDraft;
+                const next = typeof updater === 'function' ? updater(current) : updater;
+                return { source: policyDraftSource, fallbackServiceId: fallbackPolicyServiceId, draft: next };
+            });
+        },
+        [basePolicyDraft, fallbackPolicyServiceId, policyDraftSource]
+    );
+
     const [previewDraft, setPreviewDraft] = React.useState<PreviewDraft>({
         taskCapability: 'image.generate',
         defaultMode: 'proxy',
@@ -315,58 +365,92 @@ export function ManagedTasksAdminClient({ initialServices, initialPolicies }: Ma
         modelCatalogEntryId: '',
         rawModelId: ''
     });
-    const [retryPolicy, setRetryPolicy] = React.useState<ManagedTaskRetryPolicySummary | null>(null);
-    const [retryPolicyDraft, setRetryPolicyDraft] = React.useState<RetryPolicyDraft>(() => buildRetryPolicyDraft(null));
-    const [recentTasks, setRecentTasks] = React.useState<ManagedTaskAdminSummary[]>([]);
-    const [recentTasksCheckedAt, setRecentTasksCheckedAt] = React.useState<string>('');
+    const activeServiceId = !isCreatingService && selectedService ? selectedService.id : null;
+    const [serviceOpsState, setServiceOpsState] = React.useState<{
+        serviceId: string;
+        retryPolicy: ManagedTaskRetryPolicySummary | null;
+        recentTasks: ManagedTaskAdminSummary[];
+        recentTasksCheckedAt: string;
+    } | null>(null);
+    const retryPolicy =
+        activeServiceId && serviceOpsState?.serviceId === activeServiceId ? serviceOpsState.retryPolicy : null;
+    const recentTasks =
+        activeServiceId && serviceOpsState?.serviceId === activeServiceId ? serviceOpsState.recentTasks : [];
+    const recentTasksCheckedAt =
+        activeServiceId && serviceOpsState?.serviceId === activeServiceId ? serviceOpsState.recentTasksCheckedAt : '';
+    const baseRetryPolicyDraft = React.useMemo(() => buildRetryPolicyDraft(retryPolicy), [retryPolicy]);
+    const [retryPolicyDraftState, setRetryPolicyDraftState] = React.useState<{
+        serviceId: string | null;
+        policy: ManagedTaskRetryPolicySummary | null;
+        draft: RetryPolicyDraft;
+    } | null>(null);
+    const retryPolicyDraft =
+        retryPolicyDraftState &&
+        retryPolicyDraftState.serviceId === activeServiceId &&
+        retryPolicyDraftState.policy === retryPolicy
+            ? retryPolicyDraftState.draft
+            : baseRetryPolicyDraft;
+    const setRetryPolicyDraft = React.useCallback(
+        (updater: RetryPolicyDraft | ((current: RetryPolicyDraft) => RetryPolicyDraft)) => {
+            setRetryPolicyDraftState((previous) => {
+                const current =
+                    previous && previous.serviceId === activeServiceId && previous.policy === retryPolicy
+                        ? previous.draft
+                        : baseRetryPolicyDraft;
+                const next = typeof updater === 'function' ? updater(current) : updater;
+                return { serviceId: activeServiceId, policy: retryPolicy, draft: next };
+            });
+        },
+        [activeServiceId, baseRetryPolicyDraft, retryPolicy]
+    );
+    const setRetryPolicy = React.useCallback(
+        (nextRetryPolicy: ManagedTaskRetryPolicySummary | null) => {
+            if (!activeServiceId) return;
+            setServiceOpsState((previous) => ({
+                serviceId: activeServiceId,
+                retryPolicy: nextRetryPolicy,
+                recentTasks: previous?.serviceId === activeServiceId ? previous.recentTasks : [],
+                recentTasksCheckedAt: previous?.serviceId === activeServiceId ? previous.recentTasksCheckedAt : ''
+            }));
+        },
+        [activeServiceId]
+    );
     const [busyKey, setBusyKey] = React.useState('');
     const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget | null>(null);
 
     React.useEffect(() => {
-        setServiceDraft(buildServiceDraft(isCreatingService ? null : selectedService));
-    }, [isCreatingService, selectedService]);
-
-    React.useEffect(() => {
-        setPolicyDraft(
-            buildPolicyDraft(isCreatingPolicy ? null : selectedPolicy, services[0]?.id || EMPTY_SELECT_VALUE)
-        );
-    }, [isCreatingPolicy, selectedPolicy, services]);
-
-    React.useEffect(() => {
-        if (!selectedService || isCreatingService) {
-            setRetryPolicy(null);
-            setRetryPolicyDraft(buildRetryPolicyDraft(null));
-            setRecentTasks([]);
-            setRecentTasksCheckedAt('');
-            return;
-        }
-
+        if (!selectedService || isCreatingService) return;
+        const serviceId = selectedService.id;
         let cancelled = false;
         const loadServiceOperations = async () => {
             try {
                 const [retryPayload, taskPayload] = await Promise.all([
                     requestJson<{ retryPolicy: ManagedTaskRetryPolicySummary }>(
-                        `/api/admin/managed-task-services/${selectedService.id}/retry-policy`,
+                        `/api/admin/managed-task-services/${serviceId}/retry-policy`,
                         undefined,
                         t('admin.managedTasks.notice.failed')
                     ),
                     requestJson<{ tasks: ManagedTaskAdminSummary[]; requestedAt: string }>(
-                        `/api/admin/managed-task-services/${selectedService.id}/tasks?limit=5`,
+                        `/api/admin/managed-task-services/${serviceId}/tasks?limit=5`,
                         undefined,
                         t('admin.managedTasks.notice.failed')
                     )
                 ]);
                 if (cancelled) return;
-                setRetryPolicy(retryPayload.retryPolicy);
-                setRetryPolicyDraft(buildRetryPolicyDraft(retryPayload.retryPolicy));
-                setRecentTasks(taskPayload.tasks);
-                setRecentTasksCheckedAt(taskPayload.requestedAt);
+                setServiceOpsState({
+                    serviceId,
+                    retryPolicy: retryPayload.retryPolicy,
+                    recentTasks: taskPayload.tasks,
+                    recentTasksCheckedAt: taskPayload.requestedAt
+                });
             } catch {
                 if (cancelled) return;
-                setRetryPolicy(null);
-                setRetryPolicyDraft(buildRetryPolicyDraft(null));
-                setRecentTasks([]);
-                setRecentTasksCheckedAt('');
+                setServiceOpsState({
+                    serviceId,
+                    retryPolicy: null,
+                    recentTasks: [],
+                    recentTasksCheckedAt: ''
+                });
             }
         };
         void loadServiceOperations();

@@ -22,7 +22,7 @@ function toManagedTaskActor(
 
 export async function GET(request: NextRequest) {
     try {
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const [services, policies] = await Promise.all([
             listManagedTaskServicesAdmin(),
             listManagedTaskPoliciesAdmin()

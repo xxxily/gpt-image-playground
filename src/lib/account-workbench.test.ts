@@ -47,11 +47,18 @@ describe('account workbench provider', () => {
             id: 'account-managed:integration-a:3',
             source: 'account-managed',
             apiKey: '',
-            apiBaseUrl: ''
+            apiBaseUrl: '',
+            modelIds: ['gpt-image-2', 'flux-kontext-pro', 'gpt-4.1-mini']
         });
-        expect(provider?.providerInstance.models).toEqual(['gpt-image-2', 'flux-kontext-pro']);
-        expect(provider?.customImageModels).toEqual(
-            expect.arrayContaining([expect.objectContaining({ id: 'gpt-image-2', instanceId: provider?.endpoint.id })])
+        expect(
+            provider?.modelCatalog
+                .filter((entry) => entry.capabilities.tasks.includes('image.generate'))
+                .map((entry) => entry.rawModelId)
+        ).toEqual(['gpt-image-2', 'flux-kontext-pro']);
+        expect(provider?.modelCatalog).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ rawModelId: 'gpt-image-2', providerEndpointId: provider?.endpoint.id })
+            ])
         );
     });
 

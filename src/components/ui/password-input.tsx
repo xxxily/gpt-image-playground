@@ -24,8 +24,8 @@ function PasswordInput({
     const { t } = useAppLanguage();
     const [isVisible, setIsVisible] = React.useState(false);
     const toggleLabel = isVisible
-        ? (hidePasswordLabel ?? t('phase4b.hidePassword'))
-        : (showPasswordLabel ?? t('phase4b.showPassword'));
+        ? (hidePasswordLabel ?? t('ui.hidePassword'))
+        : (showPasswordLabel ?? t('ui.showPassword'));
 
     return (
         <div className={cn('relative', wrapperClassName)}>

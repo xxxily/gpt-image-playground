@@ -41,7 +41,7 @@ function formatRelativeTime(timestamp: number, language: AppLanguage): string {
         month: 'numeric',
         day: 'numeric'
     });
-    if (diffMin < 1) return translateMessage(language, 'phase4b.justNow');
+    if (diffMin < 1) return translateMessage(language, 'common.justNow');
     if (diffMin < 60) return relativeFormatter.format(-diffMin, 'minute');
     const diffHr = Math.floor(diffMin / 60);
     if (diffHr < 24) return relativeFormatter.format(-diffHr, 'hour');
@@ -150,7 +150,7 @@ export function VisionTextHistoryList({
         return (
             <EmptyState
                 icon={<FileImage />}
-                description={t('phase4b.imageToTextResultsWillAppearHere')}
+                description={t('common.imageToTextResultsWillAppearHere')}
                 className='min-h-[220px]'
             />
         );
@@ -247,7 +247,7 @@ export function VisionTextHistoryList({
                                 <p
                                     className='text-foreground line-clamp-2 text-xs leading-5 sm:text-sm'
                                     data-i18n-skip='true'>
-                                    {getSummary(item, t('phase4b.noTextResult'))}
+                                    {getSummary(item, t('history.noTextResult'))}
                                 </p>
                             </button>
 
@@ -260,9 +260,9 @@ export function VisionTextHistoryList({
                                         {workspaceLabel}
                                     </span>
                                 )}
-                                <span className='max-w-full truncate'>{item.model || t('phase4b.unknownModel')}</span>
+                                <span className='max-w-full truncate'>{item.model || t('history.unknownModel')}</span>
                                 <span>
-                                    {item.sourceImages.length} <LocalizedMessage id='phase4b.sourceImages' />
+                                    {item.sourceImages.length} <LocalizedMessage id='history.sourceImages' />
                                 </span>
                                 {usageLabel && <span>{usageLabel}</span>}
                                 <span
@@ -279,7 +279,7 @@ export function VisionTextHistoryList({
                                     onClick={() => onOpenViewer(item, 0)}
                                     className='h-7 rounded-lg px-2 text-xs whitespace-nowrap'>
                                     <FileImage className='mr-1 h-3.5 w-3.5' />
-                                    <LocalizedMessage id='phase4b.details' />
+                                    <LocalizedMessage id='common.details' />
                                 </Button>
                                 <Button
                                     type='button'
@@ -299,8 +299,8 @@ export function VisionTextHistoryList({
                                     size='sm'
                                     onClick={() => copyResult(item)}
                                     className='text-muted-foreground h-7 w-7 rounded-lg p-0'
-                                    title={copiedId === item.id ? t('share.shortLink.copied') : t('phase4b.copy')}
-                                    aria-label={copiedId === item.id ? t('share.shortLink.copied') : t('phase4b.copy')}>
+                                    title={copiedId === item.id ? t('share.shortLink.copied') : t('common.copy')}
+                                    aria-label={copiedId === item.id ? t('share.shortLink.copied') : t('common.copy')}>
                                     {copiedId === item.id ? (
                                         <Check className='h-3.5 w-3.5' />
                                     ) : (
@@ -314,16 +314,16 @@ export function VisionTextHistoryList({
                                     disabled={!reusablePrompt}
                                     onClick={() => onSendToGenerator(reusablePrompt)}
                                     className='text-muted-foreground h-7 w-7 rounded-lg p-0'
-                                    title={t('phase4b.sendToGenerator')}
-                                    aria-label={t('phase4b.sendToGenerator')}>
+                                    title={t('common.sendToGenerator')}
+                                    aria-label={t('common.sendToGenerator')}>
                                     <Send className='h-3.5 w-3.5' />
                                 </Button>
                                 {onSyncItem &&
                                     (isSynced ? (
                                         <span
                                             className='text-muted-foreground inline-flex h-7 w-7 items-center justify-center rounded-lg'
-                                            title={t('phase4b.syncedToCloudStorage')}
-                                            aria-label={t('phase4b.syncedToCloudStorage')}>
+                                            title={t('history.syncedToCloudStorage')}
+                                            aria-label={t('history.syncedToCloudStorage')}>
                                             <Cloud className='h-3.5 w-3.5 text-emerald-500' />
                                         </span>
                                     ) : (

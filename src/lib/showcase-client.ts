@@ -10,15 +10,11 @@ import {
     type ShowcaseCatalog,
     type ShowcaseTopic
 } from '@/lib/showcase';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 
-/** Legacy strict-v1 cache key kept for old clients and one-release migration. */
-export const SHOWCASE_CATALOG_CACHE_KEY = 'gpt-image-playground-showcase-catalog-v1';
-/** Extended wire contract cache must never share storage with strict-v1 responses. */
-export const SHOWCASE_CATALOG_EXTENDED_CACHE_KEY = 'gpt-image-playground-showcase-catalog-v2';
+export const SHOWCASE_CATALOG_CACHE_KEY = STORAGE_KEYS.showcaseCatalogCache;
 export const SHOWCASE_CATALOG_REQUEST_TIMEOUT_MS = 3_000;
 export const SHOWCASE_CATALOG_MAX_CACHE_BYTES = 2_000_000;
-
-export type ShowcaseCatalogCacheContract = 'legacy-v1' | 'extended-v2';
 
 export type ShowcaseCatalogSource = 'remote' | 'cache' | 'builtin';
 
@@ -30,9 +26,7 @@ export type ShowcaseCatalogLoadResult = {
 };
 
 export type ShowcaseCatalogCacheEnvelope = {
-    version: 1;
-    /** Missing on pre-v2.15.11 entries; those entries are sanitized and migrated to the extended cache. */
-    contract?: ShowcaseCatalogCacheContract;
+    version: 3;
     endpoint: string;
     cachedAt: number;
     etag: string | null;
@@ -40,10 +34,6 @@ export type ShowcaseCatalogCacheEnvelope = {
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-function cacheKeyForContract(contract: ShowcaseCatalogCacheContract): string {
-    return contract === 'extended-v2' ? SHOWCASE_CATALOG_EXTENDED_CACHE_KEY : SHOWCASE_CATALOG_CACHE_KEY;
-}
 
 export type LoadShowcaseCatalogOptions = {
     endpoint?: string | null;
@@ -105,23 +95,16 @@ export function resolveShowcaseCatalogEndpoint(config: AppConfig = loadConfig())
 
 export function readShowcaseCatalogCache(
     storage: StorageLike | null = getBrowserStorage(),
-    endpoint?: string | null,
-    contract: ShowcaseCatalogCacheContract = 'extended-v2'
+    endpoint?: string | null
 ): ShowcaseCatalogCacheEnvelope | null {
     if (!storage) return null;
 
     try {
-        const rawValue = storage.getItem(cacheKeyForContract(contract));
+        const rawValue = storage.getItem(SHOWCASE_CATALOG_CACHE_KEY);
         if (!rawValue || rawValue.length > SHOWCASE_CATALOG_MAX_CACHE_BYTES) return null;
         const parsed = JSON.parse(rawValue) as Partial<ShowcaseCatalogCacheEnvelope>;
-        const storedContract = parsed.contract;
-        const isUnversionedPreviousClientEntry = storedContract === undefined && contract === 'legacy-v1';
-        const normalizedContract: ShowcaseCatalogCacheContract = isUnversionedPreviousClientEntry
-            ? 'extended-v2'
-            : contract;
         if (
-            parsed.version !== 1 ||
-            (!isUnversionedPreviousClientEntry && storedContract !== contract) ||
+            parsed.version !== 3 ||
             typeof parsed.endpoint !== 'string' ||
             (endpoint !== undefined && parsed.endpoint !== endpoint) ||
             typeof parsed.cachedAt !== 'number' ||
@@ -133,14 +116,13 @@ export function readShowcaseCatalogCache(
         }
 
         const normalizedCatalog = normalizeShowcaseCatalog(parsed.catalog, {
-            allowUnsupportedRecipeVersions: normalizedContract === 'extended-v2',
-            allowExtendedTopicMetadata: normalizedContract === 'extended-v2'
+            allowUnsupportedRecipeVersions: true,
+            allowExtendedTopicMetadata: true
         });
         const catalog = normalizedCatalog ? resolveShowcaseCatalogMediaUrls(normalizedCatalog, parsed.endpoint) : null;
         if (!catalog) return null;
         return {
-            version: 1,
-            contract: normalizedContract,
+            version: 3,
             endpoint: parsed.endpoint,
             cachedAt: parsed.cachedAt,
             etag: parsed.etag ?? null,
@@ -156,17 +138,16 @@ export function writeShowcaseCatalogCache(
     storage: StorageLike | null = getBrowserStorage()
 ): boolean {
     if (!storage) return false;
-    const contract = envelope.contract ?? 'extended-v2';
     const catalog = normalizeShowcaseCatalog(envelope.catalog, {
-        allowUnsupportedRecipeVersions: contract === 'extended-v2',
-        allowExtendedTopicMetadata: contract === 'extended-v2'
+        allowUnsupportedRecipeVersions: true,
+        allowExtendedTopicMetadata: true
     });
     if (!catalog) return false;
 
     try {
-        const serialized = JSON.stringify({ ...envelope, version: 1, contract, catalog });
+        const serialized = JSON.stringify({ ...envelope, version: 3, catalog });
         if (serialized.length > SHOWCASE_CATALOG_MAX_CACHE_BYTES) return false;
-        storage.setItem(cacheKeyForContract(contract), serialized);
+        storage.setItem(SHOWCASE_CATALOG_CACHE_KEY, serialized);
         return true;
     } catch {
         return false;
@@ -176,7 +157,6 @@ export function writeShowcaseCatalogCache(
 export function clearShowcaseCatalogCache(storage: StorageLike | null = getBrowserStorage()): void {
     try {
         storage?.removeItem(SHOWCASE_CATALOG_CACHE_KEY);
-        storage?.removeItem(SHOWCASE_CATALOG_EXTENDED_CACHE_KEY);
     } catch {
         // Storage availability must never affect the workbench.
     }
@@ -190,12 +170,7 @@ export async function loadShowcaseCatalog(
     if (!endpoint) return createBuiltinResult(null);
 
     const storage = options.storage === undefined ? getBrowserStorage() : options.storage;
-    const extendedCache = readShowcaseCatalogCache(storage, endpoint, 'extended-v2');
-    const fallbackCache = extendedCache ? null : readShowcaseCatalogCache(storage, endpoint, 'legacy-v1');
-    const cached = extendedCache ?? fallbackCache;
-    if (!extendedCache && fallbackCache?.contract === 'extended-v2') {
-        writeShowcaseCatalogCache(fallbackCache, storage);
-    }
+    const cached = readShowcaseCatalogCache(storage, endpoint);
     const fetcher = options.fetcher ?? globalThis.fetch;
     if (typeof fetcher !== 'function') {
         return cached
@@ -234,8 +209,7 @@ export async function loadShowcaseCatalog(
 
         writeShowcaseCatalogCache(
             {
-                version: 1,
-                contract: 'extended-v2',
+                version: 3,
                 endpoint,
                 cachedAt: (options.now ?? Date.now)(),
                 etag: response.headers.get('etag'),

@@ -74,8 +74,24 @@ export function AccountTasksPage() {
     }, [errorMessage]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void accountFetch<{ tasks: AccountManagedTask[] }>('/api/account/tasks')
+            .then((result) => {
+                if (!cancelled) {
+                    setTasks(result.tasks);
+                    setError('');
+                }
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(errorMessage(nextError));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [errorMessage]);
 
     const control = async (task: AccountManagedTask, action: 'cancel' | 'retry') => {
         setActionTaskId(task.id);

@@ -142,4 +142,18 @@ describe('inspiration sites defaults', () => {
         expect(loaded.sites.find((site) => site.id === 'image-2-gallery')?.defaultOpenMode).toBe('drawer');
         expect(loaded.sites.find((site) => site.id === 'custom-site')?.defaultOpenMode).toBe('drawer');
     });
+
+    it('rejects same-origin, non-https, and credential-bearing URLs for inspiration iframes (M5)', async () => {
+        const { isSafeInspirationIframeUrl, validateInspirationUrl } = await import('./inspiration-sites');
+        expect(validateInspirationUrl('https://app.example.com/admin', 'https://app.example.com')).toBeNull();
+        expect(isSafeInspirationIframeUrl('https://app.example.com/', 'https://app.example.com')).toBe(false);
+        expect(validateInspirationUrl('http://external.example.com/', 'https://app.example.com')).toBeNull();
+        expect(
+            validateInspirationUrl('https://user:pass@external.example.com/', 'https://app.example.com')
+        ).toBeNull();
+        expect(validateInspirationUrl('https://dribbble.com/', 'https://app.example.com')).toBe(
+            'https://dribbble.com/'
+        );
+        expect(isSafeInspirationIframeUrl('https://dribbble.com/', 'https://app.example.com')).toBe(true);
+    });
 });

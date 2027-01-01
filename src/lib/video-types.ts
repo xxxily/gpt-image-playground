@@ -1,6 +1,12 @@
-import type { ProviderKind, ProviderProtocol } from '@/lib/provider-model-catalog';
+import {
+    PROVIDER_KINDS,
+    PROVIDER_PROTOCOLS,
+    type ProviderKind,
+    type ProviderProtocol
+} from '@/lib/provider-model-catalog';
 import type { ProviderUsage } from '@/lib/provider-types';
 import { normalizeHistoryWorkspaceId } from '@/lib/creative-workspace-history';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { WorkspaceScopedMetadata } from '@/types/creative-workspace';
 
 // ---------------------------------------------------------------------------
@@ -165,7 +171,7 @@ export type VideoHistoryMetadata = WorkspaceScopedMetadata & {
 // Storage keys & defaults
 // ---------------------------------------------------------------------------
 
-export const VIDEO_HISTORY_STORAGE_KEY = 'gpt-image-playground-video-history';
+export const VIDEO_HISTORY_STORAGE_KEY = STORAGE_KEYS.videoHistory;
 export const VIDEO_JOB_STORE_TABLE = 'videoJobs';
 export const VIDEO_BLOB_STORE_TABLE = 'videoBlobs';
 
@@ -513,13 +519,6 @@ export function normalizeVideoHistoryMetadata(value: unknown): VideoHistoryMetad
             : 'text-to-video';
 
     // providerKind
-    const PROVIDER_KINDS: readonly ProviderKind[] = [
-        'openai',
-        'openai-compatible',
-        'google-gemini',
-        'volcengine-ark',
-        'sensenova'
-    ];
     const rawProviderKind = value.providerKind;
     const providerKind: ProviderKind =
         typeof rawProviderKind === 'string' && (PROVIDER_KINDS as readonly string[]).includes(rawProviderKind)
@@ -527,16 +526,9 @@ export function normalizeVideoHistoryMetadata(value: unknown): VideoHistoryMetad
             : 'openai-compatible';
 
     // providerProtocol
-    const PROTOCOLS: readonly ProviderProtocol[] = [
-        'openai-responses',
-        'openai-chat-completions',
-        'openai-images',
-        'gemini-generate-content',
-        'ark-openai-compatible'
-    ];
     const rawProtocol = value.providerProtocol;
     const providerProtocol: ProviderProtocol =
-        typeof rawProtocol === 'string' && (PROTOCOLS as readonly string[]).includes(rawProtocol)
+        typeof rawProtocol === 'string' && (PROVIDER_PROTOCOLS as readonly string[]).includes(rawProtocol)
             ? (rawProtocol as ProviderProtocol)
             : 'openai-images';
 

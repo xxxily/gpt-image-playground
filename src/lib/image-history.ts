@@ -3,6 +3,7 @@ import { normalizeHistoryWorkspaceId } from '@/lib/creative-workspace-history';
 import { isImageModelId } from '@/lib/model-registry';
 import { normalizeShowcaseAttribution } from '@/lib/showcase';
 import { reportStorageQuotaIfApplicable } from '@/lib/storage-quota';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type {
     HistoryImage,
     HistoryImageSyncStatus,
@@ -14,7 +15,7 @@ import type {
     ImageStorageMode
 } from '@/types/history';
 
-export const IMAGE_HISTORY_STORAGE_KEY = 'openaiImageHistory';
+export const IMAGE_HISTORY_STORAGE_KEY = STORAGE_KEYS.imageHistory;
 
 export type ImageHistoryLoadResult = {
     history: HistoryMetadata[];

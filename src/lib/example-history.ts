@@ -1,7 +1,9 @@
 import type { GptImageModel } from '@/lib/cost-utils';
+import { DEFAULT_IMAGE_MODEL, GEMINI_NANO_BANANA_3_MODEL, SEEDREAM_5_5_MODEL } from '@/lib/model-registry';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { HistoryImage, HistoryMetadata } from '@/types/history';
 
-export const EXAMPLE_HISTORY_HIDDEN_STORAGE_KEY = 'gpt-image-playground-hidden-example-history-v1';
+export const EXAMPLE_HISTORY_HIDDEN_STORAGE_KEY = STORAGE_KEYS.hiddenExampleHistory;
 
 export type ExampleHistoryMode = 'auto' | 'empty' | 'off';
 
@@ -146,7 +148,7 @@ export const EXAMPLE_HISTORY: ExampleHistoryMetadata[] = [
         mode: 'generate',
         costDetails: null,
         output_format: 'webp',
-        model: 'gpt-image-2' as GptImageModel
+        model: DEFAULT_IMAGE_MODEL as GptImageModel
     },
     {
         isExample: true,
@@ -162,7 +164,7 @@ export const EXAMPLE_HISTORY: ExampleHistoryMetadata[] = [
         mode: 'generate',
         costDetails: null,
         output_format: 'webp',
-        model: 'gpt-image-2' as GptImageModel
+        model: GEMINI_NANO_BANANA_3_MODEL as GptImageModel
     },
     {
         isExample: true,
@@ -178,7 +180,7 @@ export const EXAMPLE_HISTORY: ExampleHistoryMetadata[] = [
         mode: 'generate',
         costDetails: null,
         output_format: 'webp',
-        model: 'gpt-image-2' as GptImageModel
+        model: SEEDREAM_5_5_MODEL as GptImageModel
     },
     {
         isExample: true,
@@ -198,6 +200,6 @@ export const EXAMPLE_HISTORY: ExampleHistoryMetadata[] = [
         mode: 'generate',
         costDetails: null,
         output_format: 'webp',
-        model: 'gpt-image-2' as GptImageModel
+        model: DEFAULT_IMAGE_MODEL as GptImageModel
     }
 ];

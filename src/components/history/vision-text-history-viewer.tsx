@@ -51,13 +51,13 @@ function formatUsage(usage: ProviderUsage | undefined, t: TranslateFn): string |
     const imageTokens = usage?.input_tokens_details?.image_tokens;
     const outputTokens = usage?.output_tokens;
     if (typeof textTokens === 'number') {
-        parts.push(t('phase4b.usageTextTokens', { count: textTokens.toLocaleString() }));
+        parts.push(t('history.usageTextTokens', { count: textTokens.toLocaleString() }));
     }
     if (typeof imageTokens === 'number') {
-        parts.push(t('phase4b.usageImageTokens', { count: imageTokens.toLocaleString() }));
+        parts.push(t('history.usageImageTokens', { count: imageTokens.toLocaleString() }));
     }
     if (typeof outputTokens === 'number') {
-        parts.push(t('phase4b.usageOutputTokens', { count: outputTokens.toLocaleString() }));
+        parts.push(t('history.usageOutputTokens', { count: outputTokens.toLocaleString() }));
     }
     return parts.length > 0 ? parts.join(' / ') : null;
 }
@@ -83,18 +83,18 @@ function StructuredResultFields({ structured }: { structured: ImageToTextStructu
 
     return (
         <div className='grid gap-2 sm:grid-cols-2'>
-            <StructuredField label={t('phase4b.mainPrompt')} value={structured.prompt} />
+            <StructuredField label={t('history.mainPrompt')} value={structured.prompt} />
             <StructuredField label={t('video.params.negativePrompt.label')} value={structured.negativePrompt} />
-            <StructuredField label={t('phase4b.styleTags')} value={structured.styleTags} />
-            <StructuredField label={t('phase4b.subject')} value={structured.subject} />
-            <StructuredField label={t('phase4b.composition')} value={structured.composition} />
-            <StructuredField label={t('phase4b.lighting')} value={structured.lighting} />
-            <StructuredField label={t('phase4b.colors')} value={structured.colorPalette} />
-            <StructuredField label={t('phase4b.materials')} value={structured.materials} />
-            <StructuredField label={t('phase4b.textRecognition')} value={structured.textInImage} />
-            <StructuredField label={t('phase4b.aspectRatioSuggestion')} value={structured.aspectRatioRecommendation} />
-            <StructuredField label={t('phase4b.generationNotes')} value={structured.generationNotes} />
-            <StructuredField label={t('phase4b.warnings')} value={structured.warnings} />
+            <StructuredField label={t('history.styleTags')} value={structured.styleTags} />
+            <StructuredField label={t('history.subject')} value={structured.subject} />
+            <StructuredField label={t('history.composition')} value={structured.composition} />
+            <StructuredField label={t('history.lighting')} value={structured.lighting} />
+            <StructuredField label={t('history.colors')} value={structured.colorPalette} />
+            <StructuredField label={t('history.materials')} value={structured.materials} />
+            <StructuredField label={t('history.textRecognition')} value={structured.textInImage} />
+            <StructuredField label={t('history.aspectRatioSuggestion')} value={structured.aspectRatioRecommendation} />
+            <StructuredField label={t('history.generationNotes')} value={structured.generationNotes} />
+            <StructuredField label={t('history.warnings')} value={structured.warnings} />
         </div>
     );
 }
@@ -153,14 +153,25 @@ export function VisionTextHistoryViewer({
     onAppendPrompt
 }: VisionTextHistoryViewerProps) {
     const { formatDateTime, t } = useAppLanguage();
-    const [selectedIndex, setSelectedIndex] = React.useState(0);
-    const [copied, setCopied] = React.useState<'full' | 'prompt' | null>(null);
+    const clampedInitialIndex = item
+        ? Math.min(Math.max(0, initialSourceImageIndex), Math.max(0, item.sourceImages.length - 1))
+        : 0;
+    const sessionKey = open && item ? `${item.id}:${clampedInitialIndex}` : '';
+    const [selectionOverride, setSelectionOverride] = React.useState<{ key: string; index: number } | null>(null);
+    const [copiedState, setCopiedState] = React.useState<{ key: string; kind: 'full' | 'prompt' } | null>(null);
 
-    React.useEffect(() => {
-        if (!open || !item) return;
-        setSelectedIndex(Math.min(Math.max(0, initialSourceImageIndex), Math.max(0, item.sourceImages.length - 1)));
-        setCopied(null);
-    }, [initialSourceImageIndex, item, open]);
+    const selectedIndex =
+        selectionOverride && selectionOverride.key === sessionKey
+            ? Math.min(Math.max(0, selectionOverride.index), Math.max(0, (item?.sourceImages.length ?? 1) - 1))
+            : clampedInitialIndex;
+    const copied = copiedState && copiedState.key === sessionKey ? copiedState.kind : null;
+
+    const handleSelectIndex = React.useCallback(
+        (index: number) => {
+            setSelectionOverride({ key: sessionKey, index });
+        },
+        [sessionKey]
+    );
 
     const selectedSource = item?.sourceImages[selectedIndex] ?? item?.sourceImages[0];
     const selectedDirectSrc = selectedSource ? getSourceImageSrc(selectedSource) : undefined;
@@ -174,16 +185,22 @@ export function VisionTextHistoryViewer({
 
     const copyFullText = async () => {
         await copyTextToClipboard(item.resultText);
-        setCopied('full');
-        window.setTimeout(() => setCopied(null), 1200);
+        setCopiedState({ key: sessionKey, kind: 'full' });
+        window.setTimeout(
+            () => setCopiedState((prev) => (prev?.key === sessionKey && prev.kind === 'full' ? null : prev)),
+            1200
+        );
     };
 
     const copyMainPrompt = async () => {
         const prompt = item.structuredResult?.prompt?.trim();
         if (!prompt) return;
         await copyTextToClipboard(prompt);
-        setCopied('prompt');
-        window.setTimeout(() => setCopied(null), 1200);
+        setCopiedState({ key: sessionKey, kind: 'prompt' });
+        window.setTimeout(
+            () => setCopiedState((prev) => (prev?.key === sessionKey && prev.kind === 'prompt' ? null : prev)),
+            1200
+        );
     };
 
     return (
@@ -195,10 +212,10 @@ export function VisionTextHistoryViewer({
             <DialogContent className='border-border bg-background text-foreground fixed top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none border-0 p-0 shadow-none sm:top-[50%] sm:left-[50%] sm:h-[92vh] sm:max-h-[92vh] sm:w-[calc(100vw-1.5rem)] sm:max-w-6xl sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:shadow-lg [&>button:last-child]:top-[max(0.375rem,env(safe-area-inset-top))] [&>button:last-child]:z-20 sm:[&>button:last-child]:top-3 sm:[&>button:last-child]:right-3'>
                 <DialogHeader className='border-border min-h-14 shrink-0 justify-center border-b px-4 py-2 pr-16 text-left sm:px-5'>
                     <DialogTitle className='text-base leading-tight sm:text-lg'>
-                        <LocalizedMessage id='phase4b.imageToTextHistoryDetails' />
+                        <LocalizedMessage id='history.imageToTextHistoryDetails' />
                     </DialogTitle>
                     <DialogDescription className='sr-only'>
-                        <LocalizedMessage id='phase4b.viewSourceImagesAndImageToTextResult' />
+                        <LocalizedMessage id='history.viewSourceImagesAndImageToTextResult' />
                     </DialogDescription>
                 </DialogHeader>
 
@@ -209,7 +226,7 @@ export function VisionTextHistoryViewer({
                                 <div className='relative h-full w-full'>
                                     <Image
                                         src={selectedSrc}
-                                        alt={selectedSource?.filename ?? t('phase4b.sourceImage')}
+                                        alt={selectedSource?.filename ?? t('history.sourceImage')}
                                         fill
                                         className='object-contain'
                                         sizes='(min-width: 1024px) 58vw, 100vw'
@@ -237,7 +254,7 @@ export function VisionTextHistoryViewer({
                                         index={index}
                                         selected={selectedIndex === index}
                                         getSourceImageSrc={getSourceImageSrc}
-                                        onSelect={setSelectedIndex}
+                                        onSelect={handleSelectIndex}
                                     />
                                 ))}
                             </div>
@@ -256,7 +273,7 @@ export function VisionTextHistoryViewer({
                                 <p className='text-muted-foreground text-xs'>
                                     <LocalizedMessage id='video.history.detail.model' />
                                 </p>
-                                <p className='truncate font-medium'>{item.model || t('phase4b.unknownModel')}</p>
+                                <p className='truncate font-medium'>{item.model || t('history.unknownModel')}</p>
                             </div>
                             <div>
                                 <p className='text-muted-foreground text-xs'>
@@ -268,23 +285,23 @@ export function VisionTextHistoryViewer({
                             </div>
                             <div>
                                 <p className='text-muted-foreground text-xs'>
-                                    <LocalizedMessage id='phase4b.durationSourceImages' />
+                                    <LocalizedMessage id='history.durationSourceImages' />
                                 </p>
                                 <p className='font-medium'>
                                     {formatDuration(item.durationMs)} / {item.sourceImages.length}{' '}
-                                    <LocalizedMessage id='phase4b.images' />
+                                    <LocalizedMessage id='history.images' />
                                 </p>
                             </div>
                             <div>
                                 <p className='text-muted-foreground text-xs'>
-                                    <LocalizedMessage id='phase4b.detail' />
+                                    <LocalizedMessage id='history.detail' />
                                 </p>
                                 <p className='font-medium'>{VISION_TEXT_DETAIL_LABELS[item.detail]}</p>
                             </div>
                             {usageLabel && (
                                 <div>
                                     <p className='text-muted-foreground text-xs'>
-                                        <LocalizedMessage id='phase4b.usage' />
+                                        <LocalizedMessage id='history.usage' />
                                     </p>
                                     <p className='font-medium'>{usageLabel}</p>
                                 </div>
@@ -294,7 +311,7 @@ export function VisionTextHistoryViewer({
                         {item.prompt && (
                             <div className='border-border bg-muted/35 mb-4 rounded-lg border p-3'>
                                 <p className='text-foreground/75 mb-1 text-xs font-medium'>
-                                    <LocalizedMessage id='phase4b.userInstructions' />
+                                    <LocalizedMessage id='history.userInstructions' />
                                 </p>
                                 <p
                                     className='text-muted-foreground text-sm leading-5 whitespace-pre-wrap'
@@ -306,10 +323,10 @@ export function VisionTextHistoryViewer({
 
                         <div className='border-border bg-background/70 mb-4 max-h-[32dvh] overflow-auto rounded-lg border p-3 lg:max-h-[34vh]'>
                             <p className='text-foreground/75 mb-2 text-xs font-medium'>
-                                <LocalizedMessage id='phase4b.fullResult' />
+                                <LocalizedMessage id='history.fullResult' />
                             </p>
                             <pre className='text-foreground/90 text-sm leading-6 break-words whitespace-pre-wrap'>
-                                {item.resultText || t('phase4b.noTextResult')}
+                                {item.resultText || t('history.noTextResult')}
                             </pre>
                         </div>
 
@@ -330,7 +347,7 @@ export function VisionTextHistoryViewer({
                             ) : (
                                 <Clipboard className='mr-2 h-4 w-4' />
                             )}
-                            {copied === 'full' ? t('share.shortLink.copied') : t('phase4b.copyFullText')}
+                            {copied === 'full' ? t('share.shortLink.copied') : t('history.copyFullText')}
                         </Button>
                         {item.structuredResult?.prompt?.trim() && (
                             <Button
@@ -344,7 +361,7 @@ export function VisionTextHistoryViewer({
                                 ) : (
                                     <Clipboard className='mr-2 h-4 w-4' />
                                 )}
-                                {copied === 'prompt' ? t('share.shortLink.copied') : t('phase4b.copyMainPrompt')}
+                                {copied === 'prompt' ? t('share.shortLink.copied') : t('history.copyMainPrompt')}
                             </Button>
                         )}
                         <Button
@@ -355,7 +372,7 @@ export function VisionTextHistoryViewer({
                             onClick={() => onReplacePrompt(reusablePrompt)}
                             className='w-full justify-center sm:w-auto'>
                             <Replace className='mr-2 h-4 w-4' />
-                            <LocalizedMessage id='phase4b.replacePrompt' />
+                            <LocalizedMessage id='history.replacePrompt' />
                         </Button>
                         <Button
                             type='button'
@@ -365,7 +382,7 @@ export function VisionTextHistoryViewer({
                             onClick={() => onAppendPrompt(reusablePrompt)}
                             className='w-full justify-center sm:w-auto'>
                             <Plus className='mr-2 h-4 w-4' />
-                            <LocalizedMessage id='phase4b.appendPrompt' />
+                            <LocalizedMessage id='history.appendPrompt' />
                         </Button>
                     </div>
                     <div className='grid grid-cols-2 gap-2 sm:flex sm:flex-wrap'>
@@ -376,7 +393,7 @@ export function VisionTextHistoryViewer({
                             onClick={() => onRestore(item)}
                             className='w-full justify-center sm:w-auto'>
                             <Undo2 className='mr-2 h-4 w-4' />
-                            <LocalizedMessage id='phase4b.restoreToImageToText' />
+                            <LocalizedMessage id='history.restoreToImageToText' />
                         </Button>
                         <Button
                             type='button'
@@ -385,7 +402,7 @@ export function VisionTextHistoryViewer({
                             onClick={() => onSendToGenerator(reusablePrompt)}
                             className='w-full justify-center sm:w-auto'>
                             <Send className='mr-2 h-4 w-4' />
-                            <LocalizedMessage id='phase4b.sendToGenerator' />
+                            <LocalizedMessage id='common.sendToGenerator' />
                         </Button>
                     </div>
                 </DialogFooter>

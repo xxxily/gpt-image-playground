@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { generateId } from '@/lib/id';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type {
     AssetLibraryBlobRecord,
     AssetLibraryCategory,
@@ -9,7 +10,7 @@ import type {
     AssetLibraryKind
 } from '@/types/asset-library';
 
-const CUSTOM_CATEGORIES_STORAGE_KEY = 'gpt-image-playground-asset-library-custom-categories';
+const CUSTOM_CATEGORIES_STORAGE_KEY = STORAGE_KEYS.assetLibraryCustomCategories;
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ico', 'tif', 'tiff']);
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v', 'avi', 'mkv']);

@@ -16,16 +16,16 @@ export default async function AdminLoginPage() {
         <main className='bg-background min-h-screen px-4 py-10'>
             <div className='mx-auto flex min-h-[calc(100vh-5rem)] w-full max-w-lg flex-col justify-center'>
                 <Heading level={1} size='section'>
-                    <LocalizedMessage id='phase4b.adminLogin' />
+                    <LocalizedMessage id='admin.auth.adminLogin' />
                 </Heading>
                 <p className='text-muted-foreground mt-2 text-sm'>
-                    <LocalizedMessage id='phase4b.signInWithADedicatedAdminAccountThis' />
+                    <LocalizedMessage id='admin.auth.signInWithADedicatedAdminAccountThis' />
                 </p>
                 <AdminAuthForm
                     mode='login'
                     actionUrl='/api/admin/login'
-                    submitLabelId='phase4b.adminLoginSubmit'
-                    hintId='phase4b.adminLoginHint'
+                    submitLabelId='admin.auth.adminLoginSubmit'
+                    hintId='admin.auth.adminLoginHint'
                     className='mt-8'
                 />
             </div>

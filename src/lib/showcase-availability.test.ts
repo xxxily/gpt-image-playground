@@ -21,9 +21,8 @@ describe('showcase topic availability', () => {
     it('is ready when the current compatible provider has a credential', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            openaiApiKey: 'configured-for-test',
-            providerInstances: DEFAULT_CONFIG.providerInstances.map((instance) =>
-                instance.type === 'openai' ? { ...instance, apiKey: 'configured-for-test' } : instance
+            providerEndpoints: DEFAULT_CONFIG.providerEndpoints.map((endpoint) =>
+                endpoint.id === 'openai:default' ? { ...endpoint, apiKey: 'configured-for-test' } : endpoint
             )
         };
         expect(
@@ -36,21 +35,20 @@ describe('showcase topic availability', () => {
         ).toBe('ready');
     });
 
-    it('uses the provider instance selected in the current form preferences', () => {
+    it('uses the provider endpoint selected in the current form preferences', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            providerInstances: DEFAULT_CONFIG.providerInstances.map((instance) =>
-                instance.type === 'openai'
-                    ? { ...instance, apiKey: '' }
-                    : instance
-            ).concat({
-                id: 'openai:team',
-                type: 'openai' as const,
-                name: 'Team endpoint',
-                apiKey: 'configured-for-test',
-                apiBaseUrl: 'https://api.example.com/v1',
-                models: []
-            })
+            providerEndpoints: DEFAULT_CONFIG.providerEndpoints
+                .map((endpoint) => (endpoint.id === 'openai:default' ? { ...endpoint, apiKey: '' } : endpoint))
+                .concat({
+                    id: 'openai:team',
+                    provider: 'openai-compatible' as const,
+                    name: 'Team endpoint',
+                    apiKey: 'configured-for-test',
+                    apiBaseUrl: 'https://api.example.com/v1',
+                    protocol: 'openai-images' as const,
+                    enabled: true
+                })
         };
         expect(
             getShowcaseTopicAvailability(DEFAULT_SHOWCASE_CATALOG, topic, config, {
@@ -60,16 +58,17 @@ describe('showcase topic availability', () => {
         ).toBe('ready');
     });
 
-    it('detects a configured compatible instance even when it is not currently selected', () => {
+    it('detects a configured compatible endpoint even when it is not currently selected', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            providerInstances: DEFAULT_CONFIG.providerInstances.concat({
+            providerEndpoints: DEFAULT_CONFIG.providerEndpoints.concat({
                 id: 'openai:team',
-                type: 'openai' as const,
+                provider: 'openai-compatible' as const,
                 name: 'Team endpoint',
                 apiKey: 'configured-for-test',
                 apiBaseUrl: 'https://api.example.com/v1',
-                models: []
+                protocol: 'openai-images' as const,
+                enabled: true
             })
         };
         expect(

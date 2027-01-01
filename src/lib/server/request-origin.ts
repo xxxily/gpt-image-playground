@@ -7,6 +7,11 @@ export function firstHeaderValue(value: string | null): string {
     return value?.split(',')[0]?.trim() || '';
 }
 
+export function isTrustProxyHeadersEnabled(env: EnvLike = process.env): boolean {
+    const normalized = env.TRUST_PROXY_HEADERS?.trim().toLowerCase();
+    return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on';
+}
+
 export function normalizeOrigin(value: string | null | undefined): string | null {
     const trimmed = value?.trim();
     if (!trimmed) return null;
@@ -54,7 +59,7 @@ function normalizeHeaderProto(value: string | null): 'http' | 'https' | null {
 function getRequestUrlProtocol(requestUrl: string): 'http' | 'https' | null {
     try {
         const protocol = new URL(requestUrl).protocol;
-        return protocol === 'http:' || protocol === 'https:' ? protocol.slice(0, -1) as 'http' | 'https' : null;
+        return protocol === 'http:' || protocol === 'https:' ? (protocol.slice(0, -1) as 'http' | 'https') : null;
     } catch {
         return null;
     }
@@ -73,7 +78,33 @@ function isLoopbackHost(host: string): boolean {
     return hostname === 'localhost' || hostname === '::1' || hostname.startsWith('127.');
 }
 
-export function getForwardedRequestOrigin(headers: Headers, requestUrl?: string): string | null {
+export function isLoopbackOrigin(origin: string): boolean {
+    try {
+        return isLoopbackHost(new URL(origin).host);
+    } catch {
+        return false;
+    }
+}
+
+export function getConfiguredSiteOrigins(env: EnvLike = process.env): string[] {
+    return parseConfiguredOrigins([
+        env.PUBLIC_ALLOWED_ORIGINS,
+        env.NEXT_PUBLIC_SITE_URL,
+        env.NEXT_PUBLIC_APP_URL,
+        env.AUTH_BASE_URL,
+        env.AUTH_TRUSTED_ORIGINS
+    ]);
+}
+
+export function getForwardedRequestOrigin(
+    headers: Headers,
+    requestUrl?: string,
+    env: EnvLike = process.env
+): string | null {
+    if (!isTrustProxyHeadersEnabled(env)) {
+        return null;
+    }
+
     const host = normalizeHeaderHost(headers.get('x-forwarded-host')) || normalizeHeaderHost(headers.get('host'));
     if (!host) return null;
 
@@ -83,22 +114,95 @@ export function getForwardedRequestOrigin(headers: Headers, requestUrl?: string)
         normalizeHeaderProto(headers.get('x-forwarded-proto')) ||
         (requestUrlHost === host ? requestUrlProtocol : null) ||
         (isLoopbackHost(host) ? requestUrlProtocol || 'http' : 'https');
-    return normalizeOrigin(`${proto}://${host}`);
+    const candidate = normalizeOrigin(`${proto}://${host}`);
+    if (!candidate) return null;
+
+    const configured = getConfiguredSiteOrigins(env);
+    if (configured.length > 0 && !configured.includes(candidate)) {
+        if (env.NODE_ENV !== 'production' && isLoopbackOrigin(candidate)) {
+            return candidate;
+        }
+        return null;
+    }
+    return candidate;
 }
 
-export function getRequestPublicOrigin(request: Request): string {
-    return getForwardedRequestOrigin(request.headers, request.url) || normalizeOrigin(request.url) || DEFAULT_LOCAL_ORIGIN;
+export function getTrustedMutationOrigins(
+    request: Request,
+    extraOrigins: string[] = [],
+    env: EnvLike = process.env
+): Set<string> {
+    const configured = getConfiguredSiteOrigins(env);
+    const normalizedExtra = parseConfiguredOrigins(extraOrigins);
+    const allowed = new Set<string>([...configured, ...normalizedExtra]);
+    const isProduction = env.NODE_ENV === 'production';
+
+    const requestUrlOrigin = normalizeOrigin(request.url);
+    if (requestUrlOrigin) {
+        if (allowed.has(requestUrlOrigin) || configured.length === 0 || (!isProduction && isLoopbackOrigin(requestUrlOrigin))) {
+            allowed.add(requestUrlOrigin);
+        }
+    }
+
+    // Never reflect untrusted X-Forwarded-Host into the allow-list:
+    // even when TRUST_PROXY_HEADERS=true, only loopback in non-production or already allow-listed origins qualify.
+    if (isTrustProxyHeadersEnabled(env)) {
+        const forwarded = getForwardedRequestOrigin(request.headers, request.url, env);
+        if (forwarded && (allowed.has(forwarded) || (!isProduction && isLoopbackOrigin(forwarded)))) {
+            allowed.add(forwarded);
+        }
+    }
+
+    return allowed;
 }
 
-export function getHeadersPublicOrigin(headers: Headers, fallbackOrigin = DEFAULT_LOCAL_ORIGIN): string {
-    return getForwardedRequestOrigin(headers) || normalizeOrigin(headers.get('origin')) || normalizeOrigin(headers.get('referer')) || fallbackOrigin;
+export function getRequestPublicOrigin(request: Request, env: EnvLike = process.env): string {
+    const configured = getConfiguredSiteOrigins(env);
+    if (isTrustProxyHeadersEnabled(env)) {
+        const forwarded = getForwardedRequestOrigin(request.headers, request.url, env);
+        if (forwarded && (configured.length === 0 || configured.includes(forwarded))) {
+            return forwarded;
+        }
+    }
+
+    const requestOrigin = normalizeOrigin(request.url);
+    if (requestOrigin) {
+        if (configured.length === 0 || configured.includes(requestOrigin)) {
+            return requestOrigin;
+        }
+        if (configured.length > 0) {
+            return configured[0];
+        }
+    }
+
+    return configured[0] || DEFAULT_LOCAL_ORIGIN;
 }
 
-export function getConfiguredSiteOrigins(env: EnvLike = process.env): string[] {
-    return parseConfiguredOrigins([
-        env.NEXT_PUBLIC_SITE_URL,
-        env.NEXT_PUBLIC_APP_URL,
-        env.AUTH_BASE_URL,
-        env.AUTH_TRUSTED_ORIGINS
-    ]);
+export function getHeadersPublicOrigin(
+    headers: Headers,
+    fallbackOrigin = DEFAULT_LOCAL_ORIGIN,
+    env: EnvLike = process.env
+): string {
+    const configured = getConfiguredSiteOrigins(env);
+    if (isTrustProxyHeadersEnabled(env)) {
+        const forwarded = getForwardedRequestOrigin(headers, undefined, env);
+        if (forwarded && (configured.length === 0 || configured.includes(forwarded))) {
+            return forwarded;
+        }
+    }
+
+    const host = normalizeHeaderHost(headers.get('host'));
+    if (host) {
+        const hostOrigin = normalizeOrigin(`${isLoopbackHost(host) ? 'http' : 'https'}://${host}`);
+        if (
+            hostOrigin &&
+            (configured.length === 0 ||
+                configured.includes(hostOrigin) ||
+                (env.NODE_ENV !== 'production' && isLoopbackOrigin(hostOrigin)))
+        ) {
+            return hostOrigin;
+        }
+    }
+
+    return configured[0] || fallbackOrigin;
 }

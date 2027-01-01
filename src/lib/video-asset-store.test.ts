@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VideoBlobRecord } from '@/lib/db';
 
-vi.mock('@/lib/desktop-runtime', () => ({
-    isTauriDesktop: vi.fn(() => false),
-    invokeDesktopCommand: vi.fn()
-}));
-
 const videoBlobsTable = vi.hoisted(() => {
     type VideoBlobsTableStub = {
         records: Map<string, VideoBlobRecord>;
@@ -49,8 +44,6 @@ import {
     type PersistVideoAssetOptions
 } from './video-asset-store';
 
-import { isTauriDesktop, invokeDesktopCommand } from '@/lib/desktop-runtime';
-
 function makeBlob(content: string, type = 'video/mp4'): Blob {
     return new Blob([content], { type });
 }
@@ -63,8 +56,8 @@ function makeVideoHistoryRef(overrides: Partial<VideoHistoryMetadata> = {}): Vid
         prompt: 'test prompt',
         providerEndpointId: 'ep:openai:default',
         providerKind: 'openai',
-        providerProtocol: 'openai-images',
-        rawModelId: 'gpt-image-1',
+        providerProtocol: 'openai-videos',
+        rawModelId: 'video-gen-v1',
         sourceAssets: [],
         resultAssets: [],
         job: {
@@ -90,8 +83,6 @@ function makeResultAssetRef(overrides: Partial<VideoResultAssetRef> = {}): Video
 
 beforeEach(() => {
     videoBlobsTable.records.clear();
-    vi.mocked(isTauriDesktop).mockReturnValue(false);
-    vi.mocked(invokeDesktopCommand).mockReset();
 });
 
 afterEach(() => {
@@ -99,7 +90,7 @@ afterEach(() => {
 });
 
 describe('persistVideoAsset', () => {
-    it('writes to IndexedDB on web, computes sha256, returns shape', async () => {
+    it('writes to IndexedDB uniformly (Web and Desktop), computes sha256, and returns indexeddb mode', async () => {
         const blob = makeBlob('test video content');
         const result = await persistVideoAsset(blob, 'video');
 
@@ -218,14 +209,18 @@ describe('getVideoAssetReferenceCounts', () => {
         const history: VideoHistoryMetadata[] = [
             makeVideoHistoryRef({
                 id: 'h1',
-                sourceAssets: [{ filename: 'shared.png', role: 'start_frame', storageModeUsed: 'indexeddb', source: 'uploaded' }],
+                sourceAssets: [
+                    { filename: 'shared.png', role: 'start_frame', storageModeUsed: 'indexeddb', source: 'uploaded' }
+                ],
                 resultAssets: [
                     { filename: 'vid1.mp4', kind: 'video', mimeType: 'video/mp4', storageModeUsed: 'indexeddb' }
                 ]
             }),
             makeVideoHistoryRef({
                 id: 'h2',
-                sourceAssets: [{ filename: 'shared.png', role: 'reference', storageModeUsed: 'indexeddb', source: 'uploaded' }],
+                sourceAssets: [
+                    { filename: 'shared.png', role: 'reference', storageModeUsed: 'indexeddb', source: 'uploaded' }
+                ],
                 resultAssets: [
                     { filename: 'vid2.mp4', kind: 'video', mimeType: 'video/mp4', storageModeUsed: 'indexeddb' }
                 ]

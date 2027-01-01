@@ -1,15 +1,15 @@
 import type { AppLanguage } from '@/lib/i18n/language';
 import {
-    GEMINI_NANO_BANANA_2_MODEL,
     getImageModel,
     type ImageModelDefinition,
     type ImageModelId,
     type ImageProviderId,
     type StoredCustomImageModel
 } from '@/lib/model-registry';
+import { resolveModelSpec } from '@/lib/models';
 import {
-    GEMINI_SIZE_OPTIONS,
     SENSENOVA_SIZE_OPTIONS,
+    getGeminiSizeOptions,
     getSeedreamSizeOptions,
     type ProviderSizeOption
 } from '@/lib/provider-advanced-options';
@@ -47,7 +47,7 @@ export type ScenarioSizeCategory =
     | 'brand'
     | 'appStore';
 
-export type ScenarioSizeTier = '512' | '1K' | '2K' | '3K' | '4K';
+export type ScenarioSizeTier = '512' | '1K' | '1.5K' | '2K' | '3K' | '4K' | '8K';
 
 export type ScenarioSizeAdapterKind = 'customPixels' | 'enumeratedPixels' | 'fixedPreset';
 export type ScenarioSizeMatchQuality = 'exact' | 'near' | 'fallback' | 'unavailable';
@@ -535,12 +535,14 @@ export const SCENARIO_IMAGE_SIZE_SOURCES: readonly ScenarioImageSizeSource[] = [
 const GPT_TIER_LONG_EDGE: Record<ScenarioSizeTier, number> = {
     '512': 1024,
     '1K': 1280,
+    '1.5K': 1664,
     '2K': 2048,
     '3K': 3072,
-    '4K': 3840
+    '4K': 3840,
+    '8K': 3840
 };
 
-const TIER_ORDER: readonly ScenarioSizeTier[] = ['512', '1K', '2K', '3K', '4K'];
+const TIER_ORDER: readonly ScenarioSizeTier[] = ['512', '1K', '1.5K', '2K', '3K', '4K', '8K'];
 const GPT_IMAGE_2_SCENARIO_TIERS: readonly OpenAIImageSizeTier[] = ['1K', '2K', '3K', '4K'];
 const BASE_RATIO_LABELS: readonly string[] = [
     '1:1',
@@ -672,7 +674,13 @@ function gptImage2Adapter(model: ImageModelDefinition): ScenarioSizeAdapter {
         tiers: ['1K', '2K', '3K', '4K'],
         validate,
         resolve: (source, request) => {
-            const tier = request?.preferredTier && request.preferredTier !== '512' ? request.preferredTier : '2K';
+            const tier: ScenarioSizeTier =
+                request?.preferredTier === '1K' ||
+                request?.preferredTier === '2K' ||
+                request?.preferredTier === '3K' ||
+                request?.preferredTier === '4K'
+                    ? request.preferredTier
+                    : '2K';
             const candidate = findGptImage2Candidate(source, tier);
             if (!candidate) {
                 return request?.includeUnavailable
@@ -859,17 +867,30 @@ export function getScenarioSizeAdapter(
     customModels: readonly StoredCustomImageModel[] = []
 ): ScenarioSizeAdapter | null {
     const model = getImageModel(modelId, customModels);
-    if (model.id === 'gpt-image-2' || (model.provider === 'openai' && model.supportsCustomSize)) {
+    const spec = resolveModelSpec(model.id);
+    if (
+        spec?.image?.sizePolicy.kind === 'custom-bounds' ||
+        model.id === 'gpt-image-2' ||
+        (model.provider === 'openai' && model.supportsCustomSize)
+    ) {
         return gptImage2Adapter(model);
     }
-    if (model.id === GEMINI_NANO_BANANA_2_MODEL || model.provider === 'google') {
-        return enumeratedAdapter(model, 'gemini-nano-banana-2-enumerated-pixels', GEMINI_SIZE_OPTIONS, '2K');
+    if (model.provider === 'google') {
+        const defaultTier =
+            spec?.image?.sizePolicy.kind === 'aspect-and-tier'
+                ? (spec.image.sizePolicy.defaultTier as ScenarioSizeTier)
+                : '2K';
+        return enumeratedAdapter(model, 'gemini-enumerated-pixels', getGeminiSizeOptions(model.id), defaultTier);
     }
     if (model.provider === 'sensenova') {
         return enumeratedAdapter(model, 'sensenova-enumerated-pixels', SENSENOVA_SIZE_OPTIONS, '2K');
     }
     if (model.provider === 'seedream') {
-        return enumeratedAdapter(model, 'seedream-enumerated-pixels', getSeedreamSizeOptions(model.id), '2K');
+        const defaultTier =
+            spec?.image?.sizePolicy.kind === 'aspect-and-tier'
+                ? (spec.image.sizePolicy.defaultTier as ScenarioSizeTier)
+                : '2K';
+        return enumeratedAdapter(model, 'seedream-enumerated-pixels', getSeedreamSizeOptions(model.id), defaultTier);
     }
     return fixedPresetAdapter(model);
 }

@@ -1,17 +1,45 @@
 import {
-    getFirstImageModelForProvider,
-    getImageModelProviderGroups,
-    getImageModel,
-    getModelProvider,
-    normalizeCustomImageModels,
+    DEFAULT_IMAGE_MODEL,
     GEMINI_NANO_BANANA_2_MODEL,
-    SEEDREAM_5_MODEL,
+    GEMINI_NANO_BANANA_3_MODEL,
+    GEMINI_NANO_BANANA_PRO_MODEL,
+    SEEDREAM_5_5_MODEL,
     SEEDREAM_5_LITE_MODEL,
-    SENSENOVA_U1_FAST_MODEL
+    SEEDREAM_5_MODEL,
+    SENSENOVA_U1_FAST_MODEL,
+    getFirstImageModelForProvider,
+    getImageModel,
+    getImageModelProviderGroups,
+    getModelProvider,
+    normalizeCustomImageModels
 } from './model-registry';
 import { describe, expect, it } from 'vitest';
 
-describe('model registry provider metadata', () => {
+describe('model registry provider metadata (v3 single source of truth)', () => {
+    it('sets 2026-12 flagship models as provider defaults', () => {
+        expect(DEFAULT_IMAGE_MODEL).toBe('gpt-image-2.6-sunburst');
+        expect(GEMINI_NANO_BANANA_3_MODEL).toBe('gemini-nano-banana-3');
+        expect(SEEDREAM_5_5_MODEL).toBe('doubao-seedream-5-5-261028');
+        expect(SENSENOVA_U1_FAST_MODEL).toBe('sensenova-u1-fast');
+    });
+
+    it('registers gpt-image-2.6-sunburst, gpt-image-2.6-flare, and gpt-image-2.5-sunburst with background support', () => {
+        for (const modelId of ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2.5-sunburst'] as const) {
+            const model = getImageModel(modelId);
+            expect(model.provider).toBe('openai');
+            expect(model.providerLabel).toBe('OpenAI');
+            expect(model.supportsStreaming).toBe(true);
+            expect(model.supportsEditing).toBe(true);
+            expect(model.supportsMask).toBe(true);
+            expect(model.supportsCustomSize).toBe(true);
+            expect(model.supportsQuality).toBe(true);
+            expect(model.supportsOutputFormat).toBe(true);
+            expect(model.supportsBackground).toBe(true);
+            expect(model.supportsModeration).toBe(true);
+            expect(model.supportsCompression).toBe(true);
+        }
+    });
+
     it('registers SenseNova U1 Fast as a first-class custom-size provider model', () => {
         const model = getImageModel(SENSENOVA_U1_FAST_MODEL);
 
@@ -29,92 +57,91 @@ describe('model registry provider metadata', () => {
         });
     });
 
-    it('registers Gemini with documented 1K ratio presets', () => {
-        const model = getImageModel(GEMINI_NANO_BANANA_2_MODEL);
+    it('registers Gemini Nano Banana 3 with mask + background support and Nano Banana 2 with 1K ratio presets', () => {
+        const nb3 = getImageModel(GEMINI_NANO_BANANA_3_MODEL);
+        expect(nb3.provider).toBe('google');
+        expect(nb3.supportsEditing).toBe(true);
+        expect(nb3.supportsMask).toBe(true);
+        expect(nb3.supportsBackground).toBe(true);
+        expect(nb3.sizePresets).toEqual({
+            square: '2048x2048',
+            landscape: '2528x1696',
+            portrait: '1696x2528'
+        });
 
-        expect(model.provider).toBe('google');
-        expect(model.supportsEditing).toBe(true);
-        expect(model.supportsCustomSize).toBe(false);
-        expect(model.sizePresets).toEqual({
+        const nb2 = getImageModel(GEMINI_NANO_BANANA_2_MODEL);
+        expect(nb2.provider).toBe('google');
+        expect(nb2.supportsEditing).toBe(true);
+        expect(nb2.supportsMask).toBe(false);
+        expect(nb2.supportsCustomSize).toBe(false);
+        expect(nb2.sizePresets).toEqual({
             square: '1024x1024',
             landscape: '1264x848',
             portrait: '848x1264'
         });
     });
 
-    it('registers Seedream 5.0 Lite with provider defaults for Ark image generation', () => {
-        const model = getImageModel(SEEDREAM_5_LITE_MODEL);
+    it('registers Seedream 5.5, 5.0, and 5.0 Lite with Ark defaults and background flag on 5.5', () => {
+        const s55 = getImageModel(SEEDREAM_5_5_MODEL);
+        expect(s55.provider).toBe('seedream');
+        expect(s55.providerLabel).toBe('Seedream');
+        expect(s55.supportsCustomSize).toBe(true);
+        expect(s55.supportsQuality).toBe(false);
+        expect(s55.supportsOutputFormat).toBe(true);
+        expect(s55.supportsBackground).toBe(true);
+        expect(s55.supportsEditing).toBe(true);
+        expect(s55.defaultSize).toBe('2K');
+        expect(s55.providerOptions).toEqual({ response_format: 'url', watermark: false });
 
-        expect(model.provider).toBe('seedream');
-        expect(model.providerLabel).toBe('Seedream');
-        expect(model.supportsCustomSize).toBe(true);
-        expect(model.supportsQuality).toBe(false);
-        expect(model.supportsOutputFormat).toBe(true);
-        expect(model.supportsEditing).toBe(true);
-        expect(model.defaultSize).toBe('2K');
-        expect(model.providerOptions).toEqual({ response_format: 'url', watermark: false });
-    });
+        // Alias resolution preserves requested ID while inheriting spec capabilities
+        const s55Alias = getImageModel('doubao-seedream-5-5');
+        expect(s55Alias.id).toBe('doubao-seedream-5-5');
+        expect(s55Alias.provider).toBe('seedream');
+        expect(s55Alias.supportsBackground).toBe(true);
 
-    it('registers Seedream 5.0 endpoint model with Ark image generation defaults', () => {
-        const model = getImageModel(SEEDREAM_5_MODEL);
+        const s50 = getImageModel(SEEDREAM_5_MODEL);
+        expect(s50.supportsBackground).toBe(false);
+        expect(s50.supportsOutputFormat).toBe(true);
+        expect(s50.defaultSize).toBe('2K');
 
-        expect(model.provider).toBe('seedream');
-        expect(model.supportsCustomSize).toBe(true);
-        expect(model.supportsOutputFormat).toBe(true);
-        expect(model.supportsEditing).toBe(true);
-        expect(model.defaultSize).toBe('2K');
-        expect(model.providerOptions).toEqual({ response_format: 'url', watermark: false });
+        const s50Lite = getImageModel(SEEDREAM_5_LITE_MODEL);
+        expect(s50Lite.supportsBackground).toBe(false);
+        expect(s50Lite.supportsOutputFormat).toBe(true);
+        expect(s50Lite.defaultSize).toBe('2K');
     });
 
     it('infers SenseNova and Seedream providers for unknown model IDs', () => {
         expect(getModelProvider('sensenova-future-model')).toBe('sensenova');
         expect(getModelProvider('doubao-seedream-future')).toBe('seedream');
+        expect(getModelProvider('dola-seedream-future')).toBe('seedream');
         expect(getModelProvider('doubao-seededit-future')).toBe('seedream');
     });
 
-    it('groups built-in and custom models by provider for provider-first selectors', () => {
+    it('groups v3 built-in and custom models by provider without legacy retired models', () => {
         const groups = getImageModelProviderGroups([
             { id: 'vendor-seedream-plus', provider: 'seedream', label: 'Vendor Seedream Plus' },
             { id: 'vendor-google-image', provider: 'google', label: 'Vendor Google Image' }
         ]);
 
         expect(groups.map((group) => group.provider)).toEqual(['openai', 'google', 'seedream', 'sensenova']);
-        expect(
-            groups
-                .find((group) => group.provider === 'seedream')
-                ?.models.map((model) => model.id)
-                .slice(0, 5)
-        ).toEqual([
-            SEEDREAM_5_LITE_MODEL,
-            SEEDREAM_5_MODEL,
-            'doubao-seedream-4.5',
-            'doubao-seedream-4.0-250828',
-            'doubao-seedream-3.0-t2i'
+        expect(groups.find((group) => group.provider === 'openai')?.models.map((model) => model.id)).toEqual([
+            'gpt-image-2.6-sunburst',
+            'gpt-image-2.6-flare',
+            'gpt-image-2.5-sunburst'
         ]);
-        expect(groups.find((group) => group.provider === 'seedream')?.models.map((model) => model.id)).toContain(
+        expect(groups.find((group) => group.provider === 'google')?.models.map((model) => model.id)).toEqual([
+            GEMINI_NANO_BANANA_3_MODEL,
+            GEMINI_NANO_BANANA_2_MODEL,
+            GEMINI_NANO_BANANA_PRO_MODEL,
+            'vendor-google-image'
+        ]);
+        expect(groups.find((group) => group.provider === 'seedream')?.models.map((model) => model.id)).toEqual([
+            SEEDREAM_5_5_MODEL,
+            SEEDREAM_5_MODEL,
+            SEEDREAM_5_LITE_MODEL,
             'vendor-seedream-plus'
-        );
+        ]);
         expect(getFirstImageModelForProvider('sensenova')?.id).toBe(SENSENOVA_U1_FAST_MODEL);
-    });
-
-    it('registers gpt-image-2.5-flare and gpt-image-2.5-sunburst with capabilities matching gpt-image-2', () => {
-        const base = getImageModel('gpt-image-2');
-        const flare = getImageModel('gpt-image-2.5-flare');
-        const sunburst = getImageModel('gpt-image-2.5-sunburst');
-
-        for (const model of [flare, sunburst]) {
-            expect(model.provider).toBe('openai');
-            expect(model.providerLabel).toBe('OpenAI');
-            expect(model.supportsStreaming).toBe(base.supportsStreaming);
-            expect(model.supportsEditing).toBe(base.supportsEditing);
-            expect(model.supportsMask).toBe(base.supportsMask);
-            expect(model.supportsCustomSize).toBe(base.supportsCustomSize);
-            expect(model.supportsQuality).toBe(base.supportsQuality);
-            expect(model.supportsOutputFormat).toBe(base.supportsOutputFormat);
-            expect(model.supportsBackground).toBe(base.supportsBackground);
-            expect(model.supportsModeration).toBe(base.supportsModeration);
-            expect(model.supportsCompression).toBe(base.supportsCompression);
-        }
     });
 });
 

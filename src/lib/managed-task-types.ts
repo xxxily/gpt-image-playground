@@ -81,7 +81,6 @@ export type ManagedTaskResolveRequest = {
     endpoint: ManagedTaskEndpointDescriptor;
     model: ManagedTaskModelDescriptor;
     defaultMode: Extract<GenerationExecutionMode, 'direct' | 'proxy'>;
-    passwordHash?: string;
 };
 
 export type ManagedTaskResolveResponse = {
@@ -125,7 +124,6 @@ export type ManagedTaskSubmitRequest = {
         locale?: string;
     };
     historyInput: ManagedTaskSubmitHistoryInput;
-    passwordHash?: string;
 };
 
 export type ManagedTaskAcceptedResponse = {
@@ -136,6 +134,7 @@ export type ManagedTaskAcceptedResponse = {
     updatedAt: string;
     taskServiceId: string;
     taskServiceName: string;
+    accessToken?: string;
     policyId?: string;
     policyName?: string;
 };
@@ -186,8 +185,8 @@ export type ManagedTaskQueryRequest = {
     tasks: Array<{
         managedTaskId: string;
         taskServiceId: string;
+        accessToken?: string;
     }>;
-    passwordHash?: string;
 };
 
 export type ManagedTaskQueryResponse = {
@@ -199,7 +198,7 @@ export type ManagedTaskQueryResponse = {
 export type ManagedTaskImportRequest = {
     managedTaskId: string;
     taskServiceId: string;
-    passwordHash?: string;
+    accessToken?: string;
 };
 
 export type ManagedTaskImportedImage = {

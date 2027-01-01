@@ -1,5 +1,35 @@
 type UnknownRecord = Record<string, unknown>;
 
+export type ApiErrorCode =
+    | 'invalid_request'
+    | 'missing_parameter'
+    | 'configuration_required'
+    | 'custom_base_url_requires_client_api_key'
+    | 'direct_link_priority_blocked'
+    | 'unsafe_url'
+    | 'unsafe_ip'
+    | 'rate_limit_exceeded'
+    | 'server_fs_storage_disabled'
+    | 'unsupported_model'
+    | 'unsupported_capability'
+    | 'streaming_not_supported'
+    | 'streaming_unsupported_format'
+    | 'incompatible_transparent_format'
+    | 'mask_not_supported'
+    | 'editing_not_supported'
+    | 'model_discovery_not_supported'
+    | 'empty_upstream_response'
+    | 'upstream_error'
+    | 'internal_error'
+    | (string & {});
+
+export type StructuredApiErrorPayload = {
+    code: ApiErrorCode;
+    message: string;
+    params?: Record<string, string | number>;
+    retryable?: boolean;
+};
+
 const MAX_ERROR_MESSAGE_LENGTH = 1200;
 const CONFIGURATION_REQUIRED_CODE = 'configuration_required';
 
@@ -154,6 +184,62 @@ export async function readApiResponseBody(response: Response): Promise<unknown> 
     }
 
     return trimmed;
+}
+
+export function extractStructuredApiError(value: unknown): StructuredApiErrorPayload | null {
+    if (!isRecord(value)) return null;
+
+    const nested = isRecord(value.error) ? value.error : null;
+    if (nested) {
+        const code = getStringField(nested, 'code') ?? getStringField(value, 'code');
+        const message = getStringField(nested, 'message') ?? extractMessage(nested);
+        if (code && message) {
+            const rawParams = isRecord(nested.params) ? nested.params : undefined;
+            const params: Record<string, string | number> | undefined = rawParams
+                ? Object.fromEntries(
+                      Object.entries(rawParams).filter(
+                          (entry): entry is [string, string | number] =>
+                              typeof entry[1] === 'string' || typeof entry[1] === 'number'
+                      )
+                  )
+                : undefined;
+            const retryable = typeof nested.retryable === 'boolean' ? nested.retryable : undefined;
+            return {
+                code,
+                message,
+                ...(params && Object.keys(params).length > 0 ? { params } : {}),
+                ...(retryable !== undefined ? { retryable } : {})
+            };
+        }
+    }
+
+    const topCode = getStringField(value, 'code');
+    const topMessage =
+        getStringField(value, 'message') ?? (typeof value.error === 'string' ? normalizeTextMessage(value.error) : undefined);
+    if (topCode && topMessage) {
+        return { code: topCode, message: topMessage };
+    }
+
+    return null;
+}
+
+export function formatStructuredApiError(
+    value: unknown,
+    options: {
+        translate?: (code: ApiErrorCode, params?: Record<string, string | number>) => string | null | undefined;
+        fallback?: string;
+    } = {}
+): string {
+    const structured = extractStructuredApiError(value);
+    if (structured) {
+        const translated = options.translate?.(structured.code, structured.params);
+        if (typeof translated === 'string' && translated.trim()) {
+            return translated.trim();
+        }
+        return structured.message;
+    }
+
+    return formatApiError(value, options.fallback);
 }
 
 export async function getApiResponseErrorMessage(response: Response, fallback: string): Promise<string> {

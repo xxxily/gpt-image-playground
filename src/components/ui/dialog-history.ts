@@ -154,7 +154,10 @@ export function registerDialogHistoryEntry(id: string, closeFromHistory: () => v
 export function useDialogHistoryEntry(open: boolean, closeFromHistory: () => void) {
     const id = React.useId();
     const closeFromHistoryRef = React.useRef(closeFromHistory);
-    closeFromHistoryRef.current = closeFromHistory;
+
+    React.useEffect(() => {
+        closeFromHistoryRef.current = closeFromHistory;
+    }, [closeFromHistory]);
 
     React.useEffect(() => {
         if (!open) return;

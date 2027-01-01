@@ -1,3 +1,9 @@
+import {
+    getDefaultModelId,
+    getModelSpecsByTask,
+    resolveModelSpec,
+    type ModelSpec
+} from '@/lib/models';
 import type {
     VisionTextDetail,
     VisionTextProviderKind
@@ -7,10 +13,12 @@ import {
     DEFAULT_VISION_TEXT_MAX_OUTPUT_TOKENS
 } from '@/lib/vision-text-types';
 
+export type VisionTextModelProviderKind = VisionTextProviderKind;
+
 export type VisionTextModelDefinition = {
     id: string;
     label: string;
-    providerKind: VisionTextProviderKind;
+    providerKind: VisionTextModelProviderKind;
     supportsStreaming: boolean;
     supportsStructuredOutput: boolean;
     supportsVisionDetail: boolean;
@@ -20,35 +28,42 @@ export type VisionTextModelDefinition = {
     maxOutputTokens?: number;
 };
 
-export const DEFAULT_VISION_TEXT_MODEL = 'gpt-5.5';
-export const VISION_TEXT_MODEL_IDS = ['gpt-5.5', 'gpt-5.4'] as const;
-
-export const VISION_TEXT_MODELS: readonly VisionTextModelDefinition[] = [
-    {
-        id: 'gpt-5.5',
-        label: 'gpt-5.5',
-        providerKind: 'openai',
-        supportsStreaming: true,
-        supportsStructuredOutput: true,
-        supportsVisionDetail: true,
-        defaultDetail: DEFAULT_VISION_TEXT_DETAIL,
-        maxImages: 10,
-        maxImageBytes: 50 * 1024 * 1024,
-        maxOutputTokens: DEFAULT_VISION_TEXT_MAX_OUTPUT_TOKENS
-    },
-    {
-        id: 'gpt-5.4',
-        label: 'gpt-5.4',
-        providerKind: 'openai',
-        supportsStreaming: true,
-        supportsStructuredOutput: true,
-        supportsVisionDetail: true,
-        defaultDetail: DEFAULT_VISION_TEXT_DETAIL,
-        maxImages: 10,
-        maxImageBytes: 50 * 1024 * 1024,
-        maxOutputTokens: DEFAULT_VISION_TEXT_MAX_OUTPUT_TOKENS
+function mapVendorToVisionTextProviderKind(vendor: ModelSpec['vendor']): VisionTextModelProviderKind {
+    switch (vendor) {
+        case 'openai':
+            return 'openai';
+        case 'anthropic':
+            return 'anthropic';
+        case 'google':
+            return 'google-gemini';
+        default:
+            return 'openai-compatible';
     }
-] as const;
+}
+
+function modelSpecToVisionTextDefinition(spec: ModelSpec, idOverride?: string): VisionTextModelDefinition | null {
+    if (!spec.text) return null;
+    return {
+        id: idOverride ?? spec.id,
+        label: spec.label,
+        providerKind: mapVendorToVisionTextProviderKind(spec.vendor),
+        supportsStreaming: spec.text.streaming,
+        supportsStructuredOutput: spec.text.structuredOutput,
+        supportsVisionDetail: Boolean(spec.text.visionDetailOptions && spec.text.visionDetailOptions.length > 0),
+        defaultDetail: spec.text.defaultVisionDetail ?? DEFAULT_VISION_TEXT_DETAIL,
+        maxImages: spec.text.maxInputImages ?? 10,
+        maxImageBytes: spec.text.maxImageBytes ?? 50 * 1024 * 1024,
+        maxOutputTokens: spec.text.defaultMaxOutputTokens ?? DEFAULT_VISION_TEXT_MAX_OUTPUT_TOKENS
+    };
+}
+
+export const DEFAULT_VISION_TEXT_MODEL = getDefaultModelId('vision.text') ?? 'gpt-5.6-terra';
+
+export const VISION_TEXT_MODELS: readonly VisionTextModelDefinition[] = getModelSpecsByTask('vision.text')
+    .map((spec) => modelSpecToVisionTextDefinition(spec))
+    .filter((item): item is VisionTextModelDefinition => item !== null);
+
+export const VISION_TEXT_MODEL_IDS: readonly string[] = VISION_TEXT_MODELS.map((model) => model.id);
 
 function asVisionTextModelId(value: string): string {
     return value.trim();
@@ -60,12 +75,18 @@ export function isVisionTextModelId(value: unknown): value is string {
 
 export function getVisionTextModelDefinition(
     modelId: string,
-    providerKind: VisionTextProviderKind = 'openai'
+    providerKind: VisionTextModelProviderKind = 'openai'
 ): VisionTextModelDefinition {
     const normalizedId = asVisionTextModelId(modelId);
     const builtIn = VISION_TEXT_MODELS.find((model) => model.id === normalizedId);
     if (builtIn) {
         return builtIn;
+    }
+
+    const spec = resolveModelSpec(normalizedId);
+    if (spec) {
+        const fromAlias = modelSpecToVisionTextDefinition(spec, normalizedId || spec.id);
+        if (fromAlias) return fromAlias;
     }
 
     return {
@@ -74,7 +95,7 @@ export function getVisionTextModelDefinition(
         providerKind,
         supportsStreaming: true,
         supportsStructuredOutput: true,
-        supportsVisionDetail: true,
+        supportsVisionDetail: providerKind === 'openai' || providerKind === 'openai-compatible',
         defaultDetail: DEFAULT_VISION_TEXT_DETAIL,
         maxImages: 10,
         maxImageBytes: 50 * 1024 * 1024,
@@ -84,7 +105,7 @@ export function getVisionTextModelDefinition(
 
 export function getVisionTextModelDefinitions(
     modelIds: readonly string[] = [],
-    providerKind: VisionTextProviderKind = 'openai'
+    providerKind: VisionTextModelProviderKind = 'openai'
 ): readonly VisionTextModelDefinition[] {
     const ids = modelIds.length > 0 ? modelIds : [...VISION_TEXT_MODEL_IDS];
     return ids.map((modelId) => getVisionTextModelDefinition(modelId, providerKind));
@@ -104,4 +125,3 @@ export function normalizeVisionTextModelIds(value: unknown): string[] {
     });
     return result;
 }
-

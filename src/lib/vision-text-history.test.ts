@@ -1,7 +1,8 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { VisionTextHistoryMetadata } from '@/types/history';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const VISION_TEXT_HISTORY_STORAGE_KEY = 'gpt-image-playground-vision-text-history';
+const VISION_TEXT_HISTORY_STORAGE_KEY = STORAGE_KEYS.visionTextHistory;
 
 function makeEntry(overrides: Partial<VisionTextHistoryMetadata> = {}): VisionTextHistoryMetadata {
     return {

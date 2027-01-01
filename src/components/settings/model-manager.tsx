@@ -81,41 +81,52 @@ export function ModelListManagerDialog({
     onOpenChange: (open: boolean) => void;
     t: Translate;
 }) {
+    if (!state) return null;
+
+    return (
+        <Dialog open={state.open} onOpenChange={onOpenChange}>
+            {state.open && (
+                <ModelListManagerDialogContent
+                    key={`${state.endpointId}:${state.optionMode ?? 'management'}:${state.selectionMode ?? 'multiple'}`}
+                    state={state}
+                    onOpenChange={onOpenChange}
+                    t={t}
+                />
+            )}
+        </Dialog>
+    );
+}
+
+function ModelListManagerDialogContent({
+    state,
+    onOpenChange,
+    t
+}: {
+    state: ModelManagerDialogState;
+    onOpenChange: (open: boolean) => void;
+    t: Translate;
+}) {
     const [search, setSearch] = React.useState('');
-    const [selectedModelIds, setSelectedModelIds] = React.useState<string[]>([]);
+    const [selectedModelIds, setSelectedModelIds] = React.useState<string[]>(() =>
+        normalizeModelIds(state.selectedModelIds)
+    );
     const [manualModelId, setManualModelId] = React.useState('');
     const [manualModelLabel, setManualModelLabel] = React.useState('');
     const [manualModelVendor, setManualModelVendor] = React.useState('');
-    const [localOptions, setLocalOptions] = React.useState<ManagedModelOption[]>([]);
-    const previousEndpointIdRef = React.useRef<string | null>(null);
-    const selectionMode = state?.selectionMode ?? 'multiple';
+    const [manualOptions, setManualOptions] = React.useState<ManagedModelOption[]>([]);
+    const selectionMode = state.selectionMode ?? 'multiple';
     const isSingleSelection = selectionMode === 'single';
 
-    React.useEffect(() => {
-        if (!state?.open) {
-            previousEndpointIdRef.current = null;
-            return;
-        }
-        if (previousEndpointIdRef.current === state.endpointId) return;
-        previousEndpointIdRef.current = state.endpointId;
-        setSearch('');
-        setManualModelId('');
-        setManualModelLabel('');
-        setManualModelVendor('');
-        setSelectedModelIds(normalizeModelIds(state.selectedModelIds));
-        setLocalOptions(state.options);
-    }, [state?.endpointId, state?.open, state?.options, state?.selectedModelIds]);
-
-    React.useEffect(() => {
-        if (!state?.open) return;
-        setLocalOptions((current) =>
-            state.optionMode === 'binding' ? state.options : mergeManagedModelOptions([...current, ...state.options])
-        );
-    }, [state?.optionMode, state?.options, state?.open]);
+    const localOptions = React.useMemo(
+        () =>
+            state.optionMode === 'binding'
+                ? state.options
+                : mergeManagedModelOptions([...state.options, ...manualOptions]),
+        [manualOptions, state.optionMode, state.options]
+    );
 
     const filteredOptions = React.useMemo(() => {
         const normalizedSearch = search.trim().toLowerCase();
-        if (!state) return [];
         return localOptions.filter((option) => {
             if (!normalizedSearch) return true;
             return [option.modelId, option.label, option.detail, ...(option.badges ?? [])]
@@ -124,7 +135,7 @@ export function ModelListManagerDialog({
                 .toLowerCase()
                 .includes(normalizedSearch);
         });
-    }, [localOptions, search, state]);
+    }, [localOptions, search]);
 
     const selectableFilteredModelIds = React.useMemo(
         () => filteredOptions.filter((option) => !option.disabled).map((option) => option.modelId),
@@ -184,18 +195,15 @@ export function ModelListManagerDialog({
                 upstreamVendor: vendor
             }
         };
-        setLocalOptions((current) => mergeManagedModelOptions([...current, option]));
+        setManualOptions((current) => mergeManagedModelOptions([...current, option]));
         setSelectedModelIds((current) => (isSingleSelection ? [modelId] : normalizeModelIds([...current, modelId])));
         setManualModelId('');
         setManualModelLabel('');
         setManualModelVendor('');
     }, [isSingleSelection, manualModelId, manualModelLabel, manualModelVendor, t]);
 
-    if (!state) return null;
-
     return (
-        <Dialog open={state.open} onOpenChange={onOpenChange}>
-            <DialogContent className='border-border bg-background text-foreground top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none p-0 shadow-2xl sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[min(760px,calc(100dvh-2rem))] sm:w-[min(760px,calc(100vw-2rem))] sm:max-w-[760px] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl'>
+        <DialogContent className='border-border bg-background text-foreground top-0 left-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col overflow-hidden rounded-none p-0 shadow-2xl sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[min(760px,calc(100dvh-2rem))] sm:w-[min(760px,calc(100vw-2rem))] sm:max-w-[760px] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-2xl'>
                 <DialogHeader className='border-border border-b px-5 py-4 pr-14 text-left sm:px-6'>
                     <DialogTitle className='text-lg font-semibold'>{state.title}</DialogTitle>
                     <DialogDescription>{state.description}</DialogDescription>
@@ -407,6 +415,5 @@ export function ModelListManagerDialog({
                     </Button>
                 </DialogFooter>
             </DialogContent>
-        </Dialog>
     );
 }

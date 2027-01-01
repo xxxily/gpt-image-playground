@@ -1,6 +1,7 @@
 import type { ImageModelId } from '@/lib/model-registry';
+import type { ImageComplexityOption, ImageOutputFormatOption, ImageQualityOption } from '@/lib/models';
 import type { ProviderOptions } from '@/lib/provider-options';
-import type { ImageBackground, ImageModeration, ImageOutputFormat, ImageQuality } from '@/types/history';
+import type { ImageBackground, ImageModeration } from '@/types/history';
 
 export type ProviderUsage = {
     input_tokens_details?: {
@@ -13,7 +14,7 @@ export type ProviderUsage = {
 export type ProviderGeneratedImage = {
     b64_json?: string;
     path?: string;
-    output_format: ImageOutputFormat;
+    output_format: ImageOutputFormatOption;
 };
 
 export type ProviderImageResult = {
@@ -24,6 +25,7 @@ export type ProviderImageResult = {
 export type ProviderConfig = {
     apiKey?: string;
     baseUrl?: string;
+    fetch?: typeof fetch;
 };
 
 export type ProviderGenerateParams = {
@@ -31,8 +33,9 @@ export type ProviderGenerateParams = {
     prompt: string;
     n: number;
     size?: string;
-    quality?: ImageQuality;
-    output_format?: ImageOutputFormat;
+    quality?: ImageQualityOption;
+    complexity?: ImageComplexityOption;
+    output_format?: ImageOutputFormatOption;
     output_compression?: number;
     background?: ImageBackground;
     moderation?: ImageModeration;
@@ -47,7 +50,12 @@ export type ProviderEditParams = {
     maskFile?: File | null;
     n: number;
     size?: string;
-    quality?: ImageQuality;
+    quality?: ImageQualityOption;
+    complexity?: ImageComplexityOption;
+    output_format?: ImageOutputFormatOption;
+    output_compression?: number;
+    background?: ImageBackground;
+    moderation?: ImageModeration;
     providerOptions?: ProviderOptions;
     signal?: AbortSignal;
 };

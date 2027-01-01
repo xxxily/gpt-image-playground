@@ -15,7 +15,6 @@ export type DiscoveredProviderModel = {
 
 export type DiscoverProviderModelsRequest = {
     endpoint: Pick<ProviderEndpoint, 'id' | 'provider' | 'name' | 'apiKey' | 'apiBaseUrl' | 'protocol'>;
-    passwordHash?: string | null;
     proxyConfig?: DesktopProxyConfig;
     debugMode?: boolean;
 };
@@ -73,14 +72,15 @@ export function parseOpenAICompatibleModelsResponse(value: unknown): DiscoveredP
 
 export async function discoverOpenAICompatibleModels(
     endpoint: Pick<ProviderEndpoint, 'apiKey' | 'apiBaseUrl'>,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
 ): Promise<DiscoverProviderModelsResponse> {
     if (!endpoint.apiKey.trim()) {
         throw new Error(CONFIGURATION_REQUIRED_MESSAGE);
     }
 
     const baseUrl = normalizeOpenAICompatibleBaseUrl(endpoint.apiBaseUrl || 'https://api.openai.com/v1');
-    const response = await fetch(`${baseUrl.replace(/\/+$/u, '')}/models`, {
+    const fetchImpl = options.fetchImpl ?? fetch;
+    const response = await fetchImpl(`${baseUrl.replace(/\/+$/u, '')}/models`, {
         method: 'GET',
         signal: options.signal,
         headers: {
@@ -101,14 +101,15 @@ export async function discoverOpenAICompatibleModels(
 
 export async function discoverAnthropicModels(
     endpoint: Pick<ProviderEndpoint, 'apiKey' | 'apiBaseUrl'>,
-    options: { signal?: AbortSignal } = {}
+    options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {}
 ): Promise<DiscoverProviderModelsResponse> {
     if (!endpoint.apiKey.trim()) {
         throw new Error(CONFIGURATION_REQUIRED_MESSAGE);
     }
 
     const baseUrl = normalizeOpenAICompatibleBaseUrl(endpoint.apiBaseUrl || 'https://api.anthropic.com/v1');
-    const response = await fetch(`${baseUrl.replace(/\/+$/u, '')}/models`, {
+    const fetchImpl = options.fetchImpl ?? fetch;
+    const response = await fetchImpl(`${baseUrl.replace(/\/+$/u, '')}/models`, {
         method: 'GET',
         signal: options.signal,
         headers: {
@@ -132,15 +133,12 @@ export async function discoverProviderModelsViaServer(
     request: DiscoverProviderModelsRequest,
     options: { signal?: AbortSignal } = {}
 ): Promise<DiscoverProviderModelsResponse> {
-    const headers: HeadersInit = { 'Content-Type': 'application/json' };
-    if (request.passwordHash) headers['x-app-password'] = request.passwordHash;
     const response = await fetch('/api/provider-models', {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         signal: options.signal,
         body: JSON.stringify({
-            endpoint: request.endpoint,
-            passwordHash: request.passwordHash || undefined
+            endpoint: request.endpoint
         })
     });
     const data = await response.json().catch((error) => ({ error: formatApiError(error, '模型列表读取失败。') }));
@@ -172,8 +170,7 @@ export async function discoverProviderModels(
 
 export function buildDiscoverProviderModelsRequest(
     endpoint: ProviderEndpoint,
-    config: Parameters<typeof desktopProxyConfigFromAppConfig>[0],
-    passwordHash?: string | null
+    config: Parameters<typeof desktopProxyConfigFromAppConfig>[0]
 ): DiscoverProviderModelsRequest {
     return {
         endpoint: {
@@ -184,8 +181,7 @@ export function buildDiscoverProviderModelsRequest(
             apiBaseUrl: endpoint.apiBaseUrl,
             protocol: endpoint.protocol
         },
-        passwordHash,
         proxyConfig: desktopProxyConfigFromAppConfig(config),
-        debugMode: config.desktopDebugMode
+        debugMode: config.runtime.desktopDebugMode
     };
 }

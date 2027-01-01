@@ -1,12 +1,16 @@
-// Config import/export (§8.5). Wraps the localStorage app-config dump with
-// schema versioning, optional secret masking, and backward-compatible
-// validation for older exports. Pure: no DOM, no fetch.
+// Config import/export for AppConfig v3. Pure: no DOM, no fetch.
 
-import { CONFIG_SCHEMA_VERSION, migrateConfigToCurrent, serializeConfigForStorage } from '@/lib/config-migrations';
+import {
+    CONFIG_SCHEMA_VERSION,
+    parseAppConfigV3,
+    serializeConfigForStorage,
+    type AppConfigV3
+} from '@/lib/config-migrations';
 
 export { CONFIG_SCHEMA_VERSION };
 
-const SECRET_PATTERN = /(api[_-]?key|secret|password|access[_-]?key|accesssecret)/i;
+const SECRET_KEY_PATTERN = /(api[_-]?key|secret|password|passphrase|access[_-]?key|accesssecret|token|cookie|credential)/i;
+const URL_EMBEDDED_CREDENTIALS_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^/\s@]+)@/giu;
 const MASKED_PLACEHOLDER = '<<masked>>';
 
 export interface ExportedConfig {
@@ -18,7 +22,7 @@ export interface ExportedConfig {
 
 export interface ImportValidationOk {
     ok: true;
-    config: Record<string, unknown>;
+    config: AppConfigV3;
     schemaVersion: number;
     includesSecrets: boolean;
     warnings: string[];
@@ -29,17 +33,32 @@ export interface ImportValidationError {
     error: string;
 }
 
+export function maskUrlCredentials(value: string): string {
+    if (!value || !value.includes('://') || !value.includes('@')) return value;
+    try {
+        const parsed = new URL(value);
+        if (!parsed.username && !parsed.password) return value;
+    } catch {
+        // Fallback to regex redaction for non-standard proxy URLs containing credentials.
+    }
+    return value.replace(URL_EMBEDDED_CREDENTIALS_PATTERN, `$1${MASKED_PLACEHOLDER}@`);
+}
+
 export function maskSecrets(config: Record<string, unknown>): Record<string, unknown> {
     const masked: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(config)) {
-        if (SECRET_PATTERN.test(key) && typeof value === 'string' && value.length > 0) {
+        if (SECRET_KEY_PATTERN.test(key) && typeof value === 'string' && value.length > 0) {
             masked[key] = MASKED_PLACEHOLDER;
+        } else if (typeof value === 'string') {
+            masked[key] = maskUrlCredentials(value);
         } else if (Array.isArray(value)) {
-            masked[key] = value.map((item) =>
-                item !== null && typeof item === 'object' && !Array.isArray(item)
-                    ? maskSecrets(item as Record<string, unknown>)
-                    : item
-            );
+            masked[key] = value.map((item) => {
+                if (typeof item === 'string') return maskUrlCredentials(item);
+                if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+                    return maskSecrets(item as Record<string, unknown>);
+                }
+                return item;
+            });
         } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
             masked[key] = maskSecrets(value as Record<string, unknown>);
         } else {
@@ -50,49 +69,49 @@ export function maskSecrets(config: Record<string, unknown>): Record<string, unk
 }
 
 export function buildExportedConfig(opts: {
-    config: Record<string, unknown>;
+    config: Partial<AppConfigV3> | Record<string, unknown>;
     includeSecrets: boolean;
 }): ExportedConfig {
-    const config = serializeConfigForStorage(opts.config);
+    const serialized = serializeConfigForStorage(opts.config) as unknown as Record<string, unknown>;
     return {
         schemaVersion: CONFIG_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         includesSecrets: opts.includeSecrets,
-        config: opts.includeSecrets ? config : maskSecrets(config)
+        config: opts.includeSecrets ? serialized : maskSecrets(serialized)
     };
 }
 
 export function validateImportedConfig(raw: unknown): ImportValidationOk | ImportValidationError {
-    if (!raw || typeof raw !== 'object') {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
         return { ok: false, error: 'invalidJson' };
     }
     const record = raw as Record<string, unknown>;
     const version = record.schemaVersion;
-    if (typeof version !== 'number' || !Number.isInteger(version)) {
-        return { ok: false, error: 'invalidSchema' };
-    }
-    if (version > CONFIG_SCHEMA_VERSION) {
+    if (typeof version !== 'number' || !Number.isInteger(version) || version !== CONFIG_SCHEMA_VERSION) {
         return { ok: false, error: 'invalidSchema' };
     }
     const config = record.config;
     if (!config || typeof config !== 'object' || Array.isArray(config)) {
         return { ok: false, error: 'invalidSchema' };
     }
+
     const includesSecrets = record.includesSecrets === true;
-    const warnings: string[] = [];
-    if (version < CONFIG_SCHEMA_VERSION) {
-        warnings.push(`schema v${version} → v${CONFIG_SCHEMA_VERSION}`);
-    }
-    const filtered = stripMaskedValues(config as Record<string, unknown>);
-    const migrated = migrateConfigToCurrent({ ...filtered, schemaVersion: version });
-    warnings.push(...migrated.warnings);
-    return { ok: true, config: migrated.config, schemaVersion: version, includesSecrets, warnings };
+    const stripped = stripMaskedValues(config as Record<string, unknown>);
+    const normalized = parseAppConfigV3({ ...stripped, schemaVersion: CONFIG_SCHEMA_VERSION });
+    return {
+        ok: true,
+        config: normalized,
+        schemaVersion: CONFIG_SCHEMA_VERSION,
+        includesSecrets,
+        warnings: []
+    };
 }
 
 function stripMaskedValues(config: Record<string, unknown>): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(config)) {
         if (value === MASKED_PLACEHOLDER) continue;
+        if (typeof value === 'string' && value.includes(MASKED_PLACEHOLDER)) continue;
         if (Array.isArray(value)) {
             out[key] = value.map((item) =>
                 item !== null && typeof item === 'object' && !Array.isArray(item)

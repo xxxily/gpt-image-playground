@@ -1,4 +1,4 @@
-import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, loadConfig, saveConfig } from './config';
+import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, invalidateConfigCache, loadConfig, saveConfig } from './config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 function createLocalStorageMock() {
@@ -18,15 +18,17 @@ function createLocalStorageMock() {
 }
 
 afterEach(() => {
+    invalidateConfigCache();
     vi.unstubAllGlobals();
 });
 
 describe('config language persistence', () => {
     it('falls back to the runtime language when no config is stored', () => {
         const localStorage = createLocalStorageMock();
-        vi.stubGlobal('window', { localStorage, dispatchEvent: vi.fn() });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent: vi.fn() });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['en-GB'], language: 'en-GB' });
+        invalidateConfigCache();
 
         const config = loadConfig();
         expect(config.appLanguage).toBe('en-US');
@@ -35,9 +37,10 @@ describe('config language persistence', () => {
     it('normalizes app language before saving', () => {
         const localStorage = createLocalStorageMock();
         const dispatchEvent = vi.fn();
-        vi.stubGlobal('window', { localStorage, dispatchEvent });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['zh-CN'], language: 'zh-CN' });
+        invalidateConfigCache();
 
         saveConfig({ ...DEFAULT_CONFIG, appLanguage: 'en-US' });
         const parsed = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || '{}') as { appLanguage?: string };
@@ -46,34 +49,31 @@ describe('config language persistence', () => {
         expect(dispatchEvent).toHaveBeenCalled();
     });
 
-    it('hydrates default provider instances from legacy flat credentials on load', () => {
+    it('persists provider endpoint credentials cleanly inside providerEndpoints', () => {
         const localStorage = createLocalStorageMock();
-        vi.stubGlobal('window', { localStorage, dispatchEvent: vi.fn() });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent: vi.fn() });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['zh-CN'], language: 'zh-CN' });
-        localStorage.setItem(
-            CONFIG_STORAGE_KEY,
-            JSON.stringify({
-                ...DEFAULT_CONFIG,
-                openaiApiKey: 'sk-existing',
-                openaiApiBaseUrl: 'https://relay.example.com/v1',
-                providerInstances: [
-                    {
-                        id: 'openai:default',
-                        type: 'openai',
-                        name: 'OpenAI',
-                        apiKey: '',
-                        apiBaseUrl: '',
-                        models: [],
-                        isDefault: true
-                    }
-                ]
-            })
-        );
+        invalidateConfigCache();
+
+        saveConfig({
+            providerEndpoints: [
+                {
+                    id: 'openai:default',
+                    provider: 'openai',
+                    name: 'OpenAI',
+                    apiKey: 'sk-existing',
+                    apiBaseUrl: 'https://relay.example.com/v1',
+                    protocol: 'openai-images',
+                    isDefault: true,
+                    enabled: true
+                }
+            ]
+        });
 
         const config = loadConfig();
 
-        expect(config.providerInstances.find((instance) => instance.id === 'openai:default')).toMatchObject({
+        expect(config.providerEndpoints.find((endpoint) => endpoint.id === 'openai:default')).toMatchObject({
             apiKey: 'sk-existing',
             apiBaseUrl: 'https://relay.example.com/v1'
         });

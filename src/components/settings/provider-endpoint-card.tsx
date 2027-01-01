@@ -8,8 +8,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import type { ConnectionProviderKind } from '@/lib/provider-connection-test';
-import { getDefaultProviderInstanceName } from '@/lib/provider-instances';
-import type { ProviderEndpoint } from '@/lib/provider-model-catalog';
+import {
+    getDefaultEndpointNameForImageProvider,
+    getImageProviderForEndpoint,
+    type ProviderEndpoint
+} from '@/lib/provider-model-catalog';
 import { ChevronDown, RefreshCw, Trash2 } from 'lucide-react';
 import * as React from 'react';
 
@@ -76,8 +79,9 @@ export function ProviderEndpointCard({
 }: ProviderEndpointCardProps) {
     const [detailsOpen, setDetailsOpen] = React.useState(true);
     const nameEditingRef = React.useRef(false);
-    const fallbackName = endpoint.legacyImageProvider
-        ? getDefaultProviderInstanceName(endpoint.legacyImageProvider, endpoint.apiBaseUrl)
+    const imageProvider = getImageProviderForEndpoint(endpoint);
+    const fallbackName = imageProvider
+        ? getDefaultEndpointNameForImageProvider(imageProvider, endpoint.apiBaseUrl)
         : endpoint.id;
     const [nameDraft, setNameDraft] = React.useState(endpoint.name || fallbackName);
     const connectionTestKind = getConnectionTestKind(endpoint);
@@ -174,7 +178,7 @@ export function ProviderEndpointCard({
                     <div className='grid gap-3 lg:grid-cols-2'>
                         <div className='space-y-2'>
                             <Label className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.apiKey' />
+                                <LocalizedMessage id='settings.general.apiKey' />
                             </Label>
                             <SecretInput
                                 id={`provider-endpoint-key-${endpoint.id}`}
@@ -182,12 +186,12 @@ export function ProviderEndpointCard({
                                 onChange={onApiKeyChange}
                                 visible={apiKeyVisible}
                                 onVisibleChange={onApiKeyVisibleChange}
-                                placeholder={t('phase4b.apiKey')}
+                                placeholder={t('settings.general.apiKey')}
                             />
                         </div>
                         <div className='space-y-2'>
                             <Label className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.apiBaseUrl' />
+                                <LocalizedMessage id='settings.general.apiBaseUrl' />
                             </Label>
                             <Input
                                 value={endpoint.apiBaseUrl}

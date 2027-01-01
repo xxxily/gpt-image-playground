@@ -15,6 +15,9 @@
 
 # next.js
 /.next/
+/.next-desktop-stage/
+/.next-desktop-out-tmp/
+/.desktop-build-api-backup/
 /out/
 
 # production
@@ -51,6 +54,7 @@ generated-images/
 
 # local admin database
 tmp/promo-admin.sqlite*
+data/*.sqlite*
 
 # local ad assets
 public/ad/*

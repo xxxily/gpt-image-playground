@@ -405,4 +405,45 @@ describe('managed task admin config', () => {
         expect(logs.some((log) => log.action === 'managed_task_full_diagnostic_view')).toBe(true);
         expect(JSON.stringify(logs.map((log) => log.metadataJson))).not.toContain('full prompt for owner');
     });
+
+    it('signs role-scoped HMAC Bearer tokens and never sends plaintext x-managed-task-admin-role header (C5)', async () => {
+        const { admin } = await loadManagedTaskModules();
+        const owner = createActor('owner');
+        const hmacSecret = '0123456789abcdef0123456789abcdef0123456789abcdef';
+        vi.stubEnv('TASK_SERVICE_AUTH_SECRET', hmacSecret);
+
+        const service = await admin.createManagedTaskServiceAdmin(
+            { name: 'Signed auth service', baseUrl: 'https://tasks.example.test', enabled: true },
+            owner
+        );
+        const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+            new Response(
+                JSON.stringify({
+                    task: {
+                        visibility: 'full',
+                        taskId: 'mgt_signed',
+                        status: 'succeeded',
+                        taskType: 'image.generate',
+                        createdAt: '2026-06-11T00:00:00.000Z',
+                        updatedAt: '2026-06-11T00:01:00.000Z',
+                        attempt: 1,
+                        maxAttempts: 1,
+                        retryable: false,
+                        cancellable: false,
+                        outputCount: 1
+                    }
+                }),
+                { status: 200, headers: { 'content-type': 'application/json' } }
+            )
+        );
+
+        await admin.getManagedTaskServiceTaskDiagnosticAdmin(service.id, 'mgt_signed', 'full', owner);
+        const init = fetchMock.mock.calls[0]?.[1];
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        expect(headers['x-managed-task-admin-role']).toBeUndefined();
+        expect(headers.authorization).toMatch(/^Bearer tsv1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u);
+        const payloadJson = Buffer.from(headers.authorization.slice('Bearer tsv1.'.length).split('.')[0], 'base64url').toString('utf8');
+        expect(JSON.parse(payloadJson)).toMatchObject({ role: 'owner' });
+        vi.unstubAllEnvs();
+    });
 });

@@ -4,9 +4,9 @@ import type { NextRequest } from 'next/server';
 import { getSecureSharePayload, parseUrlParams } from '@/lib/url-params';
 import { validatePublicHttpBaseUrl } from '@/lib/server-url-safety';
 import { recordAuditLog } from '@/lib/server/audit';
+import { deriveDomainKey } from '@/lib/server/crypto-keys';
 import { getServerDatabaseReady } from '@/lib/server/db';
 import {
-    firstHeaderValue,
     getConfiguredSiteOrigins,
     getRequestPublicOrigin,
     parseConfiguredOrigins
@@ -23,11 +23,25 @@ import {
 import {
     checkInMemoryRateLimit,
     constantTimeEqual,
+    deleteRateLimitBucket,
+    getRateLimitClientIp,
     hashSha256Hex,
+    peekInMemoryRateLimit,
     randomToken,
     sanitizePlainText
 } from '@/lib/server/security';
 import type { PromoAdminActor } from '@/lib/server/promo/admin';
+
+export class ShortLinkRateLimitError extends Error {
+    public readonly status = 429;
+    public readonly retryAfterSeconds: number;
+
+    constructor(message: string, retryAfterMs?: number) {
+        super(message);
+        this.name = 'ShortLinkRateLimitError';
+        this.retryAfterSeconds = Math.max(1, Math.ceil((retryAfterMs ?? 60_000) / 1000));
+    }
+}
 
 const SETTINGS_ID = 'default';
 const SHORT_CODE_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -175,12 +189,7 @@ function getConfiguredOrigins(): string[] {
 }
 
 function getRequestIp(request: Request): string {
-    return (
-        firstHeaderValue(request.headers.get('x-forwarded-for')) ||
-        firstHeaderValue(request.headers.get('x-real-ip')) ||
-        firstHeaderValue(request.headers.get('cf-connecting-ip')) ||
-        'unknown'
-    );
+    return getRateLimitClientIp(request);
 }
 
 function getRequestOrigin(request: NextRequest): string {
@@ -265,7 +274,7 @@ export async function getShortLinkSettingsAdmin(): Promise<ShortLinkSettingsReco
 }
 
 function getPassphrasePepper(): string {
-    return process.env.SHORT_LINK_PASSPHRASE_PEPPER || process.env.BETTER_AUTH_SECRET || process.env.ADMIN_BOOTSTRAP_SECRET || 'gpt-image-playground-short-link-dev';
+    return deriveDomainKey('short-link-passphrase-pepper', 'scrypt-pepper').toString('hex');
 }
 
 function hashPassphrase(passphrase: string): string {
@@ -298,19 +307,12 @@ function verifyPassphrase(stored: string | null, passphrase: string | null | und
     return constantTimeEqual(actualHash, expectedHash);
 }
 
-function getTargetEncryptionSecret(): string | null {
-    return (
-        process.env.SHORT_LINK_TARGET_SECRET?.trim() ||
-        process.env.BETTER_AUTH_SECRET?.trim() ||
-        process.env.ADMIN_BOOTSTRAP_SECRET?.trim() ||
-        null
-    );
+function getTargetEncryptionKey(): Buffer {
+    return deriveDomainKey('short-link-target', 'target-url');
 }
 
 function encryptTargetUrl(targetUrl: string): string {
-    const secret = getTargetEncryptionSecret();
-    if (!secret) return `plain:${Buffer.from(targetUrl, 'utf8').toString('base64url')}`;
-    const key = crypto.createHash('sha256').update(secret).digest();
+    const key = getTargetEncryptionKey();
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const ciphertext = Buffer.concat([cipher.update(targetUrl, 'utf8'), cipher.final()]);
@@ -320,14 +322,14 @@ function encryptTargetUrl(targetUrl: string): string {
 
 function decryptTargetUrl(storedTargetUrl: string): string {
     if (storedTargetUrl.startsWith('plain:')) {
-        return Buffer.from(storedTargetUrl.slice('plain:'.length), 'base64url').toString('utf8');
+        throw new Error('已拒绝未加密的短链明文存储记录，请重新生成加密短链。');
     }
-    if (!storedTargetUrl.startsWith('enc:v1:')) return storedTargetUrl;
-    const secret = getTargetEncryptionSecret();
-    if (!secret) throw new Error('短链目标加密密钥未配置，无法读取目标 URL。');
+    if (!storedTargetUrl.startsWith('enc:v1:')) {
+        throw new Error('短链目标 URL 存储格式无效。');
+    }
     const [, , ivRaw, tagRaw, ciphertextRaw] = storedTargetUrl.split(':');
     if (!ivRaw || !tagRaw || !ciphertextRaw) throw new Error('短链目标 URL 存储格式无效。');
-    const key = crypto.createHash('sha256').update(secret).digest();
+    const key = getTargetEncryptionKey();
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivRaw, 'base64url'));
     decipher.setAuthTag(Buffer.from(tagRaw, 'base64url'));
     return Buffer.concat([decipher.update(Buffer.from(ciphertextRaw, 'base64url')), decipher.final()]).toString('utf8');
@@ -471,6 +473,9 @@ function validateTargetUrlForShortLink(
     }
     if (summary.hasInlinePassword) {
         warnings.push('inline-password-stored');
+        if (!settings.allowInlineSecurePassword) {
+            throw new Error('短链默认不允许保存包含内联解密密码（#key=）的链接。');
+        }
     }
 
     return { normalizedUrl: url.toString(), summary, warnings };
@@ -499,7 +504,7 @@ function getShortUrl(request: NextRequest, code: string): string {
 }
 
 function getClientRateLimitKey(request: NextRequest, scope: string): string {
-    return `${scope}:${getRequestIp(request)}:${request.headers.get('user-agent') || ''}`;
+    return `${scope}:${getRequestIp(request)}`;
 }
 
 function getCreationKeyHash(passphrase: string | null | undefined): string | null {
@@ -586,11 +591,26 @@ export async function createPublicShortLink(
     }
 
     const rateLimit = checkInMemoryRateLimit(getClientRateLimitKey(request, 'short-link-create'), 10, 60 * 60 * 1000);
-    if (!rateLimit.ok) throw new Error('创建短链过于频繁，请稍后再试。');
+    if (!rateLimit.ok) {
+        throw new ShortLinkRateLimitError('创建短链过于频繁，请稍后再试。', rateLimit.retryAfterMs);
+    }
 
-    if (settings.creationMode === 'passphrase' && !verifyPassphrase(settings.passphraseHash, input.creationPassphrase)) {
-        checkInMemoryRateLimit(getClientRateLimitKey(request, 'short-link-passphrase-failed'), 5, 10 * 60 * 1000);
-        throw new Error('无法创建短链，请检查口令或稍后再试。');
+    if (settings.creationMode === 'passphrase') {
+        const failedKey = getClientRateLimitKey(request, 'short-link-passphrase-failed');
+        const failedWindow = peekInMemoryRateLimit(failedKey, 5);
+        if (!failedWindow.ok) {
+            throw new ShortLinkRateLimitError('短链口令尝试过于频繁，请稍后再试。', failedWindow.retryAfterMs);
+        }
+
+        if (!verifyPassphrase(settings.passphraseHash, input.creationPassphrase)) {
+            const attempt = checkInMemoryRateLimit(failedKey, 5, 10 * 60 * 1000);
+            if (!attempt.ok) {
+                throw new ShortLinkRateLimitError('短链口令尝试过于频繁，请稍后再试。', attempt.retryAfterMs);
+            }
+            throw new Error('无法创建短链，请检查口令或稍后再试。');
+        }
+
+        deleteRateLimitBucket(failedKey);
     }
 
     return insertShortLink(request, input, settings, settings.creationMode === 'public' ? 'public' : 'passphrase');
@@ -812,7 +832,7 @@ function getRefererHost(request: NextRequest): string | null {
 }
 
 function hashVisitorValue(value: string): string {
-    const salt = process.env.SHORT_LINK_VISIT_SALT || process.env.BETTER_AUTH_SECRET || 'gpt-image-playground-short-link-visits';
+    const salt = deriveDomainKey('short-link-visit-salt', 'visitor-hash').toString('hex');
     return hashSha256Hex(`${value}\0${salt}`);
 }
 

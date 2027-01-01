@@ -12,7 +12,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
 
-function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
+function createConfig(
+    overrides: Partial<AppConfig> & {
+        connectionMode?: AppConfig['runtime']['connectionMode'];
+        polishingPrompt?: string;
+        polishingPresetId?: string;
+    } = {}
+): AppConfig {
+    const { connectionMode, polishingPrompt, polishingPresetId, runtime, promptPolish, ...rest } = overrides;
     const endpoint: AppConfig['providerEndpoints'][number] = {
         id: 'openai:polish',
         provider: 'openai-compatible' as const,
@@ -43,12 +50,22 @@ function createConfig(overrides: Partial<AppConfig> = {}): AppConfig {
         ...DEFAULT_CONFIG,
         providerEndpoints: [endpoint],
         modelCatalog: [catalogEntry],
-        modelTaskDefaultCatalogEntryIds: {
+        taskDefaults: {
             'prompt.polish': catalogEntry.id,
             'prompt.batchPlan': catalogEntry.id
         },
-        polishingPrompt: 'Polish image prompts.',
-        ...overrides
+        promptPolish: {
+            ...DEFAULT_CONFIG.promptPolish,
+            systemPrompt: polishingPrompt ?? 'Polish image prompts.',
+            ...(polishingPresetId !== undefined ? { presetId: polishingPresetId } : {}),
+            ...promptPolish
+        },
+        runtime: {
+            ...DEFAULT_CONFIG.runtime,
+            ...(connectionMode !== undefined ? { connectionMode } : {}),
+            ...runtime
+        },
+        ...rest
     };
 }
 
@@ -95,7 +112,7 @@ describe('polishPrompt error feedback', () => {
             polishPrompt({
                 prompt: '一只猫',
                 config: createConfig({
-                    modelTaskDefaultCatalogEntryIds: {}
+                    taskDefaults: {}
                 })
             })
         ).rejects.toThrow(/请先配置服务供应商端点和填写 API Key/);

@@ -5,7 +5,7 @@ import { promoSlotCreateSchema } from '@/lib/server/promo/admin-schemas';
 
 export async function GET(request: NextRequest) {
     try {
-        await requireAdminApi(request);
+        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
         return NextResponse.json({ slots: await listPromoSlotsAdmin() });
     } catch (error) {
         return adminJsonError(error);

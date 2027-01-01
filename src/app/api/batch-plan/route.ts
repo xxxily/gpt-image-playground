@@ -1,4 +1,3 @@
-import { formatApiError, getApiErrorStatus, hasApiErrorPayload } from '@/lib/api-error';
 import { DEFAULT_BATCH_PLAN_MAX_TOKENS, DEFAULT_BATCH_PLAN_SYSTEM_PROMPT } from '@/lib/batch-plan-core';
 import { CONFIGURATION_REQUIRED_MESSAGE } from '@/lib/configuration-guidance';
 import {
@@ -7,135 +6,155 @@ import {
     isEnabledEnvFlag
 } from '@/lib/connection-policy';
 import {
-    buildAnthropicMessagesBody,
-    buildAnthropicMessagesUrl,
-    buildPromptPolishThinkingParams,
-    extractAnthropicMessageText,
-    isAnthropicProviderProtocol,
     normalizePromptPolishThinkingEffort,
     normalizePromptPolishThinkingEffortFormat,
-    normalizePromptPolishThinkingEnabled,
-    normalizePolishedPrompt
+    normalizePromptPolishThinkingEnabled
 } from '@/lib/prompt-polish-core';
-import { createServerLogger } from '@/lib/server/server-logger';
-import { validatePublicHttpBaseUrl } from '@/lib/server-url-safety';
-import crypto from 'crypto';
+import {
+    executeTextCompletionProtocol,
+    getOfficialDefaultBaseUrlForProtocol,
+    resolveTextExecutionProtocol,
+    serializedEndpointSchema
+} from '@/lib/protocols';
+import { normalizeOpenAICompatibleBaseUrl } from '@/lib/provider-config';
+import {
+    ApiRouteError,
+    createApiRoute,
+    parseJsonWithSchema,
+    parseSerializedEndpointFormField,
+    resolveValidatedServerProxyCredentials
+} from '@/lib/server/api-route';
+import { createSafeServerFetch } from '@/lib/server/upstream-fetch';
 import { NextRequest, NextResponse } from 'next/server';
-import OpenAI from 'openai';
+import { z } from 'zod';
 
-type BatchPlanBody = {
-    prompt?: unknown;
-    apiKey?: unknown;
-    apiBaseUrl?: unknown;
-    modelId?: unknown;
-    protocol?: unknown;
-    systemPrompt?: unknown;
-    thinkingEnabled?: unknown;
-    thinkingEffort?: unknown;
-    thinkingEffortFormat?: unknown;
-    passwordHash?: unknown;
-};
+const batchPlanJsonSchema = z.object({
+    prompt: z.string().optional(),
+    endpoint: serializedEndpointSchema.optional(),
+    apiKey: z.string().optional(),
+    apiBaseUrl: z.string().optional(),
+    modelId: z.string().optional(),
+    protocol: z.string().optional(),
+    systemPrompt: z.string().optional(),
+    thinkingEnabled: z.union([z.boolean(), z.string()]).optional(),
+    thinkingEffort: z.string().optional(),
+    thinkingEffortFormat: z.string().optional()
+});
 
-const logger = createServerLogger('api.batch-plan');
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null;
-}
-
-async function readBatchPlanBody(request: NextRequest): Promise<BatchPlanBody> {
-    const contentType = request.headers.get('content-type')?.toLowerCase() || '';
-
-    if (contentType.includes('application/json')) {
-        const body = await request.json();
-        return isRecord(body) ? body : {};
-    }
-
-    const formData = await request.formData();
-    return {
-        prompt: formData.get('prompt'),
-        apiKey: formData.get('x_config_provider_api_key'),
-        apiBaseUrl: formData.get('x_config_provider_api_base_url'),
-        modelId: formData.get('x_config_provider_model_id'),
-        protocol: formData.get('x_config_provider_protocol'),
-        systemPrompt: formData.get('x_config_polishing_prompt'),
-        thinkingEnabled: formData.get('x_config_polishing_thinking_enabled'),
-        thinkingEffort: formData.get('x_config_polishing_thinking_effort'),
-        thinkingEffortFormat: formData.get('x_config_polishing_thinking_effort_format'),
-        passwordHash: formData.get('passwordHash')
-    };
-}
+type BatchPlanBody = z.infer<typeof batchPlanJsonSchema>;
 
 function normalizeOptionalString(value: unknown): string | undefined {
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-function sha256(data: string): string {
-    return crypto.createHash('sha256').update(data).digest('hex');
-}
+async function readBatchPlanBody(request: NextRequest): Promise<BatchPlanBody> {
+    const contentType = request.headers.get('content-type')?.toLowerCase() || '';
 
-function validatePassword(request: NextRequest, body: BatchPlanBody): NextResponse | null {
-    if (!process.env.APP_PASSWORD) return null;
-
-    const passwordInput = request.headers.get('x-app-password') || normalizeOptionalString(body.passwordHash);
-    if (!passwordInput) {
-        return NextResponse.json({ error: 'Unauthorized: Missing password hash.' }, { status: 401 });
+    if (contentType.includes('multipart/form-data') || contentType.includes('application/x-www-form-urlencoded')) {
+        const formData = await request.formData();
+        return {
+            prompt: normalizeOptionalString(formData.get('prompt')),
+            endpoint: parseSerializedEndpointFormField(formData.get('endpoint')),
+            apiKey: normalizeOptionalString(formData.get('x_config_provider_api_key')),
+            apiBaseUrl: normalizeOptionalString(formData.get('x_config_provider_api_base_url')),
+            modelId: normalizeOptionalString(formData.get('x_config_provider_model_id')),
+            protocol: normalizeOptionalString(formData.get('x_config_provider_protocol')),
+            systemPrompt: normalizeOptionalString(formData.get('x_config_polishing_prompt')),
+            thinkingEnabled: normalizeOptionalString(formData.get('x_config_polishing_thinking_enabled')),
+            thinkingEffort: normalizeOptionalString(formData.get('x_config_polishing_thinking_effort')),
+            thinkingEffortFormat: normalizeOptionalString(formData.get('x_config_polishing_thinking_effort_format'))
+        };
     }
 
-    const serverPasswordHash = sha256(process.env.APP_PASSWORD);
-    if (passwordInput !== serverPasswordHash) {
-        return NextResponse.json({ error: 'Unauthorized: Invalid password.' }, { status: 401 });
-    }
-
-    return null;
+    return parseJsonWithSchema(request, batchPlanJsonSchema);
 }
 
-export async function POST(request: NextRequest) {
-    try {
+export const POST = createApiRoute({
+    loggerScope: 'api.batch-plan',
+    fallbackErrorMessage: 'Batch planning failed.',
+    handler: async ({ request }) => {
         const body = await readBatchPlanBody(request);
-        const authError = validatePassword(request, body);
-        if (authError) return authError;
 
         const prompt = normalizeOptionalString(body.prompt);
         if (!prompt) {
-            return NextResponse.json({ error: 'Missing required parameter: prompt' }, { status: 400 });
+            throw new ApiRouteError({
+                code: 'missing_parameter',
+                message: 'Missing required parameter: prompt',
+                status: 400,
+                params: { field: 'prompt' }
+            });
         }
 
-        const bodyApiBaseUrl = normalizeOptionalString(body.apiBaseUrl);
-        const protocol = normalizeOptionalString(body.protocol);
-        const usesAnthropicMessages = isAnthropicProviderProtocol(protocol);
-        const envPolishingApiBaseUrl = usesAnthropicMessages
+        const clientApiBaseUrl =
+            normalizeOptionalString(body.endpoint?.apiBaseUrl) ||
+            normalizeOptionalString(body.apiBaseUrl) ||
+            normalizeOptionalString(request.headers.get('x-provider-api-base-url'));
+        const clientApiKey =
+            normalizeOptionalString(body.endpoint?.apiKey) ||
+            normalizeOptionalString(body.apiKey) ||
+            normalizeOptionalString(request.headers.get('x-provider-api-key'));
+        const rawProtocol = normalizeOptionalString(body.endpoint?.protocol) || normalizeOptionalString(body.protocol);
+        const resolvedProtocol = resolveTextExecutionProtocol({
+            protocol: rawProtocol,
+            provider: body.endpoint?.provider
+        });
+        const usesAnthropicMessages = resolvedProtocol === 'anthropic-messages';
+        const usesGeminiGenerateContent = resolvedProtocol === 'gemini-generate-content';
+
+        const envApiBaseUrl = usesAnthropicMessages
             ? process.env.ANTHROPIC_API_BASE_URL
-            : process.env.OPENAI_API_BASE_URL;
+            : usesGeminiGenerateContent
+              ? process.env.GEMINI_API_BASE_URL
+              : process.env.OPENAI_API_BASE_URL;
+        const envApiKey = usesAnthropicMessages
+            ? process.env.ANTHROPIC_API_KEY
+            : usesGeminiGenerateContent
+              ? process.env.GEMINI_API_KEY
+              : process.env.OPENAI_API_KEY;
+
         const directLinkRestriction = getClientDirectLinkRestriction({
             enabled: isEnabledEnvFlag(
                 process.env.CLIENT_DIRECT_LINK_PRIORITY || process.env.NEXT_PUBLIC_CLIENT_DIRECT_LINK_PRIORITY
             ),
-            additionalOpenaiCompatibleBaseUrl: usesAnthropicMessages ? undefined : bodyApiBaseUrl,
-            envAdditionalOpenaiCompatibleBaseUrl: usesAnthropicMessages ? undefined : envPolishingApiBaseUrl,
-            anthropicApiBaseUrl: usesAnthropicMessages ? bodyApiBaseUrl : undefined,
-            envAnthropicApiBaseUrl: usesAnthropicMessages ? envPolishingApiBaseUrl : undefined,
-            providers: usesAnthropicMessages ? ['anthropic'] : ['openai']
+            additionalOpenaiCompatibleBaseUrl:
+                !usesAnthropicMessages && !usesGeminiGenerateContent ? clientApiBaseUrl : undefined,
+            envAdditionalOpenaiCompatibleBaseUrl:
+                !usesAnthropicMessages && !usesGeminiGenerateContent ? envApiBaseUrl : undefined,
+            anthropicApiBaseUrl: usesAnthropicMessages ? clientApiBaseUrl : undefined,
+            envAnthropicApiBaseUrl: usesAnthropicMessages ? envApiBaseUrl : undefined,
+            geminiApiBaseUrl: usesGeminiGenerateContent ? clientApiBaseUrl : undefined,
+            envGeminiApiBaseUrl: usesGeminiGenerateContent ? envApiBaseUrl : undefined,
+            providers: usesAnthropicMessages ? ['anthropic'] : usesGeminiGenerateContent ? ['google'] : ['openai']
         });
         if (directLinkRestriction) {
-            return NextResponse.json(
-                { error: formatClientDirectLinkRestriction(directLinkRestriction) },
-                { status: 400 }
-            );
+            throw new ApiRouteError({
+                code: 'direct_link_priority_blocked',
+                message: formatClientDirectLinkRestriction(directLinkRestriction),
+                status: 400
+            });
         }
 
-        if (bodyApiBaseUrl) {
-            const safety = validatePublicHttpBaseUrl(bodyApiBaseUrl);
-            if (!safety.ok) {
-                return NextResponse.json({ error: `批量规划 API Base URL 不安全：${safety.reason}` }, { status: 400 });
-            }
-        }
+        const credentials = resolveValidatedServerProxyCredentials({
+            scopeLabel: 'Batch plan',
+            clientApiKey,
+            clientApiBaseUrl,
+            envApiKey,
+            envApiBaseUrl,
+            officialDefaultBaseUrl: getOfficialDefaultBaseUrlForProtocol(resolvedProtocol),
+            normalizeBaseUrl: usesGeminiGenerateContent ? undefined : normalizeOpenAICompatibleBaseUrl
+        });
 
-        const apiKey =
-            normalizeOptionalString(body.apiKey) ||
-            request.headers.get('x-provider-api-key') ||
-            (usesAnthropicMessages ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY);
-        const apiBaseUrl = bodyApiBaseUrl || request.headers.get('x-provider-api-base-url') || envPolishingApiBaseUrl;
+        const apiKey = credentials.apiKey;
+        const apiBaseUrl = credentials.apiBaseUrl || '';
         const modelId = normalizeOptionalString(body.modelId);
+        if (!apiKey || !modelId) {
+            throw new ApiRouteError({
+                code: 'configuration_required',
+                message: CONFIGURATION_REQUIRED_MESSAGE,
+                status: 400
+            });
+        }
+
         const systemPrompt = normalizeOptionalString(body.systemPrompt) || DEFAULT_BATCH_PLAN_SYSTEM_PROMPT;
         const thinkingEnabled = normalizePromptPolishThinkingEnabled(
             body.thinkingEnabled ?? process.env.POLISHING_THINKING_ENABLED
@@ -147,95 +166,33 @@ export async function POST(request: NextRequest) {
             body.thinkingEffortFormat ?? process.env.POLISHING_THINKING_EFFORT_FORMAT
         );
 
-        if (!apiKey) {
-            return NextResponse.json(
-                { code: 'configuration_required', error: CONFIGURATION_REQUIRED_MESSAGE },
-                { status: 400 }
-            );
-        }
-        if (!modelId) {
-            return NextResponse.json(
-                { code: 'configuration_required', error: CONFIGURATION_REQUIRED_MESSAGE },
-                { status: 400 }
-            );
-        }
-
-        if (usesAnthropicMessages) {
-            const response = await fetch(buildAnthropicMessagesUrl(apiBaseUrl), {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-key': apiKey,
-                    'anthropic-version': '2023-06-01'
+        const result = await executeTextCompletionProtocol(
+            {
+                target: {
+                    protocol: resolvedProtocol,
+                    provider: body.endpoint?.provider,
+                    apiBaseUrl,
+                    apiKey,
+                    rawModelId: modelId
                 },
-                body: JSON.stringify(
-                    buildAnthropicMessagesBody({
-                        prompt,
-                        systemPrompt,
-                        model: modelId,
-                        temperature: 0.4,
-                        maxTokens: DEFAULT_BATCH_PLAN_MAX_TOKENS,
-                        thinkingEnabled,
-                        thinkingEffort
-                    })
-                )
-            });
-            const data: unknown = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                return NextResponse.json(
-                    { error: formatApiError(data, `批量规划失败：HTTP ${response.status}`) },
-                    { status: response.status }
-                );
-            }
-            const content = extractAnthropicMessageText(data);
-            if (!content) {
-                return NextResponse.json({ error: '批量规划失败：模型未返回有效内容。' }, { status: 502 });
-            }
-            return NextResponse.json({ planText: content });
-        }
-
-        const thinkingParams = buildPromptPolishThinkingParams({
-            enabled: thinkingEnabled,
-            effort: thinkingEffort,
-            effortFormat: thinkingEffortFormat
-        });
-
-        const client = new OpenAI({
-            apiKey,
-            ...(apiBaseUrl && { baseURL: apiBaseUrl })
-        });
-
-        const completion = await client.post<OpenAI.ChatCompletion>('/chat/completions', {
-            body: {
-                model: modelId,
+                prompt,
+                systemPrompt,
                 messages: [
                     { role: 'system', content: systemPrompt },
                     { role: 'user', content: prompt }
                 ],
                 temperature: 0.4,
-                max_tokens: DEFAULT_BATCH_PLAN_MAX_TOKENS,
-                ...thinkingParams
+                maxTokens: DEFAULT_BATCH_PLAN_MAX_TOKENS,
+                thinkingEnabled,
+                thinkingEffort,
+                thinkingEffortFormat,
+                responseMimeType: 'application/json'
+            },
+            {
+                fetch: createSafeServerFetch({ maxResponseBytes: 10 * 1024 * 1024, timeoutMs: 60_000 })
             }
-        });
-
-        if (hasApiErrorPayload(completion)) {
-            return NextResponse.json(
-                { error: formatApiError(completion) },
-                { status: getApiErrorStatus(completion, 500) }
-            );
-        }
-
-        const content = completion.choices[0]?.message?.content;
-        if (typeof content !== 'string' || !content.trim()) {
-            return NextResponse.json({ error: '批量规划失败：模型未返回有效内容。' }, { status: 502 });
-        }
-
-        return NextResponse.json({ planText: normalizePolishedPrompt(content) });
-    } catch (error: unknown) {
-        logger.error('batch plan failed', { error });
-        return NextResponse.json(
-            { error: formatApiError(error, '批量规划失败。') },
-            { status: getApiErrorStatus(error, 500) }
         );
+
+        return NextResponse.json({ planText: result.text });
     }
-}
+});

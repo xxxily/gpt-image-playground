@@ -1,4 +1,6 @@
 import { formatApiError } from '@/lib/api-error';
+import { loadConfig } from '@/lib/config';
+import { desktopProxyConfigFromAppConfig } from '@/lib/desktop-config';
 import { invokeDesktopCommand, isTauriDesktop } from '@/lib/desktop-runtime';
 import type { ModelCatalogEntry, ProviderEndpoint } from '@/lib/provider-model-catalog';
 import { getVideoAdapter } from '@/lib/video-providers/registry';
@@ -33,7 +35,6 @@ export type VideoExecutorSubmitParams = {
     parameters: VideoGenerationParameters;
     sourceImages: VideoAdapterSourceImage[];
     callbackUrl?: string;
-    passwordHash?: string;
     signal?: AbortSignal;
 };
 
@@ -42,7 +43,6 @@ export type VideoExecutorPollParams = {
     endpoint: ProviderEndpoint;
     catalogEntry?: ModelCatalogEntry;
     providerJobId: string;
-    passwordHash?: string;
     signal?: AbortSignal;
 };
 
@@ -51,7 +51,6 @@ export type VideoExecutorDownloadParams = {
     endpoint: ProviderEndpoint;
     providerJobId?: string;
     resultRemoteUrl?: string;
-    passwordHash?: string;
     signal?: AbortSignal;
 };
 
@@ -59,7 +58,6 @@ export type VideoExecutorCancelParams = {
     connectionMode: VideoConnectionMode;
     endpoint: ProviderEndpoint;
     providerJobId: string;
-    passwordHash?: string;
     signal?: AbortSignal;
 };
 
@@ -158,7 +156,7 @@ function applyAuthHeaders(
 ): RequestInit {
     const headers = new Headers(init.headers);
     if (endpoint.apiKey && !headers.has('Authorization')) {
-        if (endpoint.provider === 'google-gemini' || endpoint.provider === 'google-vertex-ai') {
+        if (endpoint.provider === 'google-gemini') {
             headers.set('x-goog-api-key', endpoint.apiKey);
         } else {
             headers.set('Authorization', `Bearer ${endpoint.apiKey}`);
@@ -167,9 +165,28 @@ function applyAuthHeaders(
     return { ...init, headers };
 }
 
+function parseUrlOriginSafe(rawUrl: string | undefined): string | null {
+    const trimmed = rawUrl?.trim();
+    if (!trimmed) return null;
+    try {
+        return new URL(trimmed).origin;
+    } catch {
+        try {
+            return new URL(`https://${trimmed}`).origin;
+        } catch {
+            return null;
+        }
+    }
+}
+
 function buildDirectFetcher(endpoint: ProviderEndpoint, signal?: AbortSignal): VideoFetcher {
+    const endpointOrigin = parseUrlOriginSafe(endpoint.apiBaseUrl);
     return async (url, init = {}) => {
-        const finalInit = applyAuthHeaders(init, endpoint);
+        const targetOrigin = parseUrlOriginSafe(url);
+        const shouldAttachCredentials = Boolean(
+            init.credentials !== 'omit' && endpointOrigin && targetOrigin && endpointOrigin === targetOrigin
+        );
+        const finalInit = shouldAttachCredentials ? applyAuthHeaders(init, endpoint) : init;
         return fetch(url, { ...finalInit, signal: finalInit.signal ?? signal });
     };
 }
@@ -177,15 +194,12 @@ function buildDirectFetcher(endpoint: ProviderEndpoint, signal?: AbortSignal): V
 async function callWebApiRoute(
     route: 'create' | 'poll' | 'download' | 'cancel',
     body: Record<string, unknown>,
-    passwordHash: string | undefined,
     signal: AbortSignal | undefined,
     context: Required<VideoExecutorContext>
 ): Promise<Response> {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (passwordHash) headers['x-app-password'] = passwordHash;
     return context.fetcher(`/api/video/${route}`, {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal
     });
@@ -248,14 +262,18 @@ export async function submitVideoTask(
     if (ctx.isTauri()) {
         try {
             const result = await ctx.invokeDesktop<VideoAdapterSubmitResult>('proxy_video_create', {
-                endpoint: params.endpoint,
-                catalogEntryId: params.catalogEntry.id,
-                taskMode: params.taskMode,
-                prompt: params.prompt,
-                negativePrompt: params.negativePrompt,
-                parameters: params.parameters,
-                sourceImages: params.sourceImages,
-                callbackUrl: params.callbackUrl
+                request: {
+                    endpoint: params.endpoint,
+                    catalogEntryId: params.catalogEntry.id,
+                    rawModelId: params.catalogEntry.rawModelId,
+                    taskMode: params.taskMode,
+                    prompt: params.prompt,
+                    negativePrompt: params.negativePrompt,
+                    parameters: params.parameters,
+                    sourceImages: params.sourceImages,
+                    callbackUrl: params.callbackUrl,
+                    proxyConfig: desktopProxyConfigFromAppConfig(loadConfig())
+                }
             });
             return { job: buildJobFromSubmitResult(result, params, localId), rawResponse: result.rawResponse };
         } catch (error) {
@@ -280,7 +298,6 @@ export async function submitVideoTask(
             sourceImages: params.sourceImages,
             callbackUrl: params.callbackUrl
         },
-        params.passwordHash,
         params.signal,
         ctx
     );
@@ -308,9 +325,12 @@ export async function pollVideoJobOnce(
     if (ctx.isTauri()) {
         try {
             return await ctx.invokeDesktop<VideoAdapterPollResult>('proxy_video_poll', {
-                endpoint: params.endpoint,
-                catalogEntryId: params.catalogEntry?.id,
-                providerJobId: params.providerJobId
+                request: {
+                    endpoint: params.endpoint,
+                    catalogEntryId: params.catalogEntry?.id,
+                    providerJobId: params.providerJobId,
+                    proxyConfig: desktopProxyConfigFromAppConfig(loadConfig())
+                }
             });
         } catch (error) {
             if (error instanceof VideoAdapterError) throw error;
@@ -329,7 +349,6 @@ export async function pollVideoJobOnce(
             catalogEntryId: params.catalogEntry?.id,
             providerJobId: params.providerJobId
         },
-        params.passwordHash,
         params.signal,
         ctx
     );
@@ -386,10 +405,22 @@ export async function downloadVideoResult(
 
     if (ctx.isTauri()) {
         try {
-            return await ctx.invokeDesktop<Response>('proxy_video_download', {
-                endpoint: params.endpoint,
-                providerJobId: params.providerJobId,
-                resultRemoteUrl: params.resultRemoteUrl
+            const payload = await ctx.invokeDesktop<
+                Response | { bytes: number[]; mimeType?: string; size?: number }
+            >('proxy_video_download', {
+                request: {
+                    endpoint: params.endpoint,
+                    providerJobId: params.providerJobId,
+                    resultRemoteUrl: params.resultRemoteUrl,
+                    proxyConfig: desktopProxyConfigFromAppConfig(loadConfig())
+                }
+            });
+            if (payload instanceof Response) return payload;
+            return new Response(new Uint8Array(payload.bytes), {
+                status: 200,
+                headers: {
+                    'content-type': payload.mimeType || 'video/mp4'
+                }
             });
         } catch (error) {
             if (error instanceof VideoAdapterError) throw error;
@@ -408,7 +439,6 @@ export async function downloadVideoResult(
             providerJobId: params.providerJobId,
             resultRemoteUrl: params.resultRemoteUrl
         },
-        params.passwordHash,
         params.signal,
         ctx
     );
@@ -435,8 +465,11 @@ export async function cancelVideoJob(
     if (ctx.isTauri()) {
         try {
             await ctx.invokeDesktop<void>('proxy_video_cancel', {
-                endpoint: params.endpoint,
-                providerJobId: params.providerJobId
+                request: {
+                    endpoint: params.endpoint,
+                    providerJobId: params.providerJobId,
+                    proxyConfig: desktopProxyConfigFromAppConfig(loadConfig())
+                }
             });
             return;
         } catch (error) {
@@ -455,7 +488,6 @@ export async function cancelVideoJob(
             endpoint: params.endpoint,
             providerJobId: params.providerJobId
         },
-        params.passwordHash,
         params.signal,
         ctx
     );

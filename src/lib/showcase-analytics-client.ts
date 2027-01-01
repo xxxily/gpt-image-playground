@@ -7,13 +7,14 @@ import {
 } from './showcase-analytics';
 import { resolveShowcaseCatalogEndpoint } from './showcase-client';
 import { isTauriDesktop } from './desktop-runtime';
+import { STORAGE_KEYS } from './storage-registry';
 
 const FLUSH_DELAY_MS = 750;
 const MAX_QUEUE_SIZE = 25;
 const MAX_PERSISTED_QUEUE_SIZE = 100;
 const MAX_EVENT_AGE_MS = 7 * 86_400_000;
-const QUEUE_STORAGE_KEY = 'gpt-image-playground-showcase-analytics-queue-v1';
-const IMPRESSION_STORAGE_KEY = 'gpt-image-playground-showcase-impressions-v2';
+const QUEUE_STORAGE_KEY = STORAGE_KEYS.showcaseAnalyticsQueue;
+const IMPRESSION_STORAGE_KEY = STORAGE_KEYS.showcaseImpressionsSession;
 const RETRY_DELAYS_MS = [1_000, 5_000, 30_000, 120_000, 300_000] as const;
 
 export type QueuedShowcaseAnalyticsEvent = {

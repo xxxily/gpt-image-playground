@@ -1,3 +1,4 @@
+import { convertFileSrc as tauriConvertFileSrc } from '@tauri-apps/api/core';
 import type { MouseEventHandler } from 'react';
 
 type TauriCoreApi = {
@@ -11,10 +12,6 @@ type TauriClipboardManagerApi = {
         size: () => Promise<{ width: number; height: number }>;
         rgba: () => Promise<number[] | Uint8Array>;
     }>;
-};
-
-type TauriOpenerApi = {
-    openUrl: (url: string) => Promise<void>;
 };
 
 export type DesktopUpdateDownloadEvent =
@@ -54,9 +51,18 @@ type TauriWindow = Window & {
     __TAURI_INTERNALS__?: unknown;
 };
 
+export type DesktopSecretKeyPrefix = 'provider_api_key:' | 's3_secret:' | 'proxy_credential:';
+
+export const DESKTOP_PROVIDER_API_KEY_PREFIX: DesktopSecretKeyPrefix = 'provider_api_key:';
+export const DESKTOP_S3_SECRET_PREFIX: DesktopSecretKeyPrefix = 's3_secret:';
+export const DESKTOP_PROXY_CREDENTIAL_PREFIX: DesktopSecretKeyPrefix = 'proxy_credential:';
+export const DESKTOP_PROXY_CREDENTIAL_SECRET_KEY = `${DESKTOP_PROXY_CREDENTIAL_PREFIX}desktop`;
+
+const MAX_EXTERNAL_URL_BYTES = 8192;
+const CONTROL_OR_WHITESPACE_PATTERN = /[\u0000-\u001F\u007F\s]/;
+
 let tauriCorePromise: Promise<TauriCoreApi> | null = null;
 let tauriClipboardManagerPromise: Promise<TauriClipboardManagerApi> | null = null;
-let tauriOpenerPromise: Promise<TauriOpenerApi> | null = null;
 let tauriUpdaterPromise: Promise<TauriUpdaterApi> | null = null;
 let tauriProcessPromise: Promise<TauriProcessApi> | null = null;
 
@@ -64,6 +70,62 @@ export function isTauriDesktop(): boolean {
     if (typeof window === 'undefined') return false;
     const tauriWindow: TauriWindow = window;
     return tauriWindow.__TAURI_INTERNALS__ !== undefined;
+}
+
+export function convertDesktopFileSrc(filePath: string, protocol = 'asset'): string {
+    if (!isTauriDesktop()) return filePath;
+    return tauriConvertFileSrc(filePath, protocol);
+}
+
+export function toDesktopSecretKeySuffix(raw: string): string {
+    const sanitized = raw
+        .trim()
+        .replace(/\.{2,}/g, '_')
+        .replace(/[^A-Za-z0-9._@:-]+/g, '_')
+        .replace(/_{2,}/g, '_')
+        .slice(0, 120);
+    return sanitized || 'default';
+}
+
+export function buildDesktopProviderApiKeySecretKey(endpointId: string): string {
+    return `${DESKTOP_PROVIDER_API_KEY_PREFIX}${toDesktopSecretKeySuffix(endpointId)}`;
+}
+
+export function buildDesktopS3SecretKey(profileId: string): string {
+    return `${DESKTOP_S3_SECRET_PREFIX}${toDesktopSecretKeySuffix(profileId || 'default')}`;
+}
+
+export function validateExternalHttpUrl(rawUrl: string): string {
+    if (
+        typeof rawUrl !== 'string' ||
+        rawUrl.length === 0 ||
+        rawUrl.length > MAX_EXTERNAL_URL_BYTES ||
+        rawUrl !== rawUrl.trim() ||
+        CONTROL_OR_WHITESPACE_PATTERN.test(rawUrl)
+    ) {
+        throw new Error('open_external_url_invalid_url');
+    }
+
+    let parsed: URL;
+    try {
+        parsed = new URL(rawUrl);
+    } catch {
+        throw new Error('open_external_url_invalid_url');
+    }
+
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('open_external_url_disallowed_scheme');
+    }
+
+    if (!parsed.hostname) {
+        throw new Error('open_external_url_missing_host');
+    }
+
+    if (parsed.username || parsed.password) {
+        throw new Error('open_external_url_credentials_disallowed');
+    }
+
+    return parsed.toString();
 }
 
 async function loadTauriCore(): Promise<TauriCoreApi> {
@@ -78,13 +140,6 @@ async function loadTauriClipboardManager(): Promise<TauriClipboardManagerApi> {
         tauriClipboardManagerPromise = import('@tauri-apps/plugin-clipboard-manager');
     }
     return tauriClipboardManagerPromise;
-}
-
-async function loadTauriOpener(): Promise<TauriOpenerApi> {
-    if (!tauriOpenerPromise) {
-        tauriOpenerPromise = import('@tauri-apps/plugin-opener');
-    }
-    return tauriOpenerPromise;
 }
 
 async function loadTauriUpdater(): Promise<TauriUpdaterApi> {
@@ -173,14 +228,15 @@ export async function readDesktopClipboardImageFile(filename = 'clipboard-image.
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
+    const validatedUrl = validateExternalHttpUrl(url);
+
     if (isTauriDesktop()) {
-        const { openUrl } = await loadTauriOpener();
-        await openUrl(url);
+        await invokeDesktopCommand<void>('open_external_url', { url: validatedUrl });
         return;
     }
 
     if (typeof window === 'undefined') return;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(validatedUrl, '_blank', 'noopener,noreferrer');
 }
 
 export function handleExternalLinkClick(url: string): MouseEventHandler<HTMLAnchorElement> {
@@ -217,6 +273,45 @@ export async function invokeDesktopStreamingCommand<T>(
     channel.onmessage = onEvent;
 
     await invoke<void>(command, { ...args, channel });
+}
+
+export async function desktopSecretStoreGet(key: string): Promise<string | null> {
+    if (!isTauriDesktop()) return null;
+    const result = await invokeDesktopCommand<string | null>('secret_store_get', { key });
+    return typeof result === 'string' && result.length > 0 ? result : null;
+}
+
+export async function desktopSecretStoreSet(key: string, value: string): Promise<void> {
+    if (!isTauriDesktop()) return;
+    await invokeDesktopCommand<void>('secret_store_set', { key, value });
+}
+
+export async function desktopSecretStoreDelete(key: string): Promise<void> {
+    if (!isTauriDesktop()) return;
+    await invokeDesktopCommand<void>('secret_store_delete', { key });
+}
+
+export async function desktopSecretStoreClearPrefix(prefix: DesktopSecretKeyPrefix | string): Promise<void> {
+    if (!isTauriDesktop()) return;
+    await invokeDesktopCommand<void>('secret_store_clear_prefix', { prefix });
+}
+
+export async function getDefaultImageStorageDir(): Promise<string> {
+    return invokeDesktopCommand<string>('get_default_image_storage_dir');
+}
+
+export async function getAuthorizedImageStorageDir(): Promise<string | null> {
+    if (!isTauriDesktop()) return null;
+    const result = await invokeDesktopCommand<string | null>('get_authorized_image_storage_dir');
+    return typeof result === 'string' && result.trim() ? result.trim() : null;
+}
+
+export async function setAuthorizedImageStorageDir(path: string | null): Promise<string | null> {
+    const trimmed = typeof path === 'string' ? path.trim() : '';
+    const result = await invokeDesktopCommand<string | null>('set_authorized_image_storage_dir', {
+        path: trimmed ? trimmed : null
+    });
+    return typeof result === 'string' && result.trim() ? result.trim() : null;
 }
 
 export async function checkDesktopUpdate(): Promise<DesktopUpdate | null> {

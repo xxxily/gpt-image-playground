@@ -18,15 +18,12 @@ import { getClientDirectLinkRestriction } from '@/lib/connection-policy';
 import { desktopProxyConfigFromAppConfig } from '@/lib/desktop-config';
 import { appendDesktopAppGuidance, isLikelyWebDirectAccessError } from '@/lib/desktop-guidance';
 import { invokeDesktopCommand, isTauriDesktop } from '@/lib/desktop-runtime';
+import { isAnthropicProviderProtocol, isGeminiProviderProtocol } from '@/lib/prompt-polish-core';
 import {
-    buildAnthropicMessagesBody,
-    buildAnthropicMessagesUrl,
-    buildChatCompletionsUrl,
-    buildPromptPolishThinkingParams,
-    extractAnthropicMessageText,
-    extractPromptPolishText,
-    isAnthropicProviderProtocol
-} from '@/lib/prompt-polish-core';
+    executeTextCompletionProtocol,
+    resolveTextExecutionProtocol,
+    type SerializedEndpointPayload
+} from '@/lib/protocols';
 import { resolvePromptPolishCatalogSelection } from '@/lib/provider-model-catalog';
 
 export type PlanBatchParams = {
@@ -40,7 +37,6 @@ export type PlanBatchParams = {
     previousPlan?: BatchPlan | null;
     config?: AppConfig;
     clientDirectLinkPriority?: boolean;
-    passwordHash?: string | null;
     signal?: AbortSignal;
 };
 
@@ -79,13 +75,38 @@ function buildRequestPrompt(params: PlanBatchParams): string {
 }
 
 function resolveBatchPlanSystemPrompt(config: AppConfig, planningMode: BatchPlanningMode): string {
-    return getBatchPlanningSystemPrompt(config.batchFeature, planningModeToBatchStrategyId(planningMode));
+    return getBatchPlanningSystemPrompt(config.batch, planningModeToBatchStrategyId(planningMode));
 }
 
 function ensureBatchPlanSelection(selection: ReturnType<typeof resolvePromptPolishCatalogSelection>): void {
     if (!selection.endpoint || !selection.modelId || !selection.apiKey) {
         throw new Error(MISSING_BATCH_PLAN_MODEL_MESSAGE);
     }
+}
+
+function buildBatchPlanEndpointPayload(
+    selection: ReturnType<typeof resolvePromptPolishCatalogSelection>
+): SerializedEndpointPayload {
+    const protocol = resolveTextExecutionProtocol({
+        provider: selection.endpoint?.provider,
+        protocol: selection.endpoint?.protocol
+    });
+    return {
+        ...(selection.endpoint?.id ? { id: selection.endpoint.id, endpointId: selection.endpoint.id } : {}),
+        ...(selection.endpoint?.source ? { source: selection.endpoint.source } : {}),
+        provider:
+            selection.endpoint?.provider ||
+            (protocol === 'anthropic-messages'
+                ? 'anthropic'
+                : protocol === 'gemini-generate-content'
+                  ? 'google-gemini'
+                  : 'openai-compatible'),
+        protocol,
+        ...(selection.apiBaseUrl ? { apiBaseUrl: selection.apiBaseUrl } : {}),
+        ...(selection.apiKey ? { apiKey: selection.apiKey } : {}),
+        ...(selection.modelId ? { rawModelId: selection.modelId } : {}),
+        capability: 'prompt.batchPlan'
+    };
 }
 
 async function planBatchViaDesktop(params: PlanBatchParams): Promise<PlanBatchResult> {
@@ -95,12 +116,13 @@ async function planBatchViaDesktop(params: PlanBatchParams): Promise<PlanBatchRe
     const proxyConfig = desktopProxyConfigFromAppConfig(cfg);
     const prompt = buildRequestPrompt(params);
     const systemPrompt = resolveBatchPlanSystemPrompt(cfg, params.planningMode);
+    const endpoint = buildBatchPlanEndpointPayload(selection);
 
-    if (cfg.desktopDebugMode) {
+    if (cfg.runtime.desktopDebugMode) {
         console.info('[Desktop proxy debug] batch plan request', {
             model: selection.modelId,
             providerEndpointId: selection.endpoint?.id,
-            protocol: selection.endpoint?.protocol,
+            protocol: endpoint.protocol,
             proxyMode: proxyConfig.mode,
             hasApiBaseUrl: Boolean(selection.apiBaseUrl),
             sourceImageCount: params.sourceImageCount
@@ -110,16 +132,17 @@ async function planBatchViaDesktop(params: PlanBatchParams): Promise<PlanBatchRe
     const result = await invokeDesktopCommand<{ planText: string }>('proxy_batch_plan', {
         request: {
             prompt,
+            endpoint,
             apiKey: selection.apiKey || undefined,
             apiBaseUrl: selection.apiBaseUrl || undefined,
             modelId: selection.modelId || undefined,
-            protocol: selection.endpoint?.protocol,
+            protocol: endpoint.protocol,
             systemPrompt,
             thinkingEnabled: selection.thinkingEnabled,
             thinkingEffort: selection.thinkingEffort,
             thinkingEffortFormat: selection.thinkingEffortFormat,
             proxyConfig,
-            debugMode: cfg.desktopDebugMode
+            debugMode: cfg.runtime.desktopDebugMode
         }
     });
 
@@ -138,8 +161,8 @@ async function planBatchViaProxy(params: PlanBatchParams): Promise<PlanBatchResu
     const selection = resolvePromptPolishCatalogSelection(cfg, 'prompt.batchPlan');
     ensureBatchPlanSelection(selection);
     const systemPrompt = resolveBatchPlanSystemPrompt(cfg, params.planningMode);
+    const endpoint = buildBatchPlanEndpointPayload(selection);
     const headers: HeadersInit = { 'Content-Type': 'application/json' };
-    if (params.passwordHash) headers['x-app-password'] = params.passwordHash;
 
     const response = await fetch('/api/batch-plan', {
         method: 'POST',
@@ -147,11 +170,9 @@ async function planBatchViaProxy(params: PlanBatchParams): Promise<PlanBatchResu
         signal: params.signal,
         body: JSON.stringify({
             prompt: buildRequestPrompt(params),
-            passwordHash: params.passwordHash || undefined,
-            apiKey: selection.apiKey || undefined,
-            apiBaseUrl: selection.apiBaseUrl || undefined,
+            endpoint,
             modelId: selection.modelId || undefined,
-            protocol: selection.endpoint?.protocol,
+            protocol: endpoint.protocol,
             systemPrompt,
             thinkingEnabled: selection.thinkingEnabled,
             thinkingEffort: selection.thinkingEffort,
@@ -179,86 +200,42 @@ async function planBatchDirect(params: PlanBatchParams): Promise<PlanBatchResult
     const cfg = params.config ?? loadConfig();
     const selection = resolvePromptPolishCatalogSelection(cfg, 'prompt.batchPlan');
     ensureBatchPlanSelection(selection);
-    const apiKey = selection.apiKey;
-    const baseUrl = selection.apiBaseUrl;
-    const modelId = selection.modelId;
+    const prompt = buildRequestPrompt(params);
     const systemPrompt = resolveBatchPlanSystemPrompt(cfg, params.planningMode);
-    const thinkingParams = buildPromptPolishThinkingParams({
-        enabled: selection.thinkingEnabled,
-        effort: selection.thinkingEffort,
-        effortFormat: selection.thinkingEffortFormat
+    const protocol = resolveTextExecutionProtocol({
+        provider: selection.endpoint?.provider,
+        protocol: selection.endpoint?.protocol
     });
 
-    if (isAnthropicProviderProtocol(selection.endpoint?.protocol)) {
-        const response = await fetch(buildAnthropicMessagesUrl(baseUrl), {
-            method: 'POST',
-            signal: params.signal,
-            headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': apiKey,
-                'anthropic-version': '2023-06-01'
+    const result = await executeTextCompletionProtocol(
+        {
+            target: {
+                protocol,
+                provider: selection.endpoint?.provider,
+                apiBaseUrl: selection.apiBaseUrl || '',
+                apiKey: selection.apiKey,
+                rawModelId: selection.modelId
             },
-            body: JSON.stringify(
-                buildAnthropicMessagesBody({
-                    prompt: buildRequestPrompt(params),
-                    systemPrompt,
-                    model: modelId,
-                    temperature: 0.4,
-                    maxTokens: DEFAULT_BATCH_PLAN_MAX_TOKENS,
-                    thinkingEnabled: selection.thinkingEnabled,
-                    thinkingEffort: selection.thinkingEffort
-                })
-            )
-        });
-
-        const data = await readApiResponseBody(response);
-        if (!response.ok) {
-            throw new Error(formatApiError(data, buildHttpErrorFallback('直连模式批量规划失败', response)));
-        }
-
-        const planText = extractAnthropicMessageText(data);
-        if (!planText) {
-            throw new Error('批量规划失败：模型未返回有效内容。');
-        }
-
-        return {
-            plan: parseBatchPlanText(planText, buildFallback(params)),
-            rawText: planText
-        };
-    }
-
-    const response = await fetch(buildChatCompletionsUrl(baseUrl), {
-        method: 'POST',
-        signal: params.signal,
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-            model: modelId,
+            prompt,
+            systemPrompt,
             messages: [
                 { role: 'system', content: systemPrompt },
-                { role: 'user', content: buildRequestPrompt(params) }
+                { role: 'user', content: prompt }
             ],
             temperature: 0.4,
-            max_tokens: DEFAULT_BATCH_PLAN_MAX_TOKENS,
-            ...thinkingParams
-        })
-    });
-
-    const data = await readApiResponseBody(response);
-    if (!response.ok) {
-        throw new Error(formatApiError(data, buildHttpErrorFallback('直连模式批量规划失败', response)));
-    }
-
-    const planText = extractPromptPolishText(data);
-    if (!planText) {
-        throw new Error('批量规划失败：模型未返回有效内容。');
-    }
+            maxTokens: DEFAULT_BATCH_PLAN_MAX_TOKENS,
+            thinkingEnabled: selection.thinkingEnabled,
+            thinkingEffort: selection.thinkingEffort,
+            thinkingEffortFormat: selection.thinkingEffortFormat,
+            responseMimeType: 'application/json',
+            signal: params.signal
+        },
+        { dangerouslyAllowBrowser: true }
+    );
 
     return {
-        plan: parseBatchPlanText(planText, buildFallback(params)),
-        rawText: planText
+        plan: parseBatchPlanText(result.text, buildFallback(params)),
+        rawText: result.text
     };
 }
 
@@ -280,17 +257,17 @@ export async function planBatchPrompts(params: PlanBatchParams): Promise<PlanBat
 
     const selection = resolvePromptPolishCatalogSelection(cfg, 'prompt.batchPlan');
     ensureBatchPlanSelection(selection);
+    const isAnthropic = isAnthropicProviderProtocol(selection.endpoint?.protocol);
+    const isGemini =
+        isGeminiProviderProtocol(selection.endpoint?.protocol) || selection.endpoint?.provider === 'google-gemini';
     const directLinkRestriction = getClientDirectLinkRestriction({
         enabled: params.clientDirectLinkPriority === true,
-        providers: isAnthropicProviderProtocol(selection.endpoint?.protocol) ? ['anthropic'] : ['openai'],
-        openaiApiBaseUrl: isAnthropicProviderProtocol(selection.endpoint?.protocol)
-            ? undefined
-            : selection.apiBaseUrl || cfg.openaiApiBaseUrl,
-        anthropicApiBaseUrl: isAnthropicProviderProtocol(selection.endpoint?.protocol)
-            ? selection.apiBaseUrl
-            : undefined
+        providers: isAnthropic ? ['anthropic'] : isGemini ? ['google'] : ['openai'],
+        openaiApiBaseUrl: !isAnthropic && !isGemini ? selection.apiBaseUrl : undefined,
+        anthropicApiBaseUrl: isAnthropic ? selection.apiBaseUrl : undefined,
+        geminiApiBaseUrl: isGemini ? selection.apiBaseUrl : undefined
     });
-    const connectionMode = directLinkRestriction ? 'direct' : cfg.connectionMode;
+    const connectionMode = directLinkRestriction ? 'direct' : cfg.runtime.connectionMode;
 
     try {
         return await (connectionMode === 'direct'

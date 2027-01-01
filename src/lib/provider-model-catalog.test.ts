@@ -1,19 +1,20 @@
 import {
+    createCustomModelCatalogEntry,
+    extractCustomImageModelsFromCatalog,
+    findModelCatalogEntry,
     getCatalogEntryId,
-    getCatalogEntryLabel,
     getModelCatalogEntriesForTask,
+    getPromptPolishModelCatalogEntriesForTask,
+    inferModelCatalogCapabilities,
     normalizeUnifiedProviderModelConfig,
+    resolveDefaultModelCatalogEntry,
     resolvePromptPolishCatalogSelection,
     resolveVisionTextCatalogSelection,
-    resolveDefaultModelCatalogEntry,
     upsertDiscoveredModelCatalogEntries,
-    findModelCatalogEntry,
-    inferModelCatalogCapabilities,
-    inferModelCatalogCapabilitiesForEndpoint,
-    createCustomModelCatalogEntry,
-    getPromptPolishModelCatalogEntriesForTask,
     type ModelCatalogEntry,
     type ProviderEndpoint,
+    type ProviderKind,
+    type ProviderProtocol,
     type VideoModelFeatures
 } from './provider-model-catalog';
 import { describe, expect, it } from 'vitest';
@@ -61,262 +62,71 @@ function catalogEntry(
     };
 }
 
-describe('provider model catalog normalization', () => {
-    it('normalizes legacy endpoint records to external-local source', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [endpointA],
-                modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
+describe('provider model catalog normalization (v3)', () => {
+    it('normalizes endpoint source to external-local by default', () => {
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpointA],
+            modelCatalog: [],
+            taskDefaults: {}
+        });
 
         expect(config.providerEndpoints[0]?.source).toBe('external-local');
     });
 
-    it('migrates legacy image and vision-text config without recreating old prompt-polish connection fields', () => {
-        const config = normalizeUnifiedProviderModelConfig(undefined, {
-            providerInstances: [
-                {
-                    id: 'openai:relay',
-                    type: 'openai',
-                    name: 'Relay',
-                    apiKey: 'relay-key',
-                    apiBaseUrl: 'https://relay.example.com/v1',
-                    models: ['custom-image-model'],
-                    isDefault: true
-                }
-            ],
-            customImageModels: [
-                {
-                    id: 'custom-image-model',
-                    provider: 'openai',
-                    instanceId: 'openai:relay',
-                    label: 'Custom Image',
+    it('requires an explicit batch planning model selection instead of falling back to prompt polish', () => {
+        const textEndpoint: ProviderEndpoint = {
+            id: 'openai:text',
+            provider: 'openai-compatible',
+            name: 'Text Relay',
+            apiKey: 'text-key',
+            apiBaseUrl: 'https://text.example.com/v1',
+            protocol: 'openai-chat-completions',
+            enabled: true
+        };
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [textEndpoint],
+            modelCatalog: [
+                catalogEntry(textEndpoint, 'batch-model', {
                     capabilities: {
-                        supportsEditing: true,
-                        supportsMask: true,
-                        supportsCustomSize: true
-                    }
-                }
-            ],
-            visionTextProviderInstances: [
-                {
-                    id: 'vision:relay',
-                    kind: 'openai-compatible',
-                    name: 'Vision Relay',
-                    apiKey: 'vision-key',
-                    apiBaseUrl: 'https://vision.example.com/v1',
-                    apiCompatibility: 'chat-completions',
-                    models: ['vendor-vl-model'],
-                    isDefault: true
-                }
-            ],
-            visionTextModelId: 'vendor-vl-model'
-        });
-
-        expect(config.providerEndpoints.map((endpoint) => endpoint.id)).toEqual(
-            expect.arrayContaining(['openai:relay', 'vision:relay'])
-        );
-        expect(config.providerEndpoints.map((endpoint) => endpoint.id)).not.toContain('prompt-polish:default');
-
-        const imageEntry = config.modelCatalog.find((entry) => entry.rawModelId === 'custom-image-model');
-        expect(imageEntry?.providerEndpointId).toBe('openai:relay');
-        expect(imageEntry?.capabilities.tasks).toEqual(
-            expect.arrayContaining(['image.generate', 'image.edit', 'image.maskEdit'])
-        );
-
-        expect(config.modelTaskDefaultCatalogEntryIds['vision.text']).toBeUndefined();
-        const visionSelection = resolveVisionTextCatalogSelection(config, { providerEndpointId: 'vision:relay' });
-        expect(visionSelection.endpoint?.id).toBe('vision:relay');
-        expect(visionSelection.modelId).toBe('');
-
-        const polishSelection = resolvePromptPolishCatalogSelection(config);
-        expect(polishSelection.endpoint).toBeNull();
-        expect(polishSelection.modelId).toBe('');
-    });
-
-    it('requires an explicit batch planning model selection and exposes pending adapter labels', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: 'openai:text',
-                        provider: 'openai-compatible',
-                        name: 'Text Relay',
-                        apiKey: 'text-key',
-                        apiBaseUrl: 'https://text.example.com/v1',
-                        protocol: 'openai-chat-completions',
-                        enabled: true
+                        tasks: ['prompt.batchPlan', 'prompt.polish', 'text.generate'],
+                        inputModalities: ['text'],
+                        outputModalities: ['text']
                     },
-                    {
-                        id: 'xai:video',
-                        provider: 'xai',
-                        name: 'xAI',
-                        apiKey: 'video-key',
-                        apiBaseUrl: 'https://api.x.ai/v1',
-                        protocol: 'xai-imagine-video',
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [
-                    catalogEntry(
-                        {
-                            id: 'openai:text',
-                            provider: 'openai-compatible',
-                            name: 'Text Relay',
-                            apiKey: 'text-key',
-                            apiBaseUrl: 'https://text.example.com/v1',
-                            protocol: 'openai-chat-completions',
-                            enabled: true
-                        },
-                        'batch-model',
-                        {
-                            capabilities: {
-                                tasks: ['prompt.batchPlan', 'prompt.polish', 'text.generate'],
-                                inputModalities: ['text'],
-                                outputModalities: ['text']
-                            },
-                            capabilityConfidence: 'high'
-                        }
-                    )
-                ],
-                modelTaskDefaultCatalogEntryIds: { 'prompt.polish': 'openai:text::batch-model' }
-            },
-            {}
-        );
+                    capabilityConfidence: 'high'
+                })
+            ],
+            taskDefaults: { 'prompt.polish': 'openai:text::batch-model' }
+        });
 
         expect(resolvePromptPolishCatalogSelection(config).modelId).toBe('batch-model');
         expect(resolvePromptPolishCatalogSelection(config, 'prompt.batchPlan').modelId).toBe('');
         expect(resolveDefaultModelCatalogEntry(config, 'prompt.batchPlan')).toBeNull();
-        expect(
-            config.modelCatalog.find((entry) => entry.rawModelId === 'grok-imagine-video')?.capabilities.tasks
-        ).toEqual(expect.arrayContaining(['video.generate', 'video.imageToVideo']));
-        expect(
-            getCatalogEntryLabel(config.modelCatalog.find((entry) => entry.rawModelId === 'grok-imagine-video')!)
-        ).toContain('适配器待实现');
     });
 
-    it('creates generated legacy endpoints from provider instance credentials', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [],
-                modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {
-                openaiApiKey: 'sk-shared',
-                openaiApiBaseUrl: 'https://relay.example.com/v1',
-                providerInstances: [
-                    {
-                        id: 'openai:default',
-                        type: 'openai',
-                        name: 'relay.example.com',
-                        apiKey: 'sk-shared',
-                        apiBaseUrl: 'https://relay.example.com/v1',
-                        models: [],
-                        isDefault: true
-                    }
-                ]
-            }
-        );
-
-        expect(config.providerEndpoints.find((endpoint) => endpoint.id === 'openai:default')).toMatchObject({
-            apiKey: 'sk-shared',
-            apiBaseUrl: 'https://relay.example.com/v1'
+    it('resolves vision-text selection from unified OpenAI-compatible endpoints', () => {
+        const visionEndpoint: ProviderEndpoint = {
+            id: 'openai:vision',
+            provider: 'openai-compatible',
+            name: 'Vision Relay',
+            apiKey: 'vision-key',
+            apiBaseUrl: 'https://vision.example.com/v1',
+            protocol: 'openai-chat-completions',
+            enabled: true
+        };
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [visionEndpoint],
+            modelCatalog: [
+                catalogEntry(visionEndpoint, 'vision-model', {
+                    capabilities: {
+                        tasks: ['vision.text', 'text.generate'],
+                        inputModalities: ['text', 'image'],
+                        outputModalities: ['text']
+                    },
+                    capabilityConfidence: 'high'
+                })
+            ],
+            taskDefaults: { 'vision.text': 'openai:vision::vision-model' }
         });
-    });
-
-    it('preserves explicitly cleared credentials on generated legacy endpoints', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: 'openai:default',
-                        provider: 'openai',
-                        name: 'OpenAI',
-                        apiKey: '',
-                        apiBaseUrl: '',
-                        protocol: 'openai-images',
-                        enabled: true,
-                        modelDiscovery: {
-                            enabled: true,
-                            lastRefreshedAt: 123
-                        },
-                        legacyImageProvider: 'openai'
-                    }
-                ],
-                modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {
-                openaiApiKey: 'sk-shared',
-                openaiApiBaseUrl: 'https://relay.example.com/v1',
-                providerInstances: [
-                    {
-                        id: 'openai:default',
-                        type: 'openai',
-                        name: 'relay.example.com',
-                        apiKey: 'sk-shared',
-                        apiBaseUrl: 'https://relay.example.com/v1',
-                        models: [],
-                        isDefault: true
-                    }
-                ]
-            }
-        );
-
-        expect(config.providerEndpoints.find((endpoint) => endpoint.id === 'openai:default')).toMatchObject({
-            apiKey: '',
-            apiBaseUrl: '',
-            modelDiscovery: {
-                enabled: true,
-                lastRefreshedAt: 123
-            }
-        });
-    });
-
-    it('resolves vision-text selection from unified endpoints', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: 'openai:vision',
-                        provider: 'openai-compatible',
-                        name: 'Vision Relay',
-                        apiKey: 'vision-key',
-                        apiBaseUrl: 'https://vision.example.com/v1',
-                        protocol: 'openai-chat-completions',
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [
-                    catalogEntry(
-                        {
-                            id: 'openai:vision',
-                            provider: 'openai-compatible',
-                            name: 'Vision Relay',
-                            apiKey: 'vision-key',
-                            apiBaseUrl: 'https://vision.example.com/v1',
-                            protocol: 'openai-chat-completions',
-                            enabled: true
-                        },
-                        'vision-model',
-                        {
-                            capabilities: {
-                                tasks: ['vision.text', 'text.generate'],
-                                inputModalities: ['text', 'image'],
-                                outputModalities: ['text']
-                            },
-                            capabilityConfidence: 'high'
-                        }
-                    )
-                ],
-                modelTaskDefaultCatalogEntryIds: { 'vision.text': 'openai:vision::vision-model' }
-            },
-            {}
-        );
 
         const selection = resolveVisionTextCatalogSelection(config);
         expect(selection.endpoint?.id).toBe('openai:vision');
@@ -324,17 +134,16 @@ describe('provider model catalog normalization', () => {
         expect(selection.apiBaseUrl).toBe('https://vision.example.com/v1');
         expect(selection.modelId).toBe('vision-model');
         expect(selection.apiCompatibility).toBe('chat-completions');
-        expect(selection.providerInstance?.id).toBe('openai:vision');
     });
 
-    it('resolves Anthropic-compatible vision-text catalog selection without OpenAI compatibility fallback', () => {
-        const endpoint = {
+    it('resolves Anthropic-compatible vision-text catalog selection', () => {
+        const endpoint: ProviderEndpoint = {
             id: 'anthropic:vision',
-            provider: 'anthropic-compatible' as const,
+            provider: 'anthropic-compatible',
             name: 'Anthropic Relay',
             apiKey: 'anthropic-key',
             apiBaseUrl: 'https://anthropic.example.com/v1',
-            protocol: 'anthropic-compatible-messages' as const,
+            protocol: 'anthropic-compatible-messages',
             enabled: true
         };
         const entry = catalogEntry(endpoint, 'claude-vision-model', {
@@ -345,91 +154,60 @@ describe('provider model catalog normalization', () => {
             },
             capabilityConfidence: 'high'
         });
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [endpoint],
-                modelCatalog: [entry],
-                modelTaskDefaultCatalogEntryIds: { 'vision.text': entry.id }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpoint],
+            modelCatalog: [entry],
+            taskDefaults: { 'vision.text': entry.id }
+        });
 
         const selection = resolveVisionTextCatalogSelection(config);
         expect(selection.endpoint?.id).toBe(endpoint.id);
-        expect(selection.providerInstance?.kind).toBe('anthropic-compatible');
+        expect(selection.endpoint?.provider).toBe('anthropic-compatible');
         expect(selection.modelId).toBe('claude-vision-model');
         expect(selection.apiCompatibility).toBe('chat-completions');
     });
 
     it('keeps the requested vision-text endpoint unbound when its model is not selected as the task default', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: 'openai:first',
-                        provider: 'openai-compatible',
-                        name: 'First Relay',
-                        apiKey: 'first-key',
-                        apiBaseUrl: 'https://first.example.com/v1',
-                        protocol: 'openai-chat-completions',
-                        enabled: true
+        const firstEp: ProviderEndpoint = {
+            id: 'openai:first',
+            provider: 'openai-compatible',
+            name: 'First Relay',
+            apiKey: 'first-key',
+            apiBaseUrl: 'https://first.example.com/v1',
+            protocol: 'openai-chat-completions',
+            enabled: true
+        };
+        const preferredEp: ProviderEndpoint = {
+            id: 'openai:preferred',
+            provider: 'openai-compatible',
+            name: 'Preferred Relay',
+            apiKey: 'preferred-key',
+            apiBaseUrl: 'https://preferred.example.com/v1',
+            protocol: 'openai-chat-completions',
+            enabled: true
+        };
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [firstEp, preferredEp],
+            modelCatalog: [
+                catalogEntry(firstEp, 'first-vision-model', {
+                    capabilities: {
+                        tasks: ['vision.text', 'text.generate'],
+                        inputModalities: ['text', 'image'],
+                        outputModalities: ['text']
                     },
-                    {
-                        id: 'openai:preferred',
-                        provider: 'openai-compatible',
-                        name: 'Preferred Relay',
-                        apiKey: 'preferred-key',
-                        apiBaseUrl: 'https://preferred.example.com/v1',
-                        protocol: 'openai-chat-completions',
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [
-                    catalogEntry(
-                        {
-                            id: 'openai:first',
-                            provider: 'openai-compatible',
-                            name: 'First Relay',
-                            apiKey: 'first-key',
-                            apiBaseUrl: 'https://first.example.com/v1',
-                            protocol: 'openai-chat-completions',
-                            enabled: true
-                        },
-                        'first-vision-model',
-                        {
-                            capabilities: {
-                                tasks: ['vision.text', 'text.generate'],
-                                inputModalities: ['text', 'image'],
-                                outputModalities: ['text']
-                            },
-                            capabilityConfidence: 'high'
-                        }
-                    ),
-                    catalogEntry(
-                        {
-                            id: 'openai:preferred',
-                            provider: 'openai-compatible',
-                            name: 'Preferred Relay',
-                            apiKey: 'preferred-key',
-                            apiBaseUrl: 'https://preferred.example.com/v1',
-                            protocol: 'openai-chat-completions',
-                            enabled: true
-                        },
-                        'preferred-vision-model',
-                        {
-                            capabilities: {
-                                tasks: ['vision.text', 'text.generate'],
-                                inputModalities: ['text', 'image'],
-                                outputModalities: ['text']
-                            },
-                            capabilityConfidence: 'high'
-                        }
-                    )
-                ],
-                modelTaskDefaultCatalogEntryIds: { 'vision.text': 'openai:first::first-vision-model' }
-            },
-            {}
-        );
+                    capabilityConfidence: 'high'
+                }),
+                catalogEntry(preferredEp, 'preferred-vision-model', {
+                    capabilities: {
+                        tasks: ['vision.text', 'text.generate'],
+                        inputModalities: ['text', 'image'],
+                        outputModalities: ['text']
+                    },
+                    capabilityConfidence: 'high'
+                })
+            ],
+            taskDefaults: { 'vision.text': 'openai:first::first-vision-model' }
+        });
 
         const selection = resolveVisionTextCatalogSelection(config, {
             providerEndpointId: 'openai:preferred'
@@ -440,85 +218,6 @@ describe('provider model catalog normalization', () => {
         expect(selection.modelId).toBe('');
         expect(selection.apiKey).toBe('preferred-key');
         expect(selection.apiBaseUrl).toBe('https://preferred.example.com/v1');
-    });
-
-    it('does not auto-default to the xAI placeholder video model', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: 'xai:video',
-                        provider: 'xai',
-                        name: 'xAI',
-                        apiKey: 'video-key',
-                        apiBaseUrl: 'https://api.x.ai/v1',
-                        protocol: 'xai-imagine-video',
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
-
-        expect(config.modelCatalog.some((entry) => entry.rawModelId === 'grok-imagine-video')).toBe(true);
-        expect(resolveDefaultModelCatalogEntry(config, 'video.generate')).toBeNull();
-        expect(resolveDefaultModelCatalogEntry(config, 'video.imageToVideo')).toBeNull();
-    });
-
-    it('prefers a real video model over the xAI placeholder when resolving defaults', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: 'xai:video',
-                        provider: 'xai',
-                        name: 'xAI',
-                        apiKey: 'video-key',
-                        apiBaseUrl: 'https://api.x.ai/v1',
-                        protocol: 'xai-imagine-video',
-                        enabled: true
-                    },
-                    {
-                        id: 'openai:video',
-                        provider: 'openai-compatible',
-                        name: 'Video Relay',
-                        apiKey: 'relay-key',
-                        apiBaseUrl: 'https://relay.example.com/v1',
-                        protocol: 'openai-chat-completions',
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [
-                    catalogEntry(
-                        {
-                            id: 'openai:video',
-                            provider: 'openai-compatible',
-                            name: 'Video Relay',
-                            apiKey: 'relay-key',
-                            apiBaseUrl: 'https://relay.example.com/v1',
-                            protocol: 'openai-chat-completions',
-                            enabled: true
-                        },
-                        'real-video-model',
-                        {
-                            capabilities: {
-                                tasks: ['video.generate', 'video.imageToVideo'],
-                                inputModalities: ['text', 'image'],
-                                outputModalities: ['video']
-                            },
-                            capabilityConfidence: 'high'
-                        }
-                    )
-                ],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
-
-        expect(resolveDefaultModelCatalogEntry(config, 'video.generate')?.rawModelId).toBe('real-video-model');
-        expect(resolveDefaultModelCatalogEntry(config, 'video.imageToVideo')?.rawModelId).toBe('real-video-model');
     });
 
     it('keeps a video endpoint with an empty model whitelist out of video selectors', () => {
@@ -543,14 +242,11 @@ describe('provider model catalog normalization', () => {
             },
             capabilityConfidence: 'high'
         });
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [videoEndpoint],
-                modelCatalog: [entry],
-                modelTaskDefaultCatalogEntryIds: { 'video.generate': entry.id }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [videoEndpoint],
+            modelCatalog: [entry],
+            taskDefaults: { 'video.generate': entry.id }
+        });
 
         expect(getModelCatalogEntriesForTask(config, 'video.generate')).toEqual([]);
         expect(resolveDefaultModelCatalogEntry(config, 'video.generate')).toBeNull();
@@ -569,49 +265,17 @@ describe('provider model catalog normalization', () => {
         };
         const entry = createCustomModelCatalogEntry(videoEndpoint, 'sora-2');
         expect(entry).not.toBeNull();
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [videoEndpoint],
-                modelCatalog: entry ? [entry] : [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [videoEndpoint],
+            modelCatalog: entry ? [entry] : [],
+            taskDefaults: {}
+        });
 
         expect(getModelCatalogEntriesForTask(config, 'video.generate').map((item) => item.rawModelId)).toEqual([
             'sora-2'
         ]);
         expect(resolveDefaultModelCatalogEntry(config, 'video.generate')?.rawModelId).toBe('sora-2');
         expect(resolveDefaultModelCatalogEntry(config, 'video.imageToVideo')?.rawModelId).toBe('sora-2');
-    });
-
-    it('infers pending video protocols as video-capable but not defaultable', () => {
-        const runwayEndpoint: ProviderEndpoint = {
-            id: 'runway:default',
-            provider: 'runway',
-            name: 'Runway',
-            apiKey: 'video-key',
-            apiBaseUrl: 'https://api.runwayml.com',
-            protocol: 'runway-api-v1',
-            enabled: true,
-            modelIds: ['private-model']
-        };
-        const inferred = inferModelCatalogCapabilitiesForEndpoint('private-model', runwayEndpoint);
-        const entry = createCustomModelCatalogEntry(runwayEndpoint, 'private-model');
-        expect(entry).not.toBeNull();
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [runwayEndpoint],
-                modelCatalog: entry ? [entry] : [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
-
-        expect(inferred.capabilities.tasks).toEqual(expect.arrayContaining(['video.generate', 'video.imageToVideo']));
-        expect(inferred.confidence).toBe('low');
-        expect(getModelCatalogEntriesForTask(config, 'video.generate')).toHaveLength(1);
-        expect(resolveDefaultModelCatalogEntry(config, 'video.generate')).toBeNull();
     });
 
     it('keeps the same raw model ID separate for different endpoints', () => {
@@ -667,10 +331,11 @@ describe('provider model catalog normalization', () => {
             capabilityConfidence: 'high'
         });
 
-        const normalized = normalizeUnifiedProviderModelConfig(
-            { providerEndpoints: [endpointA], modelCatalog: [manualDisabled], modelTaskDefaultCatalogEntryIds: {} },
-            {}
-        );
+        const normalized = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpointA],
+            modelCatalog: [manualDisabled],
+            taskDefaults: {}
+        });
         const refreshed = upsertDiscoveredModelCatalogEntries(
             normalized.modelCatalog,
             endpointA,
@@ -694,14 +359,11 @@ describe('provider model catalog normalization', () => {
         );
         expect(entry?.capabilityConfidence).toBe('medium');
 
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [{ ...endpointA, modelIds: ['private-text-model'] }],
-                modelCatalog: refreshed,
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [{ ...endpointA, modelIds: ['private-text-model'] }],
+            modelCatalog: refreshed,
+            taskDefaults: {}
+        });
 
         expect(getModelCatalogEntriesForTask(config, 'prompt.polish').map((item) => item.rawModelId)).toEqual([
             'private-text-model'
@@ -709,16 +371,13 @@ describe('provider model catalog normalization', () => {
         expect(resolvePromptPolishCatalogSelection(config).endpoint).toBeNull();
         expect(resolvePromptPolishCatalogSelection(config).modelId).toBe('');
 
-        const selectedConfig = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [{ ...endpointA, modelIds: ['private-text-model'] }],
-                modelCatalog: refreshed,
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.polish': getCatalogEntryId(endpointA.id, 'private-text-model')
-                }
-            },
-            {}
-        );
+        const selectedConfig = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [{ ...endpointA, modelIds: ['private-text-model'] }],
+            modelCatalog: refreshed,
+            taskDefaults: {
+                'prompt.polish': getCatalogEntryId(endpointA.id, 'private-text-model')
+            }
+        });
         expect(resolvePromptPolishCatalogSelection(selectedConfig).endpoint?.id).toBe(endpointA.id);
         expect(resolvePromptPolishCatalogSelection(selectedConfig).modelId).toBe('private-text-model');
     });
@@ -746,21 +405,18 @@ describe('provider model catalog normalization', () => {
             capabilityConfidence: 'high'
         });
 
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [endpoint],
-                modelCatalog: [polishEntry, batchEntry],
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.polish': polishEntry.id,
-                    'prompt.batchPlan': batchEntry.id
-                }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpoint],
+            modelCatalog: [polishEntry, batchEntry],
+            taskDefaults: {
+                'prompt.polish': polishEntry.id,
+                'prompt.batchPlan': batchEntry.id
+            }
+        });
 
         expect(getModelCatalogEntriesForTask(config, 'prompt.polish')).toEqual([]);
-        expect(config.modelTaskDefaultCatalogEntryIds['prompt.polish']).toBe(polishEntry.id);
-        expect(config.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBe(batchEntry.id);
+        expect(config.taskDefaults['prompt.polish']).toBe(polishEntry.id);
+        expect(config.taskDefaults['prompt.batchPlan']).toBe(batchEntry.id);
         expect(resolvePromptPolishCatalogSelection(config, 'prompt.polish').modelId).toBe('polish-model');
         expect(resolvePromptPolishCatalogSelection(config, 'prompt.batchPlan').modelId).toBe('batch-model');
         expect(resolveDefaultModelCatalogEntry(config, 'prompt.batchPlan')?.rawModelId).toBe('batch-model');
@@ -781,22 +437,19 @@ describe('provider model catalog normalization', () => {
             capabilityConfidence: 'high'
         });
 
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [endpoint],
-                modelCatalog: [batchEntry],
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.batchPlan': batchEntry.id
-                }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpoint],
+            modelCatalog: [batchEntry],
+            taskDefaults: {
+                'prompt.batchPlan': batchEntry.id
+            }
+        });
 
         expect(config.providerEndpoints[0]?.modelIds).toEqual(['other-model', 'batch-model']);
         expect(config.modelCatalog.find((entry) => entry.id === batchEntry.id)?.capabilities.tasks).toContain(
             'prompt.batchPlan'
         );
-        expect(config.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBe(batchEntry.id);
+        expect(config.taskDefaults['prompt.batchPlan']).toBe(batchEntry.id);
         expect(resolvePromptPolishCatalogSelection(config, 'prompt.batchPlan').modelId).toBe('batch-model');
     });
 
@@ -815,23 +468,20 @@ describe('provider model catalog normalization', () => {
             capabilityConfidence: 'medium'
         });
 
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [endpoint],
-                modelCatalog: [sharedEntry],
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.polish': sharedEntry.id,
-                    'prompt.batchPlan': sharedEntry.id
-                }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpoint],
+            modelCatalog: [sharedEntry],
+            taskDefaults: {
+                'prompt.polish': sharedEntry.id,
+                'prompt.batchPlan': sharedEntry.id
+            }
+        });
 
         expect(config.modelCatalog.find((entry) => entry.id === sharedEntry.id)?.capabilities.tasks).toEqual(
             expect.arrayContaining(['text.generate', 'prompt.polish', 'prompt.batchPlan'])
         );
-        expect(config.modelTaskDefaultCatalogEntryIds['prompt.polish']).toBe(sharedEntry.id);
-        expect(config.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBe(sharedEntry.id);
+        expect(config.taskDefaults['prompt.polish']).toBe(sharedEntry.id);
+        expect(config.taskDefaults['prompt.batchPlan']).toBe(sharedEntry.id);
         expect(resolvePromptPolishCatalogSelection(config, 'prompt.polish').modelId).toBe('shared-model');
         expect(resolvePromptPolishCatalogSelection(config, 'prompt.batchPlan').modelId).toBe('shared-model');
     });
@@ -856,17 +506,14 @@ describe('provider model catalog normalization', () => {
             capabilityConfidence: 'high'
         });
 
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [endpoint],
-                modelCatalog: [entry],
-                modelTaskDefaultCatalogEntryIds: { 'vision.text': entry.id }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpoint],
+            modelCatalog: [entry],
+            taskDefaults: { 'vision.text': entry.id }
+        });
 
         expect(getModelCatalogEntriesForTask(config, 'vision.text')).toEqual([]);
-        expect(config.modelTaskDefaultCatalogEntryIds['vision.text']).toBe(entry.id);
+        expect(config.taskDefaults['vision.text']).toBe(entry.id);
         expect(resolveDefaultModelCatalogEntry(config, 'vision.text')?.rawModelId).toBe('vision-model');
         expect(resolveVisionTextCatalogSelection(config).modelId).toBe('vision-model');
     });
@@ -883,16 +530,13 @@ describe('provider model catalog normalization', () => {
             modelIds: ['claude-private']
         };
         const refreshed = upsertDiscoveredModelCatalogEntries([], anthropicEndpoint, [{ id: 'claude-private' }], 5);
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [anthropicEndpoint],
-                modelCatalog: refreshed,
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.polish': getCatalogEntryId(anthropicEndpoint.id, 'claude-private')
-                }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [anthropicEndpoint],
+            modelCatalog: refreshed,
+            taskDefaults: {
+                'prompt.polish': getCatalogEntryId(anthropicEndpoint.id, 'claude-private')
+            }
+        });
 
         expect(
             getPromptPolishModelCatalogEntriesForTask(config, 'prompt.polish').map((item) => item.rawModelId)
@@ -914,25 +558,22 @@ describe('provider model catalog normalization', () => {
             enabled: true,
             modelIds: ['text-looking-image-model']
         };
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [imageEndpoint],
-                modelCatalog: [
-                    catalogEntry(imageEndpoint, 'text-looking-image-model', {
-                        capabilities: {
-                            tasks: ['text.generate', 'prompt.polish', 'prompt.batchPlan'],
-                            inputModalities: ['text'],
-                            outputModalities: ['text']
-                        },
-                        capabilityConfidence: 'high'
-                    })
-                ],
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.polish': 'image:openai::text-looking-image-model'
-                }
-            },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [imageEndpoint],
+            modelCatalog: [
+                catalogEntry(imageEndpoint, 'text-looking-image-model', {
+                    capabilities: {
+                        tasks: ['text.generate', 'prompt.polish', 'prompt.batchPlan'],
+                        inputModalities: ['text'],
+                        outputModalities: ['text']
+                    },
+                    capabilityConfidence: 'high'
+                })
+            ],
+            taskDefaults: {
+                'prompt.polish': 'image:openai::text-looking-image-model'
+            }
+        });
 
         expect(
             getPromptPolishModelCatalogEntriesForTask(config, 'prompt.polish').map((item) => item.rawModelId)
@@ -940,7 +581,7 @@ describe('provider model catalog normalization', () => {
         expect(resolvePromptPolishCatalogSelection(config).endpoint?.id).toBe(imageEndpoint.id);
     });
 
-    it('excludes non OpenAI or Anthropic compatible endpoints from prompt polish selection even when tasks overlap', () => {
+    it('allows native Google Gemini endpoints for prompt polish while excluding video-only endpoints', () => {
         const geminiEndpoint: ProviderEndpoint = {
             id: 'google:gemini',
             provider: 'google-gemini',
@@ -949,30 +590,48 @@ describe('provider model catalog normalization', () => {
             apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
             protocol: 'gemini-generate-content',
             enabled: true,
-            modelIds: ['gemini-text-looking-model']
+            modelIds: ['gemini-4-neon']
         };
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [geminiEndpoint],
-                modelCatalog: [
-                    catalogEntry(geminiEndpoint, 'gemini-text-looking-model', {
-                        capabilities: {
-                            tasks: ['text.generate', 'prompt.polish', 'prompt.batchPlan'],
-                            inputModalities: ['text'],
-                            outputModalities: ['text']
-                        },
-                        capabilityConfidence: 'high'
-                    })
-                ],
-                modelTaskDefaultCatalogEntryIds: {
-                    'prompt.polish': 'google:gemini::gemini-text-looking-model'
-                }
-            },
-            {}
-        );
+        const dashscopeEndpoint: ProviderEndpoint = {
+            id: 'aliyun:video',
+            provider: 'aliyun-dashscope',
+            name: 'DashScope Video',
+            apiKey: 'dash-key',
+            apiBaseUrl: 'https://dashscope.aliyuncs.com',
+            protocol: 'dashscope-video-generation',
+            enabled: true,
+            modelIds: ['wan3.0-video']
+        };
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [geminiEndpoint, dashscopeEndpoint],
+            modelCatalog: [
+                catalogEntry(geminiEndpoint, 'gemini-4-neon', {
+                    capabilities: {
+                        tasks: ['text.generate', 'prompt.polish', 'prompt.batchPlan'],
+                        inputModalities: ['text'],
+                        outputModalities: ['text']
+                    },
+                    capabilityConfidence: 'high'
+                }),
+                catalogEntry(dashscopeEndpoint, 'wan3.0-video', {
+                    capabilities: {
+                        tasks: ['text.generate', 'prompt.polish'],
+                        inputModalities: ['text'],
+                        outputModalities: ['text']
+                    },
+                    capabilityConfidence: 'high'
+                })
+            ],
+            taskDefaults: {
+                'prompt.polish': 'google:gemini::gemini-4-neon'
+            }
+        });
 
-        expect(getPromptPolishModelCatalogEntriesForTask(config, 'prompt.polish')).toEqual([]);
-        expect(resolvePromptPolishCatalogSelection(config).endpoint).toBeNull();
+        expect(
+            getPromptPolishModelCatalogEntriesForTask(config, 'prompt.polish').map((item) => item.rawModelId)
+        ).toEqual(['gemini-4-neon']);
+        expect(resolvePromptPolishCatalogSelection(config).endpoint?.id).toBe('google:gemini');
+        expect(resolvePromptPolishCatalogSelection(config).modelId).toBe('gemini-4-neon');
     });
 
     it('does not clear existing catalog entries when discovery returns no models', () => {
@@ -987,54 +646,118 @@ describe('provider model catalog normalization', () => {
 
         expect(upsertDiscoveredModelCatalogEntries([existing], endpointA, [], 4)).toEqual([existing]);
     });
+
+    it('round-trips custom image model capabilities and size presets through modelCatalog', () => {
+        const imageEndpoint: ProviderEndpoint = {
+            id: 'openai:custom',
+            provider: 'openai-compatible',
+            name: 'Custom Relay',
+            apiKey: 'k',
+            apiBaseUrl: 'https://custom.example.com/v1',
+            protocol: 'openai-images',
+            enabled: true,
+            modelIds: ['my-custom-img']
+        };
+        const baseEntry = createCustomModelCatalogEntry(imageEndpoint, 'my-custom-img', {
+            displayLabel: 'My Custom Img',
+            capabilities: {
+                tasks: ['image.generate', 'image.edit', 'image.maskEdit'],
+                inputModalities: ['text', 'image'],
+                outputModalities: ['image'],
+                features: {
+                    quality: true,
+                    outputFormat: true,
+                    background: true,
+                    customImageSize: true
+                }
+            },
+            capabilityConfidence: 'high'
+        });
+        expect(baseEntry).not.toBeNull();
+        const entry: ModelCatalogEntry | null = baseEntry
+            ? {
+                  ...baseEntry,
+                  defaults: {
+                      image: {
+                          sizePresets: {
+                              square: '1024x1024',
+                              landscape: '1536x1024',
+                              portrait: '1024x1536'
+                          }
+                      }
+                  }
+              }
+            : null;
+
+        const normalized = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [imageEndpoint],
+            modelCatalog: entry ? [entry] : [],
+            taskDefaults: {}
+        });
+        const customModels = extractCustomImageModelsFromCatalog(normalized.providerEndpoints, normalized.modelCatalog);
+        expect(customModels).toEqual([
+            expect.objectContaining({
+                id: 'my-custom-img',
+                provider: 'openai',
+                instanceId: 'openai:custom',
+                label: 'My Custom Img',
+                capabilities: expect.objectContaining({
+                    supportsEditing: true,
+                    supportsMask: true,
+                    supportsQuality: true,
+                    supportsOutputFormat: true,
+                    supportsBackground: true,
+                    supportsCustomSize: true
+                }),
+                sizePresets: {
+                    square: '1024x1024',
+                    landscape: '1536x1024',
+                    portrait: '1024x1536'
+                }
+            })
+        ]);
+    });
 });
 
-describe('video provider kinds round-trip', () => {
-    const newKinds = [
+describe('v3 supported provider kinds & protocols', () => {
+    const supportedKinds: readonly ProviderKind[] = [
+        'openai',
+        'openai-compatible',
         'anthropic',
         'anthropic-compatible',
-        'google-vertex-ai',
-        'runway',
-        'luma',
-        'minimax',
-        'kling',
-        'byteplus-modelark',
-        'aliyun-dashscope',
-        'tencent-hunyuan-video',
-        'tencent-tokenhub',
-        'fal'
-    ] as const;
+        'google-gemini',
+        'sensenova',
+        'volcengine-ark',
+        'aliyun-dashscope'
+    ];
 
-    it.each(newKinds)('normalizes provider kind "%s"', (kind) => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: `video:${kind}`,
-                        provider: kind,
-                        name: `${kind} endpoint`,
-                        apiKey: 'key',
-                        apiBaseUrl: 'https://video.example.com/v1',
-                        protocol: 'openai-images',
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
+    it.each(supportedKinds)('normalizes supported provider kind "%s"', (kind) => {
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [
+                {
+                    id: `ep:${kind}`,
+                    provider: kind,
+                    name: `${kind} endpoint`,
+                    apiKey: 'key',
+                    apiBaseUrl: 'https://example.com/v1',
+                    protocol: 'openai-images',
+                    enabled: true
+                }
+            ],
+            modelCatalog: [],
+            taskDefaults: {}
+        });
         expect(config.providerEndpoints[0]?.provider).toBe(kind);
     });
 
-    it('falls back unknown provider kind to openai-compatible', () => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
+    it('falls back unknown or unimplemented provider kinds to openai-compatible', () => {
+        for (const removedKind of ['totally-unknown', 'xai', 'runway', 'luma', 'kling', 'fal']) {
+            const config = normalizeUnifiedProviderModelConfig({
                 providerEndpoints: [
                     {
-                        id: 'video:unknown',
-                        provider: 'totally-unknown-provider',
-                        name: 'Unknown',
+                        id: `ep:${removedKind}`,
+                        provider: removedKind,
+                        name: 'Fallback',
                         apiKey: 'key',
                         apiBaseUrl: 'https://example.com',
                         protocol: 'openai-images',
@@ -1042,88 +765,70 @@ describe('video provider kinds round-trip', () => {
                     } as unknown as ProviderEndpoint
                 ],
                 modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
-        expect(config.providerEndpoints[0]?.provider).toBe('openai-compatible');
+                taskDefaults: {}
+            });
+            expect(config.providerEndpoints[0]?.provider).toBe('openai-compatible');
+        }
     });
-});
 
-describe('video protocol round-trip', () => {
-    const newProtocols = [
+    const supportedProtocols: readonly ProviderProtocol[] = [
+        'openai-images',
+        'openai-chat-completions',
+        'openai-responses',
+        'openai-videos',
         'anthropic-messages',
         'anthropic-compatible-messages',
-        'openai-videos',
-        'gemini-generate-videos',
-        'vertex-ai-veo',
-        'runway-api-v1',
-        'luma-dream-machine',
-        'minimax-video',
-        'kling-api',
-        'modelark-video-generation',
-        'dashscope-video-generation',
-        'tencent-vclm',
-        'tencent-tokenhub-video',
-        'fal-model-api'
-    ] as const;
+        'gemini-generate-content',
+        'ark-openai-compatible',
+        'dashscope-video-generation'
+    ];
 
-    it.each(newProtocols)('normalizes provider protocol "%s"', (protocol) => {
-        const config = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [
-                    {
-                        id: `video:${protocol}`,
-                        provider: 'openai-compatible',
-                        name: `${protocol} endpoint`,
-                        apiKey: 'key',
-                        apiBaseUrl: 'https://video.example.com/v1',
-                        protocol,
-                        enabled: true
-                    }
-                ],
-                modelCatalog: [],
-                modelTaskDefaultCatalogEntryIds: {}
-            },
-            {}
-        );
+    it.each(supportedProtocols)('normalizes supported protocol "%s"', (protocol) => {
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [
+                {
+                    id: `ep:${protocol}`,
+                    provider: 'openai-compatible',
+                    name: `${protocol} endpoint`,
+                    apiKey: 'key',
+                    apiBaseUrl: 'https://example.com/v1',
+                    protocol,
+                    enabled: true
+                }
+            ],
+            modelCatalog: [],
+            taskDefaults: {}
+        });
         expect(config.providerEndpoints[0]?.protocol).toBe(protocol);
     });
 
-    it('maps new provider kind to correct default protocol', () => {
-        const kindProtocolPairs: Array<{ kind: string; expectedProtocol: string }> = [
+    it('maps each supported provider kind to its canonical default protocol when protocol is invalid', () => {
+        const kindProtocolPairs: Array<{ kind: ProviderKind; expectedProtocol: ProviderProtocol }> = [
+            { kind: 'openai', expectedProtocol: 'openai-images' },
+            { kind: 'openai-compatible', expectedProtocol: 'openai-images' },
             { kind: 'anthropic', expectedProtocol: 'anthropic-messages' },
             { kind: 'anthropic-compatible', expectedProtocol: 'anthropic-compatible-messages' },
-            { kind: 'google-vertex-ai', expectedProtocol: 'vertex-ai-veo' },
-            { kind: 'runway', expectedProtocol: 'runway-api-v1' },
-            { kind: 'luma', expectedProtocol: 'luma-dream-machine' },
-            { kind: 'minimax', expectedProtocol: 'minimax-video' },
-            { kind: 'kling', expectedProtocol: 'kling-api' },
-            { kind: 'byteplus-modelark', expectedProtocol: 'modelark-video-generation' },
-            { kind: 'aliyun-dashscope', expectedProtocol: 'dashscope-video-generation' },
-            { kind: 'tencent-hunyuan-video', expectedProtocol: 'tencent-vclm' },
-            { kind: 'tencent-tokenhub', expectedProtocol: 'tencent-tokenhub-video' },
-            { kind: 'fal', expectedProtocol: 'fal-model-api' }
+            { kind: 'google-gemini', expectedProtocol: 'gemini-generate-content' },
+            { kind: 'sensenova', expectedProtocol: 'openai-images' },
+            { kind: 'volcengine-ark', expectedProtocol: 'ark-openai-compatible' },
+            { kind: 'aliyun-dashscope', expectedProtocol: 'dashscope-video-generation' }
         ];
         for (const { kind, expectedProtocol } of kindProtocolPairs) {
-            const config = normalizeUnifiedProviderModelConfig(
-                {
-                    providerEndpoints: [
-                        {
-                            id: `video:${kind}`,
-                            provider: kind,
-                            name: kind,
-                            apiKey: 'key',
-                            apiBaseUrl: 'https://example.com/v1',
-                            protocol: 'invalid-protocol',
-                            enabled: true
-                        } as unknown as ProviderEndpoint
-                    ],
-                    modelCatalog: [],
-                    modelTaskDefaultCatalogEntryIds: {}
-                },
-                {}
-            );
+            const config = normalizeUnifiedProviderModelConfig({
+                providerEndpoints: [
+                    {
+                        id: `ep:${kind}`,
+                        provider: kind,
+                        name: kind,
+                        apiKey: 'key',
+                        apiBaseUrl: 'https://example.com/v1',
+                        protocol: 'invalid-protocol',
+                        enabled: true
+                    } as unknown as ProviderEndpoint
+                ],
+                modelCatalog: [],
+                taskDefaults: {}
+            });
             expect(config.providerEndpoints[0]?.protocol).toBe(expectedProtocol);
         }
     });
@@ -1144,7 +849,7 @@ describe('video task capabilities guard', () => {
             const config = {
                 providerEndpoints: [endpointA],
                 modelCatalog: [entry],
-                modelTaskDefaultCatalogEntryIds: {}
+                taskDefaults: {}
             };
             const results = getModelCatalogEntriesForTask(config, task);
             expect(results).toHaveLength(1);
@@ -1153,7 +858,7 @@ describe('video task capabilities guard', () => {
     );
 });
 
-describe('inferModelCatalogCapabilities for video models', () => {
+describe('inferModelCatalogCapabilities for image & video models', () => {
     it('detects Seedream 5.0 endpoint IDs as image generation models', () => {
         const { capabilities, confidence } = inferModelCatalogCapabilities(
             'doubao-seedream-5-0-260128',
@@ -1191,77 +896,14 @@ describe('inferModelCatalogCapabilities for video models', () => {
         expect(capabilities.features?.video?.cancel).toBe(true);
     });
 
-    it('detects veo-3.1-generate-001 as video model with correct shape', () => {
-        const { capabilities, confidence } = inferModelCatalogCapabilities('veo-3.1-generate-001', 'google-gemini');
-        expect(capabilities.tasks).toContain('video.generate');
-        expect(capabilities.tasks).toContain('video.imageToVideo');
-        expect(capabilities.tasks).toContain('video.extend');
-        expect(capabilities.inputModalities).toContain('text');
-        expect(capabilities.inputModalities).toContain('image');
-        expect(capabilities.outputModalities).toEqual(['video']);
-        expect(confidence).toBe('high');
-        expect(capabilities.features?.video?.asyncJob).toBe(true);
-        expect(capabilities.features?.video?.progressPolling).toBe(true);
-        expect(capabilities.features?.video?.downloadContent).toBe(true);
-        expect(capabilities.features?.video?.resultUrlExpires).toBe(true);
-        expect(capabilities.features?.video?.inputImageUpload).toBe('base64');
-        expect(capabilities.features?.video?.referenceImages).toBe(true);
-        expect(capabilities.features?.video?.startFrame).toBe(true);
-        expect(capabilities.features?.video?.endFrame).toBe(true);
-        expect(capabilities.features?.video?.videoExtension).toBe(true);
-        expect(capabilities.features?.video?.nativeAudio).toBe(true);
-        expect(capabilities.features?.video?.cancel).toBe(true);
-    });
-
-    it('detects gen4.5 as Runway video model', () => {
-        const { capabilities } = inferModelCatalogCapabilities('gen4.5', 'openai-compatible');
-        expect(capabilities.tasks).toContain('video.generate');
-        expect(capabilities.tasks).toContain('video.imageToVideo');
-        expect(capabilities.features?.video?.asyncJob).toBe(true);
-        expect(capabilities.features?.video?.webhooks).toBe(true);
-        expect(capabilities.features?.video?.inputImageUpload).toBe('publicUrl');
-        expect(capabilities.features?.video?.cancel).toBe(true);
-        expect(capabilities.features?.video?.seed).toBe(true);
-        expect(capabilities.features?.video?.negativePrompt).toBe(true);
-    });
-
-    it('detects ray-2 as Luma video model', () => {
-        const { capabilities } = inferModelCatalogCapabilities('ray-2', 'openai-compatible');
-        expect(capabilities.tasks).toContain('video.generate');
-        expect(capabilities.tasks).toContain('video.imageToVideo');
-        expect(capabilities.features?.video?.cameraControl).toBe(true);
-        expect(capabilities.features?.video?.startFrame).toBe(true);
-        expect(capabilities.features?.video?.endFrame).toBe(true);
-    });
-
-    it('detects kling-v3.0-t2v as Kling video model', () => {
-        const { capabilities } = inferModelCatalogCapabilities('kling-v3.0-t2v', 'kling');
-        expect(capabilities.tasks).toContain('video.generate');
-        expect(capabilities.tasks).toContain('video.imageToVideo');
-        expect(capabilities.features?.video?.cameraControl).toBe(true);
-        expect(capabilities.features?.video?.multiShot).toBe(true);
-        expect(capabilities.features?.video?.nativeAudio).toBe(true);
-        expect(capabilities.features?.video?.negativePrompt).toBe(true);
-    });
-
-    it('detects wan2.6-t2v as Wan video model', () => {
-        const { capabilities } = inferModelCatalogCapabilities('wan2.6-t2v', 'openai-compatible');
+    it('detects wan2.6-t2v as DashScope/Wan video model', () => {
+        const { capabilities } = inferModelCatalogCapabilities('wan2.6-t2v', 'aliyun-dashscope');
         expect(capabilities.tasks).toContain('video.generate');
         expect(capabilities.tasks).toContain('video.imageToVideo');
         expect(capabilities.tasks).toContain('video.referenceToVideo');
         expect(capabilities.features?.video?.promptEnhance).toBe(true);
         expect(capabilities.features?.video?.negativePrompt).toBe(true);
         expect(capabilities.features?.video?.seed).toBe(true);
-    });
-
-    it('detects happy-horse as video model with edit capability', () => {
-        const { capabilities } = inferModelCatalogCapabilities('alibaba/happy-horse', 'fal');
-        expect(capabilities.tasks).toContain('video.generate');
-        expect(capabilities.tasks).toContain('video.imageToVideo');
-        expect(capabilities.tasks).toContain('video.edit');
-        expect(capabilities.tasks).toContain('video.referenceToVideo');
-        expect(capabilities.features?.video?.videoEdit).toBe(true);
-        expect(capabilities.features?.video?.nativeAudio).toBe(true);
     });
 });
 
@@ -1285,10 +927,11 @@ describe('normalizeCapabilities drops unknown VideoModelFeatures fields', () => 
             },
             capabilityConfidence: 'high'
         });
-        const config = normalizeUnifiedProviderModelConfig(
-            { providerEndpoints: [endpointA], modelCatalog: [entry], modelTaskDefaultCatalogEntryIds: {} },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpointA],
+            modelCatalog: [entry],
+            taskDefaults: {}
+        });
         const normalizedEntry = findModelCatalogEntry(config, { rawModelId: 'test-video' });
         expect(normalizedEntry?.capabilities.features?.video?.asyncJob).toBe(true);
         expect(normalizedEntry?.capabilities.features?.video?.progressPolling).toBe(true);
@@ -1320,10 +963,11 @@ describe('normalizeCapabilities drops unknown VideoModelFeatures fields', () => 
             },
             capabilityConfidence: 'high'
         });
-        const config = normalizeUnifiedProviderModelConfig(
-            { providerEndpoints: [endpointA], modelCatalog: [entry], modelTaskDefaultCatalogEntryIds: {} },
-            {}
-        );
+        const config = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpointA],
+            modelCatalog: [entry],
+            taskDefaults: {}
+        });
         const normalizedEntry = findModelCatalogEntry(config, { rawModelId: 'type-check' });
         expect(normalizedEntry?.capabilities.features?.video?.asyncJob).toBe(true);
         expect(normalizedEntry?.capabilities.features?.video?.cancel).toBe(true);
@@ -1351,10 +995,11 @@ describe('normalizeModelTaskDefaults drops invalid values', () => {
             },
             capabilityConfidence: 'high'
         });
-        const validConfig = normalizeUnifiedProviderModelConfig(
-            { providerEndpoints: [endpointA], modelCatalog: [entry], modelTaskDefaultCatalogEntryIds: {} },
-            {}
-        );
+        const validConfig = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpointA],
+            modelCatalog: [entry],
+            taskDefaults: {}
+        });
         const validDefaults = findModelCatalogEntry(validConfig, { rawModelId: 'defaults-test' })?.defaults?.video;
         expect(validDefaults?.durationSeconds).toBe(5);
         expect(validDefaults?.resolutionTier).toBe('720p');
@@ -1377,10 +1022,11 @@ describe('normalizeModelTaskDefaults drops invalid values', () => {
             },
             capabilityConfidence: 'high'
         });
-        const invalidConfig = normalizeUnifiedProviderModelConfig(
-            { providerEndpoints: [endpointA], modelCatalog: [invalidEntry], modelTaskDefaultCatalogEntryIds: {} },
-            {}
-        );
+        const invalidConfig = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [endpointA],
+            modelCatalog: [invalidEntry],
+            taskDefaults: {}
+        });
         const normalizedDefaults = findModelCatalogEntry(invalidConfig, { rawModelId: 'invalid-defaults' })?.defaults
             ?.video;
         expect(normalizedDefaults?.durationSeconds).toBeUndefined();

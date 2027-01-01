@@ -7,7 +7,6 @@ services:
         NEXT_PUBLIC_IMAGE_STORAGE_MODE: ${NEXT_PUBLIC_IMAGE_STORAGE_MODE:-}
         NEXT_PUBLIC_CLIENT_DIRECT_LINK_PRIORITY: ${NEXT_PUBLIC_CLIENT_DIRECT_LINK_PRIORITY:-}
         CLIENT_DIRECT_LINK_PRIORITY: ${CLIENT_DIRECT_LINK_PRIORITY:-}
-        BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
         VERCEL: ${VERCEL:-}
         NEXT_PUBLIC_VERCEL_ENV: ${NEXT_PUBLIC_VERCEL_ENV:-}
         UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
@@ -15,10 +14,10 @@ services:
     container_name: gpt-image-playground
     restart: unless-stopped
     ports:
-      - "14000:3000"
+      - "127.0.0.1:14000:3000"
     env_file:
       - .env
     environment:
       - NODE_ENV=production
     volumes:
-      - ./generated-images:/app/generated-images
+      - ./data:/app/data

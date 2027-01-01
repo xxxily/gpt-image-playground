@@ -1,4 +1,5 @@
 import { generateId } from '@/lib/id';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type {
     InspirationSite,
     InspirationSiteCategory,
@@ -6,7 +7,7 @@ import type {
     InspirationSitesState
 } from '@/types/inspiration-sites';
 
-const INSPIRATION_SITES_STORAGE_KEY = 'gpt-image-playground-inspiration-sites-v1';
+const INSPIRATION_SITES_STORAGE_KEY = STORAGE_KEYS.inspirationSites;
 
 export const INSPIRATION_SITES_CHANGED_EVENT = 'inspiration-sites-changed';
 
@@ -106,15 +107,40 @@ function normalizeTags(tags: unknown): string[] {
     return result;
 }
 
-export function validateInspirationUrl(value: string): string | null {
+function resolveCurrentAppOrigin(currentOrigin?: string | null): string | null {
+    if (currentOrigin !== undefined) {
+        if (!currentOrigin) return null;
+        try {
+            return new URL(currentOrigin).origin;
+        } catch {
+            return null;
+        }
+    }
+    if (typeof window !== 'undefined' && typeof window.location?.origin === 'string' && window.location.origin) {
+        try {
+            return new URL(window.location.origin).origin;
+        } catch {
+            return null;
+        }
+    }
+    return null;
+}
+
+export function validateInspirationUrl(value: string, currentOrigin?: string | null): string | null {
     try {
         const url = new URL(value.trim());
         if (url.protocol !== 'https:') return null;
-        url.hash = url.hash;
+        if (url.username || url.password) return null;
+        const appOrigin = resolveCurrentAppOrigin(currentOrigin);
+        if (appOrigin && url.origin === appOrigin) return null;
         return url.toString();
     } catch {
         return null;
     }
+}
+
+export function isSafeInspirationIframeUrl(value: string, currentOrigin?: string | null): boolean {
+    return validateInspirationUrl(value, currentOrigin) !== null;
 }
 
 function normalizeCategory(value: unknown): InspirationSiteCategory | null {

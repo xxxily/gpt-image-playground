@@ -1,7 +1,6 @@
 import type { ManagedModelOption } from '@/components/settings/model-manager';
 import {
     getCatalogEntryLabel,
-    isPendingVideoPlaceholderEntry,
     type ModelCatalogEntry,
     type ModelCatalogSource,
     type ModelTaskCapability,
@@ -25,17 +24,7 @@ export const MODEL_CATALOG_PROVIDER_LABELS: Record<ProviderKind, string> = {
     'google-gemini': 'Google Gemini',
     'volcengine-ark': 'VolcEngine Ark',
     sensenova: 'SenseNova',
-    'google-vertex-ai': 'Google Vertex AI',
-    runway: 'Runway',
-    luma: 'Luma',
-    minimax: 'MiniMax',
-    kling: 'Kling',
-    'byteplus-modelark': 'BytePlus ModelArk',
-    'aliyun-dashscope': 'Aliyun DashScope',
-    'tencent-hunyuan-video': 'Tencent Hunyuan Video',
-    'tencent-tokenhub': 'Tencent TokenHub',
-    fal: 'fal.ai (聚合平台)',
-    xai: 'xAI'
+    'aliyun-dashscope': 'Aliyun DashScope'
 };
 
 export const MODEL_CATALOG_PROVIDER_ORDER: ProviderKind[] = [
@@ -46,17 +35,7 @@ export const MODEL_CATALOG_PROVIDER_ORDER: ProviderKind[] = [
     'google-gemini',
     'volcengine-ark',
     'sensenova',
-    'google-vertex-ai',
-    'runway',
-    'luma',
-    'minimax',
-    'kling',
-    'byteplus-modelark',
-    'aliyun-dashscope',
-    'tencent-hunyuan-video',
-    'tencent-tokenhub',
-    'fal',
-    'xai'
+    'aliyun-dashscope'
 ];
 
 export const MODEL_CATALOG_TASK_OPTIONS: Array<{ value: ModelCatalogTaskFilter; label: string }> = [
@@ -153,11 +132,7 @@ export function getCatalogEntryManagedOption(
                   ? t('settings.modelManager.badgeCustom')
                   : t('settings.modelManager.badgePreset'),
             selectedModelIds.has(entry.rawModelId) ? t('settings.modelManager.badgeAdded') : '',
-            entry.capabilityConfidence === 'low'
-                ? t('settings.modelCatalog.status.unclassified')
-                : isPendingVideoPlaceholderEntry(entry)
-                  ? t('settings.modelCatalog.status.pendingAdapter')
-                  : ''
+            entry.capabilityConfidence === 'low' ? t('settings.modelCatalog.status.unclassified') : ''
         ].filter(Boolean),
         metadata: {
             displayLabel: entry.displayLabel,

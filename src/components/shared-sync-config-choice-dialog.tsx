@@ -27,16 +27,16 @@ type SharedSyncConfigChoiceDialogProps = {
 function formatRecentMs(recentMs: number | undefined, t: ReturnType<typeof useAppLanguage>['t']): string {
     const ms = recentMs ?? 7 * 24 * 60 * 60 * 1000;
     const hours = Math.max(1, Math.round(ms / 3600000));
-    if (hours < 24) return t('phase4b.recentHoursImages', { count: hours });
-    return t('phase4b.recentDaysImages', { count: Math.max(1, Math.round(hours / 24)) });
+    if (hours < 24) return t('share.recentHoursImages', { count: hours });
+    return t('share.recentDaysImages', { count: Math.max(1, Math.round(hours / 24)) });
 }
 
 function getRestorePlanLabel(restoreOptions: SharedSyncRestoreOptions, t: ReturnType<typeof useAppLanguage>['t']): string {
     const parts: string[] = [];
-    if (restoreOptions.restoreMetadata) parts.push(t('phase4b.configAndHistoryRecords'));
+    if (restoreOptions.restoreMetadata) parts.push(t('share.configAndHistoryRecords'));
     if (restoreOptions.imageRestoreScope === 'recent') parts.push(formatRecentMs(restoreOptions.recentMs, t));
-    if (restoreOptions.imageRestoreScope === 'full') parts.push(t('phase4b.allHistoryImages'));
-    return parts.length > 0 ? parts.join(t('phase4b.listSeparator')) : t('phase4b.restoreNothing');
+    if (restoreOptions.imageRestoreScope === 'full') parts.push(t('share.allHistoryImages'));
+    return parts.length > 0 ? parts.join(t('share.listSeparator')) : t('share.restoreNothing');
 }
 
 export function SharedSyncConfigChoiceDialog({
@@ -51,7 +51,7 @@ export function SharedSyncConfigChoiceDialog({
     const basePrefix = buildBasePrefix(syncConfig.s3.profileId, syncConfig.s3.prefix);
     const hasSuggestedRestore = restoreOptions.restoreMetadata || restoreOptions.imageRestoreScope !== 'none';
     const restoreButtonLabel =
-        restoreOptions.imageRestoreScope === 'full' ? t('phase4b.saveAndFullRestore') : t('phase4b.saveAndRestoreByShareSettings');
+        restoreOptions.imageRestoreScope === 'full' ? t('share.saveAndFullRestore') : t('share.saveAndRestoreByShareSettings');
 
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onIgnoreConfig()}>
@@ -61,10 +61,10 @@ export function SharedSyncConfigChoiceDialog({
                         <Cloud className='h-5 w-5' aria-hidden='true' />
                     </div>
                     <DialogTitle>
-                        <LocalizedMessage id='phase4b.thisShareLinkContainsCloudStorageSyncSettings' />
+                        <LocalizedMessage id='share.thisShareLinkContainsCloudStorageSyncSettings' />
                     </DialogTitle>
                     <DialogDescription>
-                        <LocalizedMessage id='phase4b.afterSavingThisDeviceCanAccessTheSame' />
+                        <LocalizedMessage id='share.afterSavingThisDeviceCanAccessTheSame' />
                     </DialogDescription>
                 </DialogHeader>
 
@@ -74,7 +74,7 @@ export function SharedSyncConfigChoiceDialog({
                             <Link2 className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.endpoint' />
+                                    <LocalizedMessage id='common.endpoint' />
                                 </p>
                                 <p className='text-muted-foreground truncate font-mono text-xs'>
                                     {syncConfig.s3.endpoint}
@@ -85,7 +85,7 @@ export function SharedSyncConfigChoiceDialog({
                             <Database className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.bucket' />
+                                    <LocalizedMessage id='common.bucket' />
                                 </p>
                                 <p className='text-muted-foreground truncate font-mono text-xs'>
                                     {syncConfig.s3.bucket}
@@ -96,7 +96,7 @@ export function SharedSyncConfigChoiceDialog({
                             <FolderDown className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.remotePath' />
+                                    <LocalizedMessage id='share.remotePath' />
                                 </p>
                                 <p className='text-muted-foreground truncate font-mono text-xs'>{basePrefix}</p>
                             </div>
@@ -105,7 +105,7 @@ export function SharedSyncConfigChoiceDialog({
                             <KeyRound className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.accessCredentials' />
+                                    <LocalizedMessage id='share.accessCredentials' />
                                 </p>
                                 <p className='text-muted-foreground font-mono text-xs'>
                                     {maskSharedSecret(syncConfig.s3.accessKeyId)} /{' '}
@@ -117,12 +117,12 @@ export function SharedSyncConfigChoiceDialog({
                             <Trash2 className='text-muted-foreground mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.remoteDelete' />
+                                    <LocalizedMessage id='common.remoteDelete' />
                                 </p>
                                 <p className='text-muted-foreground text-xs'>
                                     {syncConfig.s3.allowRemoteDeletion
-                                        ? t('phase4b.sharedConfigAllowsRemoteDelete')
-                                        : t('phase4b.remoteDeleteDisabledNormalSyncNoDeleteObject')}
+                                        ? t('share.sharedConfigAllowsRemoteDelete')
+                                        : t('share.remoteDeleteDisabledNormalSyncNoDeleteObject')}
                                 </p>
                             </div>
                         </div>
@@ -133,13 +133,13 @@ export function SharedSyncConfigChoiceDialog({
                             <RotateCcw className='mt-0.5 h-4 w-4 shrink-0' aria-hidden='true' />
                             <div className='min-w-0'>
                                 <p className='font-medium'>
-                                    <LocalizedMessage id='phase4b.restoreStrategySetBySender' />
+                                    <LocalizedMessage id='share.restoreStrategySetBySender' />
                                 </p>
                                 <p className='mt-1 text-xs leading-5'>{getRestorePlanLabel(restoreOptions, t)}</p>
                                 <p className='mt-1 text-xs leading-5'>
                                     {restoreOptions.autoRestore
-                                        ? t('phase4b.senderEnabledAutoRestore')
-                                        : t('phase4b.defaultManualRestoreAfterSaving')}
+                                        ? t('share.senderEnabledAutoRestore')
+                                        : t('share.defaultManualRestoreAfterSaving')}
                                 </p>
                             </div>
                         </div>
@@ -149,10 +149,10 @@ export function SharedSyncConfigChoiceDialog({
                         <Alert className='border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100'>
                             <AlertTriangle className='h-4 w-4' aria-hidden='true' />
                             <AlertTitle>
-                                <LocalizedMessage id='phase4b.fullImageRestoreMayBeSlow' />
+                                <LocalizedMessage id='share.fullImageRestoreMayBeSlow' />
                             </AlertTitle>
                             <AlertDescription>
-                                <LocalizedMessage id='phase4b.ifThereAreManyRemoteHistoryImagesFull' />
+                                <LocalizedMessage id='share.ifThereAreManyRemoteHistoryImagesFull' />
                             </AlertDescription>
                         </Alert>
                     )}
@@ -160,21 +160,21 @@ export function SharedSyncConfigChoiceDialog({
                     <Alert className='border-amber-500/30 bg-amber-500/10 text-amber-950 dark:text-amber-100'>
                         <AlertTriangle className='h-4 w-4' aria-hidden='true' />
                         <AlertTitle>
-                            <LocalizedMessage id='phase4b.confirmThisIsYourOwnSyncStorageBefore' />
+                            <LocalizedMessage id='share.confirmThisIsYourOwnSyncStorageBefore' />
                         </AlertTitle>
                         <AlertDescription>
-                            <LocalizedMessage id='phase4b.savingWritesObjectStorageCredentialsToBrowserLocalstorage' />
+                            <LocalizedMessage id='share.savingWritesObjectStorageCredentialsToBrowserLocalstorage' />
                         </AlertDescription>
                     </Alert>
                 </div>
 
                 <DialogFooter className='gap-2 sm:justify-between'>
                     <Button type='button' variant='outline' className='rounded-xl' onClick={onIgnoreConfig}>
-                        <LocalizedMessage id='phase4b.ignoreSyncSettings' />
+                        <LocalizedMessage id='share.ignoreSyncSettings' />
                     </Button>
                     <div className='flex flex-col-reverse gap-2 sm:flex-row'>
                         <Button type='button' variant='secondary' className='rounded-xl' onClick={onSaveOnly}>
-                            <LocalizedMessage id='phase4b.saveSettingsOnly' />
+                            <LocalizedMessage id='share.saveSettingsOnly' />
                         </Button>
                         {hasSuggestedRestore && (
                             <Button

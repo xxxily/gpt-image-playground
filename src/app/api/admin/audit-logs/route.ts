@@ -11,7 +11,7 @@ import {
 
 export async function GET(request: NextRequest) {
     try {
-        await requireAdminApi(request);
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const page = Number(request.nextUrl.searchParams.get('page') || 1);
         const pageSize = Number(request.nextUrl.searchParams.get('pageSize') || 25);
         const action = request.nextUrl.searchParams.get('action');

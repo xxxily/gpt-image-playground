@@ -1,6 +1,6 @@
 import { DEFAULT_CONFIG } from '@/lib/config';
 import { DEFAULT_SHOWCASE_CATALOG } from '@/lib/default-showcases';
-import { isExecutableShowcaseCase, type ShowcaseReadOnlyCase, type ShowcaseTopic } from '@/lib/showcase';
+import { isExecutableShowcaseCase, type ShowcaseReadOnlyCase } from '@/lib/showcase';
 import {
     clearShowcaseCatalogCache,
     getShowcaseCase,
@@ -10,22 +10,9 @@ import {
     loadShowcaseCatalog,
     readShowcaseCatalogCache,
     SHOWCASE_CATALOG_CACHE_KEY,
-    SHOWCASE_CATALOG_EXTENDED_CACHE_KEY,
     writeShowcaseCatalogCache
 } from '@/lib/showcase-client';
 import { describe, expect, it, vi } from 'vitest';
-
-function strictV1Catalog() {
-    return {
-        ...DEFAULT_SHOWCASE_CATALOG,
-        topics: DEFAULT_SHOWCASE_CATALOG.topics.map((topic) => {
-            const legacyTopic: ShowcaseTopic = { ...topic };
-            Reflect.deleteProperty(legacyTopic, 'categories');
-            Reflect.deleteProperty(legacyTopic, 'publishedAt');
-            return legacyTopic;
-        })
-    };
-}
 
 function createStorage() {
     const values = new Map<string, string>();
@@ -38,14 +25,14 @@ function createStorage() {
 }
 
 describe('showcase catalog client', () => {
-    it('uses a valid remote catalog and stores its ETag', async () => {
+    it('uses a valid remote catalog and stores its ETag under v3 cache key', async () => {
         const storage = createStorage();
         const fetcher = vi.fn((...args: [RequestInfo | URL, RequestInit?]) => {
             void args;
             return Promise.resolve(
                 new Response(JSON.stringify({ catalog: DEFAULT_SHOWCASE_CATALOG }), {
                     status: 200,
-                    headers: { etag: '"catalog-v1"', 'content-type': 'application/json' }
+                    headers: { etag: '"catalog-v3"', 'content-type': 'application/json' }
                 })
             );
         });
@@ -59,9 +46,11 @@ describe('showcase catalog client', () => {
 
         expect(result.source).toBe('remote');
         expect(result.catalog.catalogRevision).toBe(DEFAULT_SHOWCASE_CATALOG.catalogRevision);
+        expect(storage.values.has(SHOWCASE_CATALOG_CACHE_KEY)).toBe(true);
         expect(readShowcaseCatalogCache(storage, 'https://content.example/api/showcases')).toMatchObject({
+            version: 3,
             cachedAt: 1234,
-            etag: '"catalog-v1"'
+            etag: '"catalog-v3"'
         });
         expect(fetcher).toHaveBeenCalledWith(
             'https://content.example/api/showcases',
@@ -77,10 +66,10 @@ describe('showcase catalog client', () => {
         const storage = createStorage();
         writeShowcaseCatalogCache(
             {
-                version: 1,
+                version: 3,
                 endpoint: '/api/showcases',
                 cachedAt: 100,
-                etag: '"catalog-v1"',
+                etag: '"catalog-v3"',
                 catalog: DEFAULT_SHOWCASE_CATALOG
             },
             storage
@@ -115,14 +104,26 @@ describe('showcase catalog client', () => {
         expect(disabled).toMatchObject({ source: 'builtin', endpoint: null });
     });
 
-    it('ignores damaged or cross-endpoint cache entries and can clear them', () => {
+    it('ignores damaged, non-v3, or cross-endpoint cache entries and can clear them', () => {
         const storage = createStorage();
-        storage.setItem(SHOWCASE_CATALOG_EXTENDED_CACHE_KEY, '{broken');
+        storage.setItem(SHOWCASE_CATALOG_CACHE_KEY, '{broken');
         expect(readShowcaseCatalogCache(storage)).toBeNull();
+
+        storage.setItem(
+            SHOWCASE_CATALOG_CACHE_KEY,
+            JSON.stringify({
+                version: 1,
+                endpoint: '/api/showcases',
+                cachedAt: 10,
+                etag: null,
+                catalog: DEFAULT_SHOWCASE_CATALOG
+            })
+        );
+        expect(readShowcaseCatalogCache(storage, '/api/showcases')).toBeNull();
 
         writeShowcaseCatalogCache(
             {
-                version: 1,
+                version: 3,
                 endpoint: '/api/showcases',
                 cachedAt: 1,
                 etag: null,
@@ -133,85 +134,6 @@ describe('showcase catalog client', () => {
         expect(readShowcaseCatalogCache(storage, 'https://other.example/api/showcases')).toBeNull();
         clearShowcaseCatalogCache(storage);
         expect(storage.values.size).toBe(0);
-    });
-
-    it('keeps strict-v1 and extended caches isolated and can use a strict-v1 entry offline', async () => {
-        const storage = createStorage();
-        const endpoint = '/api/showcases';
-        expect(
-            writeShowcaseCatalogCache(
-                {
-                    version: 1,
-                    contract: 'legacy-v1',
-                    endpoint,
-                    cachedAt: 10,
-                    etag: '"legacy"',
-                    catalog: strictV1Catalog()
-                },
-                storage
-            )
-        ).toBe(true);
-        expect(
-            writeShowcaseCatalogCache(
-                {
-                    version: 1,
-                    contract: 'extended-v2',
-                    endpoint,
-                    cachedAt: 20,
-                    etag: '"extended"',
-                    catalog: DEFAULT_SHOWCASE_CATALOG
-                },
-                storage
-            )
-        ).toBe(true);
-
-        expect(storage.values.has(SHOWCASE_CATALOG_CACHE_KEY)).toBe(true);
-        expect(storage.values.has(SHOWCASE_CATALOG_EXTENDED_CACHE_KEY)).toBe(true);
-        expect(readShowcaseCatalogCache(storage, endpoint, 'legacy-v1')?.catalog.topics[0]).not.toHaveProperty(
-            'categories'
-        );
-        expect(readShowcaseCatalogCache(storage, endpoint, 'extended-v2')?.catalog.topics[0]?.categories).toBeDefined();
-
-        storage.removeItem(SHOWCASE_CATALOG_EXTENDED_CACHE_KEY);
-        const offline = await loadShowcaseCatalog({
-            endpoint,
-            storage,
-            fetcher: vi.fn(async () => {
-                throw new Error('offline');
-            })
-        });
-        expect(offline).toMatchObject({ source: 'cache', stale: true });
-        expect(offline.catalog.topics[0]).not.toHaveProperty('categories');
-    });
-
-    it('migrates an unversioned extended cache written by the previous client', async () => {
-        const storage = createStorage();
-        const endpoint = '/api/showcases';
-        storage.setItem(
-            SHOWCASE_CATALOG_CACHE_KEY,
-            JSON.stringify({
-                version: 1,
-                endpoint,
-                cachedAt: 30,
-                etag: '"previous-client"',
-                catalog: DEFAULT_SHOWCASE_CATALOG
-            })
-        );
-
-        const offline = await loadShowcaseCatalog({
-            endpoint,
-            storage,
-            fetcher: vi.fn(async () => {
-                throw new Error('offline');
-            })
-        });
-
-        expect(offline).toMatchObject({ source: 'cache', stale: true });
-        expect(offline.catalog.topics[0]?.categories).toBeDefined();
-        expect(readShowcaseCatalogCache(storage, endpoint, 'extended-v2')).toMatchObject({
-            contract: 'extended-v2',
-            etag: '"previous-client"'
-        });
     });
 
     it('resolves topics, ordered cases, and case slugs', () => {

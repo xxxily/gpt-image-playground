@@ -1,24 +1,13 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { verifyAppPasswordHash } from '@/lib/api-password';
-import { createPublicS3ConfigResponse, formatS3ServerRelayBlockedMessage, getS3ServerConfig, isS3ServerRelayAllowed, verifyS3Connection } from '@/lib/s3-server';
+import { NextResponse } from 'next/server';
+import {
+    createPublicS3ConfigResponse,
+    formatS3ServerRelayBlockedMessage,
+    getS3ServerConfig,
+    isS3ServerRelayAllowed,
+    verifyS3Connection
+} from '@/lib/s3-server';
 
-type TestRequestBody = {
-    passwordHash?: string;
-};
-
-export async function POST(request: NextRequest) {
-    let body: TestRequestBody;
-    try {
-        body = await request.json() as TestRequestBody;
-    } catch {
-        return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
-    }
-
-    const passwordVerification = verifyAppPasswordHash(body.passwordHash);
-    if (!passwordVerification.ok) {
-        return NextResponse.json({ error: passwordVerification.error }, { status: passwordVerification.status });
-    }
-
+export async function POST() {
     if (!isS3ServerRelayAllowed()) {
         return NextResponse.json({ ok: false, error: formatS3ServerRelayBlockedMessage() }, { status: 400 });
     }

@@ -52,29 +52,35 @@ function waitForDocumentHidden(timeoutMs: number): Promise<boolean> {
     });
 }
 
+function subscribePrefersReducedMotion(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onStoreChange);
+        return () => media.removeEventListener('change', onStoreChange);
+    }
+    media.addListener(onStoreChange);
+    return () => media.removeListener(onStoreChange);
+}
+
+function getPrefersReducedMotionSnapshot(): boolean {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function usePrefersReducedMotion(): boolean {
-    const [reducedMotion, setReducedMotion] = React.useState(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-        return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    });
+    return React.useSyncExternalStore(subscribePrefersReducedMotion, getPrefersReducedMotionSnapshot, () => false);
+}
 
-    React.useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+function subscribeDocumentVisibility(onStoreChange: () => void): () => void {
+    if (typeof document === 'undefined') return () => undefined;
+    document.addEventListener('visibilitychange', onStoreChange);
+    return () => document.removeEventListener('visibilitychange', onStoreChange);
+}
 
-        const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-        const handleChange = () => setReducedMotion(media.matches);
-
-        handleChange();
-        if (typeof media.addEventListener === 'function') {
-            media.addEventListener('change', handleChange);
-            return () => media.removeEventListener('change', handleChange);
-        }
-
-        media.addListener(handleChange);
-        return () => media.removeListener(handleChange);
-    }, []);
-
-    return reducedMotion;
+function getDocumentVisibleSnapshot(): boolean {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState !== 'hidden';
 }
 
 function getItemImageUrl(item: PromoPlacementItem, device: PromoViewportDevice): string {
@@ -89,12 +95,14 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
     const [activeIndex, setActiveIndex] = React.useState(0);
     const [isHovered, setIsHovered] = React.useState(false);
     const [userPaused, setUserPaused] = React.useState(false);
-    const [isDocumentVisible, setIsDocumentVisible] = React.useState(() => {
-        if (typeof document === 'undefined') return true;
-        return document.visibilityState !== 'hidden';
-    });
+    const isDocumentVisible = React.useSyncExternalStore(
+        subscribeDocumentVisibility,
+        getDocumentVisibleSnapshot,
+        () => true
+    );
     const reducedMotion = usePrefersReducedMotion();
     const itemCount = placement.items.length;
+    const safeActiveIndex = itemCount > 0 ? activeIndex % itemCount : 0;
     const intervalMs = Math.max(PROMO_MIN_INTERVAL_MS, placement.intervalMs || PROMO_MIN_INTERVAL_MS);
     const shouldAnimate = itemCount > 1 && !reducedMotion;
     const shouldSlide = shouldAnimate && placement.transition === 'slide';
@@ -106,19 +114,6 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
     );
     const isGenerationHeader = placement.slotKey === 'generation_form_header';
     const showCarouselControl = shouldAnimate;
-
-    React.useEffect(() => {
-        if (activeIndex >= itemCount) setActiveIndex(0);
-    }, [activeIndex, itemCount]);
-
-    React.useEffect(() => {
-        if (typeof document === 'undefined' || typeof window === 'undefined') return undefined;
-
-        const handleVisibilityChange = () => setIsDocumentVisible(document.visibilityState !== 'hidden');
-        handleVisibilityChange();
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-    }, []);
 
     React.useEffect(() => {
         if (!shouldAnimate || isHovered || !isDocumentVisible || userPaused) return undefined;
@@ -144,8 +139,8 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
                         const copied = await copyTextToClipboard(linkUrl);
                         addNotice(
                             copied
-                                ? t('phase4b.browserFallbackCopiedNotice')
-                                : t('phase4b.browserFallbackCopyFailedNotice'),
+                                ? t('promo.browserFallbackCopiedNotice')
+                                : t('promo.browserFallbackCopyFailedNotice'),
                             copied ? 'warning' : 'error'
                         );
                     }
@@ -156,15 +151,15 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
                 if (isAndroidClient()) {
                     addNotice(
                         copied
-                            ? t('phase4b.androidExternalOpenCopiedNotice')
-                            : t('phase4b.androidExternalOpenCopyFailedNotice'),
+                            ? t('promo.androidExternalOpenCopiedNotice')
+                            : t('promo.androidExternalOpenCopyFailedNotice'),
                         copied ? 'warning' : 'error'
                     );
                     return;
                 }
 
                 addNotice(
-                    copied ? t('phase4b.externalOpenCopiedNotice') : t('phase4b.externalOpenCopyFailedNotice'),
+                    copied ? t('promo.externalOpenCopiedNotice') : t('promo.externalOpenCopyFailedNotice'),
                     copied ? 'warning' : 'error'
                 );
             }
@@ -173,7 +168,7 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
     );
 
     const renderImage = (item: PromoPlacementItem) => {
-        const alt = item.alt || item.title || placement.slotName || t('phase4b.promoImageAlt');
+        const alt = item.alt || item.title || placement.slotName || t('common.promoImageAlt');
         return (
             <>
                 <Image
@@ -196,7 +191,7 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
     };
 
     const renderPromoItem = (item: PromoPlacementItem, index: number) => {
-        const active = index === activeIndex;
+        const active = index === safeActiveIndex;
         const imageUrl = getItemImageUrl(item, device);
         const itemKey = `${imageUrl}-${index}-${item.linkUrl || 'static'}`;
         const itemClassName = cn(
@@ -209,7 +204,7 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
             <>
                 {renderImage(item)}
                 {!active && shouldFade && (
-                    <span className='pointer-events-none absolute inset-0 bg-black/0 opacity-0' aria-hidden='true' />
+                    <span className='pointer-events-none absolute inset-0 opacity-0' aria-hidden='true' />
                 )}
             </>
         );
@@ -263,14 +258,14 @@ export function PromoCarousel({ placement, device, className, sizes = '100vw' }:
                                 'flex h-full w-full',
                                 shouldAnimate && 'transition-transform duration-500 ease-out'
                             )}
-                            style={{ transform: `translateX(-${activeIndex * 100}%)` }}>
+                            style={{ transform: `translateX(-${safeActiveIndex * 100}%)` }}>
                             {placement.items.map((item, index) => renderPromoItem(item, index))}
                         </div>
                     </div>
                 ) : (
                     <div className='relative h-full w-full'>
                         {placement.items.map((item, index) => {
-                            const active = index === activeIndex;
+                            const active = index === safeActiveIndex;
                             const imageUrl = getItemImageUrl(item, device);
                             const itemKey = `${imageUrl}-${index}-${item.linkUrl || 'static'}`;
                             const itemClassName = cn(

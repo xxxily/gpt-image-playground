@@ -1,4 +1,6 @@
-export const NOTICE_PERSIST_STORAGE_KEY = 'app.notice.dismissed.v1';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
+
+export const NOTICE_PERSIST_STORAGE_KEY = STORAGE_KEYS.dismissedNotices;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 

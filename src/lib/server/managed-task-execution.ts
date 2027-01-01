@@ -28,12 +28,18 @@ import {
     type AccountTokenCredential
 } from '@/lib/server/account-session';
 import { recordAuditLog } from '@/lib/server/audit';
+import { deriveDomainKey } from '@/lib/server/crypto-keys';
 import { getServerDatabaseReady } from '@/lib/server/db';
 import {
     getManagedTaskResolutionInput,
     getManagedTaskServiceInvocationConfig,
     type ManagedTaskServiceInvocationConfig
 } from '@/lib/server/managed-task-admin';
+import {
+    resolveTaskServiceAuthorizationHeader,
+    signManagedTaskAccessToken,
+    verifyManagedTaskAccessToken
+} from '@/lib/server/managed-task-auth';
 import { accountManagedTasks, type AccountManagedTaskStatus } from '@/lib/server/schema';
 import { and, desc, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
@@ -72,6 +78,7 @@ type ManagedTaskResultManifest = {
 const MANAGED_TASK_CREDENTIAL_AAD = 'managed-task-execution-credential-v1';
 const TASK_SERVICE_FETCH_TIMEOUT_MS = 10_000;
 const TASK_SERVICE_RESULT_TIMEOUT_MS = 15_000;
+const MAX_TASK_RESULT_IMAGE_BYTES = 50 * 1024 * 1024;
 
 function trimString(value: unknown): string {
     return typeof value === 'string' ? value.trim() : '';
@@ -81,22 +88,10 @@ function sha256Hex(value: string): string {
     return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-function getCredentialSecret(): string {
-    const configured =
-        process.env.MANAGED_TASK_EXECUTION_CREDENTIAL_SECRET?.trim() ||
-        process.env.MANAGED_TASK_CONFIG_SECRET?.trim() ||
-        process.env.BETTER_AUTH_SECRET?.trim() ||
-        process.env.ADMIN_BOOTSTRAP_SECRET?.trim();
-    if (!configured) {
-        throw new Error('缺少 MANAGED_TASK_EXECUTION_CREDENTIAL_SECRET，无法委托执行凭证。');
-    }
-    return configured;
-}
-
 function sealExecutionCredential(apiKey: string): { keyEnvelope: string; expiresAt: string; fingerprint: string } {
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     const plaintext = JSON.stringify({ apiKey, expiresAt });
-    const key = crypto.createHash('sha256').update(getCredentialSecret()).digest();
+    const key = deriveDomainKey('managed-task-execution', 'execution-credential');
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(Buffer.from(MANAGED_TASK_CREDENTIAL_AAD));
@@ -112,13 +107,6 @@ function sealExecutionCredential(apiKey: string): { keyEnvelope: string; expires
         expiresAt,
         fingerprint: sha256Hex(apiKey).slice(0, 16)
     };
-}
-
-function verifyAppPassword(passwordHash?: string): void {
-    if (!process.env.APP_PASSWORD) return;
-    if (!passwordHash) throw new Error('Unauthorized: Missing password hash.');
-    const serverPasswordHash = sha256Hex(process.env.APP_PASSWORD);
-    if (passwordHash !== serverPasswordHash) throw new Error('Unauthorized: Invalid password.');
 }
 
 function normalizeEndpoint(input: ManagedTaskEndpointDescriptor): ManagedTaskEndpointDescriptor {
@@ -204,10 +192,8 @@ function toResolveResponse(resolution: ReturnType<typeof resolveManagedTaskExecu
 }
 
 export async function resolveManagedTaskUserRequest(
-    request: ManagedTaskResolveRequest,
-    options: { skipPasswordVerification?: boolean } = {}
+    request: ManagedTaskResolveRequest
 ): Promise<ManagedTaskResolveResponse> {
-    if (!options.skipPasswordVerification) verifyAppPassword(request.passwordHash);
     const config = await getManagedTaskResolutionInput();
     const resolution = resolveManagedTaskExecution({
         ...config,
@@ -227,12 +213,13 @@ async function fetchTaskServiceJson<T>(
 ): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? TASK_SERVICE_FETCH_TIMEOUT_MS);
+    const authorization = resolveTaskServiceAuthorizationHeader('runtime', service.authToken);
     try {
         const response = await fetch(serviceUrl(service, pathname), {
             method: options.method ?? 'GET',
             headers: {
                 ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
-                ...(service.authToken ? { authorization: `Bearer ${service.authToken}` } : {})
+                ...(authorization ? { authorization } : {})
             },
             body: options.body === undefined ? undefined : JSON.stringify(options.body),
             signal: controller.signal,
@@ -492,17 +479,12 @@ export async function submitManagedTaskUserRequest(
 ): Promise<ManagedTaskSubmitResponse> {
     const accountMode = request.credential.mode === 'account-managed';
     if (accountMode && !options.accountContext) throw new Error('Unauthorized: Account session is required.');
-    if (!accountMode) verifyAppPassword(request.passwordHash);
-    const resolution = await resolveManagedTaskUserRequest(
-        {
-            taskType: request.taskType,
-            endpoint: request.endpoint,
-            model: request.model,
-            defaultMode: request.defaultMode,
-            passwordHash: request.passwordHash
-        },
-        { skipPasswordVerification: accountMode }
-    );
+    const resolution = await resolveManagedTaskUserRequest({
+        taskType: request.taskType,
+        endpoint: request.endpoint,
+        model: request.model,
+        defaultMode: request.defaultMode
+    });
     if (resolution.mode !== 'managed-task' || !resolution.taskServiceId) {
         return { accepted: false, resolution };
     }
@@ -556,6 +538,14 @@ export async function submitManagedTaskUserRequest(
         status: accepted.status
     });
 
+    const accessToken = accountMode
+        ? undefined
+        : signManagedTaskAccessToken({
+              taskServiceId: service.id,
+              managedTaskId: accepted.taskId,
+              appInstanceId: trimString(effectiveRequest.clientContext.appInstanceId) || 'web'
+          });
+
     return {
         accepted: true,
         managedTaskId: accepted.taskId,
@@ -564,6 +554,7 @@ export async function submitManagedTaskUserRequest(
         updatedAt: accepted.updatedAt,
         taskServiceId: service.id,
         taskServiceName: service.name,
+        ...(accessToken ? { accessToken } : {}),
         ...(resolution.policyId ? { policyId: resolution.policyId } : {}),
         ...(resolution.policyName ? { policyName: resolution.policyName } : {})
     };
@@ -571,18 +562,23 @@ export async function submitManagedTaskUserRequest(
 
 export async function queryManagedTaskUserRequest(
     request: ManagedTaskQueryRequest,
-    options: { skipPasswordVerification?: boolean } = {}
+    options: { internalAccountAuthorized?: boolean } = {}
 ): Promise<ManagedTaskQueryResponse> {
-    if (!options.skipPasswordVerification) verifyAppPassword(request.passwordHash);
     const grouped = new Map<string, string[]>();
-    request.tasks.forEach((task) => {
+    for (const task of request.tasks) {
         const taskServiceId = trimString(task.taskServiceId);
         const managedTaskId = trimString(task.managedTaskId);
-        if (!taskServiceId || !managedTaskId) return;
+        if (!taskServiceId || !managedTaskId) continue;
+        if (
+            !options.internalAccountAuthorized &&
+            !verifyManagedTaskAccessToken(task.accessToken, { taskServiceId, managedTaskId })
+        ) {
+            throw new Error('Unauthorized: Invalid or missing managed task access token.');
+        }
         const group = grouped.get(taskServiceId) ?? [];
         if (!group.includes(managedTaskId)) group.push(managedTaskId);
         grouped.set(taskServiceId, group);
-    });
+    }
 
     const tasks: ManagedTaskStatusResponse[] = [];
     const missingTaskIds: string[] = [];
@@ -745,7 +741,7 @@ export async function listAccountManagedTasks(
                         managedTaskId: record.managedTaskId!
                     }))
                 },
-                { skipPasswordVerification: true }
+                { internalAccountAuthorized: true }
             );
             const statuses = new Map(response.tasks.map((task) => [task.taskId, task]));
             const refreshed = new Map<string, AccountManagedTaskRecord>();
@@ -825,7 +821,7 @@ export async function queryAccountManagedTaskUserRequest(
     }
     const response = await queryManagedTaskUserRequest(
         { tasks: owned.map(({ taskServiceId, managedTaskId }) => ({ taskServiceId, managedTaskId })) },
-        { skipPasswordVerification: true }
+        { internalAccountAuthorized: true }
     );
     const ownedTaskIds = new Set(owned.map((item) => item.managedTaskId));
     const tasks = response.tasks.filter((status) => ownedTaskIds.has(status.taskId));
@@ -891,6 +887,44 @@ function outputFormatFromMime(filename: string | undefined, mimeType: string | u
     return 'png';
 }
 
+async function readResponseBufferWithinLimit(response: Response, maxBytes: number): Promise<Buffer> {
+    const contentLengthHeader = response.headers.get('content-length');
+    if (contentLengthHeader) {
+        const declaredSize = Number.parseInt(contentLengthHeader, 10);
+        if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+            throw new Error(`Task result image exceeds maximum allowed size (${maxBytes} bytes).`);
+        }
+    }
+
+    if (!response.body) {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.byteLength > maxBytes) {
+            throw new Error(`Task result image exceeds maximum allowed size (${maxBytes} bytes).`);
+        }
+        return buffer;
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            totalBytes += value.byteLength;
+            if (totalBytes > maxBytes) {
+                await reader.cancel().catch(() => undefined);
+                throw new Error(`Task result image exceeds maximum allowed size (${maxBytes} bytes).`);
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)));
+}
+
 async function downloadResultImage(
     service: ManagedTaskServiceInvocationConfig,
     output: NonNullable<ManagedTaskResultManifest['outputs']>[number]
@@ -898,14 +932,15 @@ async function downloadResultImage(
     if (!output.downloadUrl) throw new Error('Task result image is missing a download URL.');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TASK_SERVICE_RESULT_TIMEOUT_MS);
+    const authorization = resolveTaskServiceAuthorizationHeader('runtime', service.authToken);
     try {
         const response = await fetch(resolveServiceDownloadUrl(service, output.downloadUrl), {
-            headers: service.authToken ? { authorization: `Bearer ${service.authToken}` } : undefined,
+            headers: authorization ? { authorization } : undefined,
             signal: controller.signal,
             cache: 'no-store'
         });
         if (!response.ok) throw new Error(`Task result image download failed with status ${response.status}.`);
-        const buffer = Buffer.from(await response.arrayBuffer());
+        const buffer = await readResponseBufferWithinLimit(response, MAX_TASK_RESULT_IMAGE_BYTES);
         const format = outputFormatFromMime(
             output.filename,
             output.mimeType || response.headers.get('content-type') || undefined
@@ -956,8 +991,12 @@ async function importManagedTaskResultFromService(
 export async function importManagedTaskUserResult(
     request: ManagedTaskImportRequest
 ): Promise<ManagedTaskImportResponse> {
-    verifyAppPassword(request.passwordHash);
-    return importManagedTaskResultFromService(trimString(request.taskServiceId), trimString(request.managedTaskId));
+    const taskServiceId = trimString(request.taskServiceId);
+    const managedTaskId = trimString(request.managedTaskId);
+    if (!verifyManagedTaskAccessToken(request.accessToken, { taskServiceId, managedTaskId })) {
+        throw new Error('Unauthorized: Invalid or missing managed task access token.');
+    }
+    return importManagedTaskResultFromService(taskServiceId, managedTaskId);
 }
 
 export async function importAccountManagedTaskUserResult(

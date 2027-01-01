@@ -1,4 +1,5 @@
 import { formatApiError } from '@/lib/api-error';
+import { getDefaultModelId, resolveModelSpec } from '@/lib/models';
 import {
     VideoAdapterError,
     type VideoAdapterDownloadInput,
@@ -12,15 +13,35 @@ import {
 } from '@/lib/video-providers/adapter';
 import type { VideoGenerationStatus } from '@/lib/video-types';
 
-const DEFAULT_DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com';
+export const DEFAULT_DASHSCOPE_BASE_URL = 'https://dashscope.aliyuncs.com';
+export const DEFAULT_DASHSCOPE_VIDEO_MODEL =
+    getDefaultModelId('video.generate', 'aliyun') ??
+    getDefaultModelId('video.generate') ??
+    'wan3.0-video';
+
+const UNIFIED_VIDEO_SYNTHESIS_SUBPATH = 'services/aigc/video-generation/video-synthesis';
 
 function trimTrailingSlash(value: string): string {
-    return value.endsWith('/') ? value.slice(0, -1) : value;
+    return value.replace(/\/+$/u, '');
 }
 
 function resolveBaseUrl(apiBaseUrl: string | undefined): string {
     const base = apiBaseUrl && apiBaseUrl.trim() ? apiBaseUrl.trim() : DEFAULT_DASHSCOPE_BASE_URL;
     return trimTrailingSlash(base);
+}
+
+/**
+ * Builds a DashScope `/api/v1/...` URL without duplicating `/api/v1` when the
+ * endpoint base URL already includes `/api/v1` (including workspace domains such as
+ * `https://{WorkspaceId}.{region}.maas.aliyuncs.com` or `.../api/v1`).
+ */
+export function buildDashScopeApiUrl(apiBaseUrl: string | undefined, apiV1Subpath: string): string {
+    const base = resolveBaseUrl(apiBaseUrl);
+    const suffix = apiV1Subpath.replace(/^\/+/u, '').replace(/^api\/v1\//iu, '');
+    if (/\/api\/v1$/iu.test(base)) {
+        return `${base}/${suffix}`;
+    }
+    return `${base}/api/v1/${suffix}`;
 }
 
 function pickReferenceImage(
@@ -93,8 +114,17 @@ type WanSubmitBody = {
     parameters: Record<string, unknown>;
 };
 
+function resolveDashScopeResolution(parameters: VideoAdapterSubmitInput['parameters']): string | undefined {
+    const raw =
+        (typeof (parameters as Record<string, unknown>).resolution === 'string'
+            ? ((parameters as Record<string, unknown>).resolution as string)
+            : undefined) ?? parameters.resolutionTier;
+    const trimmed = raw?.trim();
+    return trimmed ? trimmed.toUpperCase() : undefined;
+}
+
 function buildSubmitBody(input: VideoAdapterSubmitInput): WanSubmitBody {
-    const modelId = input.catalogEntry.rawModelId;
+    const modelId = input.catalogEntry.rawModelId.trim() || DEFAULT_DASHSCOPE_VIDEO_MODEL;
     const wanInput: Record<string, unknown> = { prompt: input.prompt };
 
     if (input.negativePrompt) wanInput.negative_prompt = input.negativePrompt;
@@ -117,6 +147,8 @@ function buildSubmitBody(input: VideoAdapterSubmitInput): WanSubmitBody {
     }
 
     const parameters: Record<string, unknown> = {};
+    const resolution = resolveDashScopeResolution(input.parameters);
+    if (resolution) parameters.resolution = resolution;
     if (input.parameters.size) parameters.size = input.parameters.size;
     if (input.parameters.aspectRatio) parameters.aspect_ratio = input.parameters.aspectRatio;
     if (input.parameters.durationSeconds !== undefined) parameters.duration = input.parameters.durationSeconds;
@@ -131,6 +163,9 @@ function buildSubmitBody(input: VideoAdapterSubmitInput): WanSubmitBody {
     if (input.parameters.watermarkEnabled !== undefined) {
         parameters.watermark = input.parameters.watermarkEnabled;
     }
+    if (input.parameters.shotType) {
+        parameters.shot_type = input.parameters.shotType;
+    }
 
     return {
         model: modelId,
@@ -139,14 +174,34 @@ function buildSubmitBody(input: VideoAdapterSubmitInput): WanSubmitBody {
     };
 }
 
-function resolveSubmitPath(modelId: string, taskMode: VideoAdapterSubmitInput['taskMode']): string {
-    if (taskMode === 'image-to-video') {
-        return '/api/v1/services/aigc/image2video/video-synthesis';
+export function resolveDashScopeSubmitSubpath(
+    modelId: string,
+    taskMode: VideoAdapterSubmitInput['taskMode']
+): string {
+    const specPath = resolveModelSpec(modelId)?.video?.submitPath;
+    if (specPath && specPath.startsWith('/api/v1/')) {
+        return specPath.slice('/api/v1/'.length);
     }
-    if (modelId.toLowerCase().includes('-r2v') || modelId.toLowerCase().includes('reference')) {
-        return '/api/v1/services/aigc/reference2video/video-synthesis';
+
+    const lower = modelId.trim().toLowerCase();
+    const isLegacyWan2 =
+        lower.startsWith('wan2.1') ||
+        lower.startsWith('wan2.2') ||
+        lower.startsWith('wan2.5') ||
+        lower.startsWith('wan2.6') ||
+        lower.startsWith('wanx2.');
+
+    if (!isLegacyWan2) {
+        return UNIFIED_VIDEO_SYNTHESIS_SUBPATH;
     }
-    return '/api/v1/services/aigc/text2video/video-synthesis';
+
+    if (lower.includes('-r2v') || lower.includes('reference')) {
+        return 'services/aigc/reference2video/video-synthesis';
+    }
+    if (taskMode === 'image-to-video' || lower.includes('-i2v')) {
+        return 'services/aigc/image2video/video-synthesis';
+    }
+    return 'services/aigc/text2video/video-synthesis';
 }
 
 export const dashscopeVideoAdapter: VideoProviderAdapter = {
@@ -154,8 +209,9 @@ export const dashscopeVideoAdapter: VideoProviderAdapter = {
     displayName: 'Aliyun Wan (DashScope)',
 
     async submit(input: VideoAdapterSubmitInput, fetcher: VideoFetcher): Promise<VideoAdapterSubmitResult> {
-        const path = resolveSubmitPath(input.catalogEntry.rawModelId, input.taskMode);
-        const url = `${resolveBaseUrl(input.endpoint.apiBaseUrl)}${path}`;
+        const modelId = input.catalogEntry.rawModelId.trim() || DEFAULT_DASHSCOPE_VIDEO_MODEL;
+        const subpath = resolveDashScopeSubmitSubpath(modelId, input.taskMode);
+        const url = buildDashScopeApiUrl(input.endpoint.apiBaseUrl, subpath);
         const body = buildSubmitBody(input);
 
         const response = await fetcher(url, {
@@ -192,7 +248,10 @@ export const dashscopeVideoAdapter: VideoProviderAdapter = {
     },
 
     async poll(input: VideoAdapterPollInput, fetcher: VideoFetcher): Promise<VideoAdapterPollResult> {
-        const url = `${resolveBaseUrl(input.endpoint.apiBaseUrl)}/api/v1/tasks/${encodeURIComponent(input.providerJobId)}`;
+        const url = buildDashScopeApiUrl(
+            input.endpoint.apiBaseUrl,
+            `tasks/${encodeURIComponent(input.providerJobId)}`
+        );
         const response = await fetcher(url, { method: 'GET' });
         const json = await readJsonOrError<{
             request_id?: string;
@@ -246,6 +305,23 @@ export const dashscopeVideoAdapter: VideoProviderAdapter = {
                 message: 'Wan download requires the resultRemoteUrl returned by poll.'
             });
         }
-        return fetcher(input.resultRemoteUrl, { method: 'GET' });
+        let parsedUrl: URL;
+        try {
+            parsedUrl = new URL(input.resultRemoteUrl);
+        } catch {
+            throw new VideoAdapterError({
+                code: 'wan_invalid_remote_url',
+                message: 'Wan download resultRemoteUrl is not a valid URL.',
+                status: 400
+            });
+        }
+        if ((parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') || parsedUrl.username || parsedUrl.password) {
+            throw new VideoAdapterError({
+                code: 'wan_invalid_remote_url',
+                message: 'Wan download resultRemoteUrl must be a credential-free HTTP(S) URL.',
+                status: 400
+            });
+        }
+        return fetcher(input.resultRemoteUrl, { method: 'GET', credentials: 'omit' });
     }
 };

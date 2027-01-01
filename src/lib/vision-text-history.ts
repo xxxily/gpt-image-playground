@@ -1,6 +1,7 @@
 import type { ProviderUsage } from '@/lib/provider-types';
 import { normalizeHistoryWorkspaceId } from '@/lib/creative-workspace-history';
 import { reportStorageQuotaIfApplicable } from '@/lib/storage-quota';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import {
     DEFAULT_VISION_TEXT_API_COMPATIBILITY,
     DEFAULT_VISION_TEXT_DETAIL,
@@ -23,7 +24,7 @@ import type {
     VisionTextSourceImageRef
 } from '@/types/history';
 
-export const VISION_TEXT_HISTORY_STORAGE_KEY = 'gpt-image-playground-vision-text-history';
+export const VISION_TEXT_HISTORY_STORAGE_KEY = STORAGE_KEYS.visionTextHistory;
 export const DEFAULT_VISION_TEXT_HISTORY_LIMIT = 200;
 
 export type VisionTextHistoryLoadResult = {
@@ -71,7 +72,8 @@ function isVisionTextProviderKind(value: unknown): value is VisionTextProviderKi
         value === 'openai' ||
         value === 'openai-compatible' ||
         value === 'anthropic' ||
-        value === 'anthropic-compatible'
+        value === 'anthropic-compatible' ||
+        value === 'google-gemini'
     );
 }
 

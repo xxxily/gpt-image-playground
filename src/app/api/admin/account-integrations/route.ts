@@ -16,7 +16,7 @@ function toActor(
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        const session = await requireAdminApi(request, { roles: ['owner', 'admin'] });
         return NextResponse.json({ integrations: await listAccountIntegrationsAdmin(), actorRole: session.role });
     } catch (error) {
         return adminJsonError(error);

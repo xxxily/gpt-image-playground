@@ -56,8 +56,28 @@ export function AccountOverviewPage() {
     }, [errorMessage, setAuthenticatedUser]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void Promise.all([
+            accountFetch<AccountMePayload>('/api/account/me'),
+            accountFetch<{ wallet: AccountWallet }>('/api/account/wallet'),
+            accountFetch<AccountPage<AccountToken>>('/api/account/tokens?pageSize=20')
+        ])
+            .then(([me, walletResult, tokens]) => {
+                if (cancelled) return;
+                setAuthenticatedUser(me.user);
+                setData({ me, wallet: walletResult.wallet, tokens });
+                setError('');
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(errorMessage(nextError));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [errorMessage, setAuthenticatedUser]);
 
     if (loading && !data) return <AccountLoadingState rows={7} />;
     if (error && !data) return <AccountErrorState message={error} onRetry={() => void load()} />;

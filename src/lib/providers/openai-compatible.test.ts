@@ -22,7 +22,11 @@ vi.mock('openai', () => ({
     }
 }));
 
-import { editOpenAICompatibleImage, type OpenAICompatibleProviderDefaults } from './openai-compatible';
+import {
+    editOpenAICompatibleImage,
+    generateOpenAICompatibleImage,
+    type OpenAICompatibleProviderDefaults
+} from './openai-compatible';
 
 describe('OpenAI-compatible image providers', () => {
     beforeEach(() => {
@@ -105,5 +109,101 @@ describe('OpenAI-compatible image providers', () => {
             size: '1024x1024'
         }));
         expect(result.images).toEqual([{ b64_json: 'image-data', output_format: 'png' }]);
+    });
+
+    it('strips sequential_image_generation* on Seedream 5.5 and forces output_format=png for transparent background', async () => {
+        openAIState.generate.mockResolvedValue({ data: [{ url: 'https://cdn.example.com/s55.png' }] });
+        openAIState.post.mockResolvedValue({ data: [{ url: 'https://cdn.example.com/s55-edit.png' }] });
+
+        const defaults: OpenAICompatibleProviderDefaults = {
+            providerLabel: 'Seedream',
+            defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+            missingApiKeyMessage: 'missing seedream key',
+            defaultGenerateParams: { response_format: 'url', size: '2K', watermark: false },
+            defaultEditParams: { response_format: 'url', size: '2K', watermark: false },
+            editRequestMode: 'generations-json',
+            defaultOutputFormat: 'jpeg',
+            maxImages: 10
+        };
+
+        const genResult = await generateOpenAICompatibleImage(
+            {
+                model: 'doubao-seedream-5-5-261028',
+                prompt: 'transparent sticker',
+                n: 1,
+                size: '2K',
+                background: 'transparent',
+                providerOptions: {
+                    output_format: 'jpeg',
+                    sequential_image_generation: 'auto',
+                    sequential_image_generation_options: { max_images: 4 }
+                }
+            },
+            { apiKey: 'test-seedream-key' },
+            defaults
+        );
+
+        const sentGenBody = openAIState.generate.mock.calls[0]?.[0] as Record<string, unknown>;
+        expect(sentGenBody.background).toBe('transparent');
+        expect(sentGenBody.output_format).toBe('png');
+        expect(sentGenBody).not.toHaveProperty('sequential_image_generation');
+        expect(sentGenBody).not.toHaveProperty('sequential_image_generation_options');
+        expect(genResult.images).toEqual([{ path: 'https://cdn.example.com/s55.png', output_format: 'png' }]);
+
+        const editResult = await editOpenAICompatibleImage(
+            {
+                model: 'doubao-seedream-5-5',
+                prompt: 'remove background',
+                imageFiles: [new File(['img'], 'a.png', { type: 'image/png' })],
+                n: 1,
+                size: '2K',
+                background: 'transparent',
+                providerOptions: {
+                    sequential_image_generation: 'disabled',
+                    sequential_image_generation_options: { max_images: 2 }
+                }
+            },
+            { apiKey: 'test-seedream-key' },
+            defaults
+        );
+        const sentEditBody = (openAIState.post.mock.calls[0]?.[1] as { body: Record<string, unknown> }).body;
+        expect(sentEditBody.background).toBe('transparent');
+        expect(sentEditBody.output_format).toBe('png');
+        expect(sentEditBody).not.toHaveProperty('sequential_image_generation');
+        expect(sentEditBody).not.toHaveProperty('sequential_image_generation_options');
+        expect(editResult.images).toEqual([{ path: 'https://cdn.example.com/s55-edit.png', output_format: 'png' }]);
+    });
+
+    it('preserves sequential_image_generation on Seedream 5.0 Lite', async () => {
+        openAIState.generate.mockResolvedValue({ data: [{ url: 'https://cdn.example.com/s50l.jpg' }] });
+
+        const defaults: OpenAICompatibleProviderDefaults = {
+            providerLabel: 'Seedream',
+            defaultBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+            missingApiKeyMessage: 'missing seedream key',
+            defaultGenerateParams: { response_format: 'url', size: '2K', watermark: false },
+            editRequestMode: 'generations-json',
+            defaultOutputFormat: 'jpeg',
+            maxImages: 15
+        };
+
+        await generateOpenAICompatibleImage(
+            {
+                model: 'doubao-seedream-5.0-lite',
+                prompt: 'storyboard sequence',
+                n: 1,
+                size: '2K',
+                providerOptions: {
+                    sequential_image_generation: 'auto',
+                    sequential_image_generation_options: { max_images: 4 }
+                }
+            },
+            { apiKey: 'test-seedream-key' },
+            defaults
+        );
+
+        const sentBody = openAIState.generate.mock.calls[0]?.[0] as Record<string, unknown>;
+        expect(sentBody.sequential_image_generation).toBe('auto');
+        expect(sentBody.sequential_image_generation_options).toEqual({ max_images: 4 });
     });
 });

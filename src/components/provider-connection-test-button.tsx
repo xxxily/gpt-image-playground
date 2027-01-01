@@ -38,42 +38,40 @@ export function ProviderConnectionTestButton({
     className
 }: ProviderConnectionTestButtonProps) {
     const { t } = useAppLanguage();
+    const requestKey = `${kind}\0${baseUrl}\0${apiKey}`;
     const [pending, setPending] = React.useState(false);
-    const [result, setResult] = React.useState<ConnectionTestResult | null>(null);
+    const [resultEntry, setResultEntry] = React.useState<{ key: string; result: ConnectionTestResult } | null>(null);
     const timerRef = React.useRef<number | null>(null);
+    const result = resultEntry?.key === requestKey ? resultEntry.result : null;
 
     React.useEffect(() => {
         return () => {
             if (timerRef.current !== null) {
                 window.clearTimeout(timerRef.current);
+                timerRef.current = null;
             }
         };
-    }, []);
-
-    React.useEffect(() => {
-        setResult(null);
-        if (timerRef.current !== null) {
-            window.clearTimeout(timerRef.current);
-            timerRef.current = null;
-        }
-    }, [kind, baseUrl, apiKey]);
+    }, [requestKey]);
 
     const handleClick = React.useCallback(async () => {
         if (pending) return;
+        const activeRequestKey = requestKey;
         setPending(true);
-        setResult(null);
+        setResultEntry(null);
         try {
             const next = await testProviderConnection({ kind, baseUrl, apiKey });
-            setResult(next);
+            setResultEntry({ key: activeRequestKey, result: next });
             if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-            timerRef.current = window.setTimeout(() => setResult(null), RESULT_VISIBLE_MS);
+            timerRef.current = window.setTimeout(() => {
+                setResultEntry((current) => (current?.key === activeRequestKey ? null : current));
+            }, RESULT_VISIBLE_MS);
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
-            setResult({ ok: false, reason: 'unknown', message });
+            setResultEntry({ key: activeRequestKey, result: { ok: false, reason: 'unknown', message } });
         } finally {
             setPending(false);
         }
-    }, [apiKey, baseUrl, kind, pending]);
+    }, [apiKey, baseUrl, kind, pending, requestKey]);
 
     const trimmedKey = apiKey.trim();
     const buttonDisabled = disabled || pending || trimmedKey.length === 0;

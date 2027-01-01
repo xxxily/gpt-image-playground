@@ -68,39 +68,39 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 type TranslateFn = ReturnType<typeof useAppLanguage>['t'];
 
 const actionLabelKeys: Record<string, string> = {
-    admin_login: 'phase4b.auditActionAdminLogin',
-    admin_user_create: 'phase4b.auditActionAdminUserCreate',
-    admin_user_update: 'phase4b.auditActionAdminUserUpdate',
-    audit_log_clear: 'phase4b.clearAuditLogs',
-    audit_log_delete: 'phase4b.auditActionDeleteAudit',
-    bootstrap_owner_create: 'phase4b.auditActionBootstrapOwnerCreate',
-    bootstrap_owner_reset_password: 'phase4b.auditActionBootstrapOwnerResetPassword',
-    managed_task_full_diagnostic_view: 'phase4b.auditActionManagedTaskFullDiagnosticView',
-    managed_task_policy_create: 'phase4b.auditActionManagedTaskPolicyCreate',
-    managed_task_policy_delete: 'phase4b.auditActionManagedTaskPolicyDelete',
-    managed_task_policy_update: 'phase4b.auditActionManagedTaskPolicyUpdate',
-    managed_task_result_read: 'phase4b.auditActionManagedTaskResultRead',
-    managed_task_retry_policy_update: 'phase4b.auditActionManagedTaskRetryPolicyUpdate',
-    managed_task_service_create: 'phase4b.auditActionManagedTaskServiceCreate',
-    managed_task_service_delete: 'phase4b.auditActionManagedTaskServiceDelete',
-    managed_task_service_health_check: 'phase4b.auditActionManagedTaskServiceHealthCheck',
-    managed_task_service_update: 'phase4b.auditActionManagedTaskServiceUpdate',
-    managed_task_submit: 'phase4b.auditActionManagedTaskSubmit',
-    promo_config_create: 'phase4b.auditActionPromoConfigCreate',
-    promo_config_delete: 'phase4b.deleteDisplayGroup',
-    promo_config_update: 'phase4b.auditActionPromoConfigUpdate',
-    promo_item_create: 'phase4b.auditActionPromoItemCreate',
+    admin_login: 'admin.audit.auditActionAdminLogin',
+    admin_user_create: 'admin.audit.auditActionAdminUserCreate',
+    admin_user_update: 'admin.audit.auditActionAdminUserUpdate',
+    audit_log_clear: 'admin.audit.clearAuditLogs',
+    audit_log_delete: 'admin.audit.auditActionDeleteAudit',
+    bootstrap_owner_create: 'admin.audit.auditActionBootstrapOwnerCreate',
+    bootstrap_owner_reset_password: 'admin.audit.auditActionBootstrapOwnerResetPassword',
+    managed_task_full_diagnostic_view: 'admin.audit.auditActionManagedTaskFullDiagnosticView',
+    managed_task_policy_create: 'admin.audit.auditActionManagedTaskPolicyCreate',
+    managed_task_policy_delete: 'admin.audit.auditActionManagedTaskPolicyDelete',
+    managed_task_policy_update: 'admin.audit.auditActionManagedTaskPolicyUpdate',
+    managed_task_result_read: 'admin.audit.auditActionManagedTaskResultRead',
+    managed_task_retry_policy_update: 'admin.audit.auditActionManagedTaskRetryPolicyUpdate',
+    managed_task_service_create: 'admin.audit.auditActionManagedTaskServiceCreate',
+    managed_task_service_delete: 'admin.audit.auditActionManagedTaskServiceDelete',
+    managed_task_service_health_check: 'admin.audit.auditActionManagedTaskServiceHealthCheck',
+    managed_task_service_update: 'admin.audit.auditActionManagedTaskServiceUpdate',
+    managed_task_submit: 'admin.audit.auditActionManagedTaskSubmit',
+    promo_config_create: 'admin.audit.auditActionPromoConfigCreate',
+    promo_config_delete: 'admin.common.deleteDisplayGroup',
+    promo_config_update: 'admin.audit.auditActionPromoConfigUpdate',
+    promo_item_create: 'admin.audit.auditActionPromoItemCreate',
     promo_item_delete: 'assets.delete.title',
-    promo_item_update: 'phase4b.auditActionPromoItemUpdate',
-    promo_share_key_batch_create: 'phase4b.auditActionPromoShareKeyBatchCreate',
-    promo_share_key_create: 'phase4b.auditActionPromoShareKeyCreate',
-    promo_share_key_disabled: 'phase4b.auditActionPromoShareKeyDisabled',
-    promo_share_key_revoked: 'phase4b.auditActionPromoShareKeyRevoked',
-    promo_share_key_update: 'phase4b.auditActionPromoShareKeyUpdate',
-    promo_share_profile_create: 'phase4b.auditActionPromoShareProfileCreate',
-    promo_slot_create: 'phase4b.auditActionPromoSlotCreate',
-    promo_slot_delete: 'phase4b.auditActionPromoSlotDelete',
-    promo_slot_update: 'phase4b.auditActionPromoSlotUpdate'
+    promo_item_update: 'admin.audit.auditActionPromoItemUpdate',
+    promo_share_key_batch_create: 'admin.audit.auditActionPromoShareKeyBatchCreate',
+    promo_share_key_create: 'admin.audit.auditActionPromoShareKeyCreate',
+    promo_share_key_disabled: 'admin.audit.auditActionPromoShareKeyDisabled',
+    promo_share_key_revoked: 'admin.audit.auditActionPromoShareKeyRevoked',
+    promo_share_key_update: 'admin.audit.auditActionPromoShareKeyUpdate',
+    promo_share_profile_create: 'admin.audit.auditActionPromoShareProfileCreate',
+    promo_slot_create: 'admin.audit.auditActionPromoSlotCreate',
+    promo_slot_delete: 'admin.audit.auditActionPromoSlotDelete',
+    promo_slot_update: 'admin.audit.auditActionPromoSlotUpdate'
 };
 
 async function requestJson<T>(url: string, init?: RequestInit, fallbackError = 'Operation failed.'): Promise<T> {
@@ -155,20 +155,20 @@ function getAuditLevel(log: AuditLogRecord): AuditLevel {
 
 function categoryLabel(category: AuditCategory, t: TranslateFn): string {
     const labelKeys: Record<AuditCategory, string> = {
-        auth: 'phase4b.auditCategoryAuth',
-        promo: 'phase4b.auditCategoryPromo',
-        user: 'phase4b.account',
-        managedTask: 'phase4b.auditCategoryManagedTask',
-        system: 'phase4b.auditCategorySystem'
+        auth: 'admin.audit.auditCategoryAuth',
+        promo: 'admin.audit.auditCategoryPromo',
+        user: 'admin.common.account',
+        managedTask: 'admin.audit.auditCategoryManagedTask',
+        system: 'admin.audit.auditCategorySystem'
     };
     return t(labelKeys[category]);
 }
 
 function levelLabel(level: AuditLevel, t: TranslateFn): string {
     const labelKeys: Record<AuditLevel, string> = {
-        critical: 'phase4b.highRisk',
-        warning: 'phase4b.auditLevelWarning',
-        info: 'phase4b.auditLevelInfo'
+        critical: 'admin.audit.highRisk',
+        warning: 'admin.audit.auditLevelWarning',
+        info: 'admin.audit.auditLevelInfo'
     };
     return t(labelKeys[level]);
 }
@@ -263,9 +263,9 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                     t('admin.publicActions.notice.failed')
                 );
                 setPayload(nextPayload);
-                if (options?.notify !== false) setMessage(t('phase4b.auditListRefreshed'));
+                if (options?.notify !== false) setMessage(t('admin.audit.auditListRefreshed'));
             } catch (err) {
-                setError(err instanceof Error ? err.message : t('phase4b.refreshFailed'));
+                setError(err instanceof Error ? err.message : t('admin.common.refreshFailed'));
             } finally {
                 setBusyKey('');
             }
@@ -287,10 +287,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 t('admin.publicActions.notice.failed')
             );
             setSelectedLog(null);
-            setMessage(t('phase4b.auditRecordDeleted'));
+            setMessage(t('admin.audit.auditRecordDeleted'));
             await loadPage(payload.page, payload.pageSize, { notify: false });
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.deleteFailed'));
+            setError(err instanceof Error ? err.message : t('admin.audit.deleteFailed'));
         } finally {
             setBusyKey('');
         }
@@ -320,10 +320,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 },
                 t('admin.publicActions.notice.failed')
             );
-            setMessage(t('phase4b.auditRecordsCleared', { count: result.deletedCount }));
+            setMessage(t('admin.audit.auditRecordsCleared', { count: result.deletedCount }));
             await loadPage(1, payload.pageSize, { notify: false });
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.clearFailed'));
+            setError(err instanceof Error ? err.message : t('admin.audit.clearFailed'));
         } finally {
             setBusyKey('');
         }
@@ -343,10 +343,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
             <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
                 <div>
                     <Heading level={1} size='section'>
-                        <LocalizedMessage id='phase4b.auditLogs' />
+                        <LocalizedMessage id='admin.audit.auditLogs' />
                     </Heading>
                     <p className='text-muted-foreground mt-1 text-sm'>
-                        <LocalizedMessage id='phase4b.pageThroughKeyAdminActionsByTimeThe' />
+                        <LocalizedMessage id='admin.audit.pageThroughKeyAdminActionsByTimeThe' />
                     </p>
                 </div>
                 <Button
@@ -368,7 +368,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <Alert variant='destructive'>
                     <AlertTriangle className='size-4' />
                     <AlertTitle>
-                        <LocalizedMessage id='phase4b.failed' />
+                        <LocalizedMessage id='admin.audit.failed' />
                     </AlertTitle>
                     <AlertDescription>{error}</AlertDescription>
                 </Alert>
@@ -387,10 +387,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <Card>
                     <CardHeader className='pb-2'>
                         <CardTitle className='text-sm font-medium'>
-                            <LocalizedMessage id='phase4b.total' />
+                            <LocalizedMessage id='admin.audit.total' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.pageStatistics' />
+                            <LocalizedMessage id='admin.audit.pageStatistics' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='text-2xl font-semibold'>{payload.total}</CardContent>
@@ -398,10 +398,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <Card>
                     <CardHeader className='pb-2'>
                         <CardTitle className='text-sm font-medium'>
-                            <LocalizedMessage id='phase4b.highRisk' />
+                            <LocalizedMessage id='admin.audit.highRisk' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.deletesClearsAndResetsOnThisPage' />
+                            <LocalizedMessage id='admin.audit.deletesClearsAndResetsOnThisPage' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='text-2xl font-semibold text-red-700 dark:text-red-300'>
@@ -411,10 +411,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <Card>
                     <CardHeader className='pb-2'>
                         <CardTitle className='text-sm font-medium'>
-                            <LocalizedMessage id='phase4b.promoChanges' />
+                            <LocalizedMessage id='admin.audit.promoChanges' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.promoRelatedEntriesOnThisPage' />
+                            <LocalizedMessage id='admin.audit.promoRelatedEntriesOnThisPage' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='text-2xl font-semibold text-sky-700 dark:text-sky-300'>
@@ -424,10 +424,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <Card>
                     <CardHeader className='pb-2'>
                         <CardTitle className='text-sm font-medium'>
-                            <LocalizedMessage id='phase4b.automaticRotation' />
+                            <LocalizedMessage id='admin.audit.automaticRotation' />
                         </CardTitle>
                         <CardDescription>
-                            {payload.maintenance.maxRows > 0 ? t('phase4b.keepLatestRows') : t('phase4b.off')}
+                            {payload.maintenance.maxRows > 0 ? t('admin.audit.keepLatestRows') : t('admin.common.off')}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='text-2xl font-semibold'>
@@ -440,17 +440,17 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <CardHeader className='gap-3 lg:flex-row lg:items-start lg:justify-between'>
                     <div>
                         <CardTitle>
-                            <LocalizedMessage id='phase4b.auditList' />
+                            <LocalizedMessage id='admin.audit.auditList' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.page' /> {payload.page} / {payload.totalPages}{' '}
-                            <LocalizedMessage id='phase4b.upTo100RowsPerPage' />
+                            <LocalizedMessage id='admin.audit.page' /> {payload.page} / {payload.totalPages}{' '}
+                            <LocalizedMessage id='admin.audit.upTo100RowsPerPage' />
                         </CardDescription>
                     </div>
                     <div className='flex flex-wrap items-center gap-2'>
                         <Filter className='text-muted-foreground size-4' />
                         <Label htmlFor='audit-page-size' className='text-muted-foreground text-xs'>
-                            <LocalizedMessage id='phase4b.perPage' />
+                            <LocalizedMessage id='admin.audit.perPage' />
                         </Label>
                         <select
                             id='audit-page-size'
@@ -469,16 +469,16 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                     <div className='overflow-hidden rounded-md border'>
                         <div className='bg-muted/60 text-muted-foreground grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-3 py-2 text-xs font-medium md:grid-cols-[150px_150px_minmax(0,1fr)_160px_auto]'>
                             <span>
-                                <LocalizedMessage id='phase4b.time' />
+                                <LocalizedMessage id='admin.audit.time' />
                             </span>
                             <span className='hidden md:block'>
-                                <LocalizedMessage id='phase4b.categoryLevel' />
+                                <LocalizedMessage id='admin.audit.categoryLevel' />
                             </span>
                             <span>
-                                <LocalizedMessage id='phase4b.eventSummary' />
+                                <LocalizedMessage id='admin.audit.eventSummary' />
                             </span>
                             <span className='hidden md:block'>
-                                <LocalizedMessage id='phase4b.actor' />
+                                <LocalizedMessage id='admin.audit.actor' />
                             </span>
                             <span className='text-right'>
                                 <LocalizedMessage id='assets.list.actions' />
@@ -510,7 +510,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                     </div>
                                     <div className='text-muted-foreground hidden min-w-0 text-xs md:block'>
                                         <p className='truncate'>{log.actorUserId || log.actorType}</p>
-                                        <p className='mt-1 truncate'>{log.ip || t('phase4b.noIp')}</p>
+                                        <p className='mt-1 truncate'>{log.ip || t('admin.audit.noIp')}</p>
                                     </div>
                                     <div className='flex justify-end gap-2'>
                                         <Button
@@ -519,7 +519,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                             size='sm'
                                             onClick={() => setSelectedLog(log)}>
                                             <Eye className='size-4' />
-                                            <LocalizedMessage id='phase4b.details' />
+                                            <LocalizedMessage id='common.details' />
                                         </Button>
                                         <Button
                                             type='button'
@@ -544,14 +544,14 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                         })}
                         {payload.logs.length === 0 && (
                             <div className='text-muted-foreground px-3 py-10 text-center text-sm'>
-                                <LocalizedMessage id='phase4b.noAuditLogsYet' />
+                                <LocalizedMessage id='admin.audit.noAuditLogsYet' />
                             </div>
                         )}
                     </div>
 
                     <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
                         <p className='text-muted-foreground text-xs'>
-                            <LocalizedMessage id='phase4b.showing' />{' '}
+                            <LocalizedMessage id='admin.audit.showing' />{' '}
                             {(payload.page - 1) * payload.pageSize + (payload.logs.length ? 1 : 0)}-
                             {(payload.page - 1) * payload.pageSize + payload.logs.length} / {payload.total}
                         </p>
@@ -563,7 +563,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                 disabled={payload.page <= 1 || busyKey === 'reload'}
                                 onClick={() => loadPage(payload.page - 1)}>
                                 <ChevronLeft className='size-4' />
-                                <LocalizedMessage id='phase4b.previousPage' />
+                                <LocalizedMessage id='admin.audit.previousPage' />
                             </Button>
                             <Button
                                 type='button'
@@ -571,7 +571,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                 size='sm'
                                 disabled={payload.page >= payload.totalPages || busyKey === 'reload'}
                                 onClick={() => loadPage(payload.page + 1)}>
-                                <LocalizedMessage id='phase4b.nextPage' />
+                                <LocalizedMessage id='admin.audit.nextPage' />
                                 <ChevronRight className='size-4' />
                             </Button>
                         </div>
@@ -582,10 +582,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
             <Card>
                 <CardHeader>
                     <CardTitle>
-                        <LocalizedMessage id='phase4b.auditMaintenance' />
+                        <LocalizedMessage id='admin.audit.auditMaintenance' />
                     </CardTitle>
                     <CardDescription>
-                        <LocalizedMessage id='phase4b.deletingOrClearingRequiresAnOwnerSessionAnd' />
+                        <LocalizedMessage id='admin.audit.deletingOrClearingRequiresAnOwnerSessionAnd' />
                     </CardDescription>
                 </CardHeader>
                 <CardContent className='space-y-3'>
@@ -593,17 +593,17 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                         <Alert>
                             <Info className='size-4' />
                             <AlertTitle>
-                                <LocalizedMessage id='phase4b.maintenanceKeyIsNotConfigured' />
+                                <LocalizedMessage id='admin.audit.maintenanceKeyIsNotConfigured' />
                             </AlertTitle>
                             <AlertDescription>
-                                <LocalizedMessage id='phase4b.thisEnvironmentWillNotAllowManualAuditLog' />
+                                <LocalizedMessage id='admin.audit.thisEnvironmentWillNotAllowManualAuditLog' />
                             </AlertDescription>
                         </Alert>
                     )}
                     <div className='grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto]'>
                         <div className='space-y-2'>
                             <Label htmlFor='audit-maintenance-key' className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.auditMaintenanceKey' />
+                                <LocalizedMessage id='admin.audit.auditMaintenanceKey' />
                             </Label>
                             <PasswordInput
                                 id='audit-maintenance-key'
@@ -624,7 +624,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                 ) : (
                                     <Trash2 className='size-4' />
                                 )}
-                                <LocalizedMessage id='phase4b.clearAuditLogs' />
+                                <LocalizedMessage id='admin.audit.clearAuditLogs' />
                             </Button>
                         </div>
                     </div>
@@ -639,10 +639,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <DialogContent className='max-w-md'>
                     <DialogHeader>
                         <DialogTitle>
-                            <LocalizedMessage id='phase4b.deleteAuditLog' />
+                            <LocalizedMessage id='admin.audit.deleteAuditLog' />
                         </DialogTitle>
                         <DialogDescription>
-                            <LocalizedMessage id='phase4b.deleteThisAuditLogThisCannotBeUndone' />
+                            <LocalizedMessage id='admin.audit.deleteThisAuditLogThisCannotBeUndone' />
                         </DialogDescription>
                     </DialogHeader>
                     {logPendingDelete && (
@@ -668,10 +668,10 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                 <DialogContent className='max-w-md'>
                     <DialogHeader>
                         <DialogTitle>
-                            <LocalizedMessage id='phase4b.clearAuditLogs.8bbe01' />
+                            <LocalizedMessage id='admin.audit.confirmClearTitle' />
                         </DialogTitle>
                         <DialogDescription>
-                            <LocalizedMessage id='phase4b.clearAllCurrentAuditLogsANewClear' />
+                            <LocalizedMessage id='admin.audit.clearAllCurrentAuditLogsANewClear' />
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className='gap-2 sm:justify-end'>
@@ -679,7 +679,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                             <LocalizedMessage id='tasks.cancel' />
                         </Button>
                         <Button type='button' variant='destructive' onClick={confirmClearAll}>
-                            <LocalizedMessage id='phase4b.clearAuditLogs' />
+                            <LocalizedMessage id='admin.audit.clearAuditLogs' />
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -705,7 +705,7 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                 <div className='grid gap-3 md:grid-cols-2'>
                                     <div className='rounded-md border p-3'>
                                         <p className='text-muted-foreground text-xs font-medium'>
-                                            <LocalizedMessage id='phase4b.actor' />
+                                            <LocalizedMessage id='admin.audit.actor' />
                                         </p>
                                         <p className='mt-1 break-all'>
                                             {selectedLog.actorUserId || selectedLog.actorType}
@@ -713,20 +713,20 @@ export function AuditLogsAdminClient({ initialPayload }: AuditLogsAdminClientPro
                                     </div>
                                     <div className='rounded-md border p-3'>
                                         <p className='text-muted-foreground text-xs font-medium'>
-                                            <LocalizedMessage id='phase4b.sourceIp' />
+                                            <LocalizedMessage id='admin.audit.sourceIp' />
                                         </p>
                                         <p className='mt-1 break-all'>{selectedLog.ip || '-'}</p>
                                     </div>
                                     <div className='rounded-md border p-3 md:col-span-2'>
                                         <p className='text-muted-foreground text-xs font-medium'>
-                                            <LocalizedMessage id='phase4b.userAgent' />
+                                            <LocalizedMessage id='admin.audit.userAgent' />
                                         </p>
                                         <p className='mt-1 break-all'>{selectedLog.userAgent || '-'}</p>
                                     </div>
                                 </div>
                                 <div>
                                     <p className='text-muted-foreground mb-2 text-xs font-medium'>
-                                        <LocalizedMessage id='phase4b.fullMetadata' />
+                                        <LocalizedMessage id='admin.audit.fullMetadata' />
                                     </p>
                                     <pre className='bg-muted/50 max-h-[38vh] overflow-auto rounded-md p-3 text-xs leading-5'>
                                         {formatMetadata(selectedLog.metadataJson)}

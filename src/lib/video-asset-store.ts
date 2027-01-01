@@ -1,5 +1,4 @@
 import { db, type VideoBlobRecord } from '@/lib/db';
-import { invokeDesktopCommand, isTauriDesktop } from '@/lib/desktop-runtime';
 import {
     type VideoHistoryMetadata,
     type VideoResultAssetKind,
@@ -16,7 +15,7 @@ export type PersistVideoAssetOptions = {
 
 export type PersistVideoAssetResult = {
     filename: string;
-    storageModeUsed: 'fs' | 'indexeddb';
+    storageModeUsed: 'indexeddb';
     size: number;
     sha256: string;
     mimeType: string;
@@ -71,20 +70,8 @@ export async function persistVideoAsset(
     const ext = getExtensionFromMime(blob.type || '', kind);
     const filename = options?.filename || `video_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
 
-    let storageModeUsed: 'fs' | 'indexeddb' = 'indexeddb';
-
-    if (isTauriDesktop() && !options?.forceIndexedDb) {
-        try {
-            await invokeDesktopCommand('save_local_video', {
-                filename,
-                bytes: Array.from(new Uint8Array(await blob.arrayBuffer())),
-                kind
-            });
-            storageModeUsed = 'fs';
-        } catch (error) {
-            console.warn('Failed to save video through Tauri, falling back to IndexedDB:', error);
-        }
-    }
+    // v3.0: Web and Desktop video assets are stored uniformly in IndexedDB (ImageDB.videoBlobs).
+    const storageModeUsed = 'indexeddb' as const;
 
     try {
         const record: VideoBlobRecord = {

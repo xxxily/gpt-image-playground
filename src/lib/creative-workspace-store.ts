@@ -1,4 +1,5 @@
 import { generateId } from '@/lib/id';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import {
     ALL_CREATIVE_WORKSPACES_ID,
     DEFAULT_CREATIVE_WORKSPACE_ID,
@@ -8,7 +9,7 @@ import {
     type CreativeWorkspaceTombstone
 } from '@/types/creative-workspace';
 
-export const CREATIVE_WORKSPACE_STORAGE_KEY = 'gpt-image-playground-creative-workspaces-v1';
+export const CREATIVE_WORKSPACE_STORAGE_KEY = STORAGE_KEYS.creativeWorkspaces;
 export const CREATIVE_WORKSPACE_CHANGED_EVENT = 'gpt-image-playground:creative-workspaces-changed';
 export const CREATIVE_WORKSPACE_STATE_VERSION = 1;
 export const DEFAULT_CREATIVE_WORKSPACE_NAME = '默认工作空间';

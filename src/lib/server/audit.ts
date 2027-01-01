@@ -95,8 +95,38 @@ export async function pruneAuditLogsToMaxRows(maxRows = getAuditLogMaxRows()): P
     return result.changes;
 }
 
+const SENSITIVE_AUDIT_METADATA_KEY_PATTERN =
+    /(token|secret|password|passphrase|apikey|api_key|authorization|cookie|credential|keyenvelope)/i;
+const SAFE_AUDIT_METADATA_KEY_SUFFIX_PATTERN = /(fingerprint|count|length|mode|type|configured|changed|available)$/i;
+
+function sanitizeAuditMetadataValue(value: unknown, depth = 0): unknown {
+    if (depth > 8) return '[truncated]';
+    if (Array.isArray(value)) {
+        return value.map((item) => sanitizeAuditMetadataValue(item, depth + 1));
+    }
+    if (!value || typeof value !== 'object') {
+        return value;
+    }
+
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+        if (
+            SENSITIVE_AUDIT_METADATA_KEY_PATTERN.test(key) &&
+            !SAFE_AUDIT_METADATA_KEY_SUFFIX_PATTERN.test(key) &&
+            typeof nested === 'string' &&
+            nested.length > 0
+        ) {
+            result[key] = '[redacted]';
+        } else {
+            result[key] = sanitizeAuditMetadataValue(nested, depth + 1);
+        }
+    }
+    return result;
+}
+
 export async function recordAuditLog(input: AuditLogInput): Promise<AuditLog> {
     const db = await getServerDatabaseReady();
+    const safeMetadata = sanitizeAuditMetadataValue(input.metadata ?? {});
     const row = {
         id: randomToken(16),
         actorUserId: input.actorUserId ?? null,
@@ -106,7 +136,7 @@ export async function recordAuditLog(input: AuditLogInput): Promise<AuditLog> {
         targetId: sanitizePlainText(input.targetId),
         ip: input.ip?.trim() || null,
         userAgent: input.userAgent?.trim() || null,
-        metadataJson: JSON.stringify(input.metadata ?? {})
+        metadataJson: JSON.stringify(safeMetadata)
     };
 
     const [created] = await db.insert(auditLogs).values(row).returning();

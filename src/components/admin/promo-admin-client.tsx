@@ -119,8 +119,8 @@ async function requestJson<T>(url: string, init?: RequestInit, fallbackError = '
 
 function StatusPill({ active, labels }: { active: boolean; labels?: [string, string] }) {
     const { t } = useAppLanguage();
-    const activeLabel = labels?.[0] ?? t('phase4b.enable');
-    const inactiveLabel = labels?.[1] ?? t('phase4b.disable');
+    const activeLabel = labels?.[0] ?? t('admin.common.enable');
+    const inactiveLabel = labels?.[1] ?? t('admin.common.disable');
     return (
         <span
             className={cn(
@@ -142,8 +142,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function formatTimeRange(startsAt: string | null, endsAt: string | null, t: ReturnType<typeof useAppLanguage>['t']): string {
-    const start = startsAt ? new Date(startsAt).toLocaleString() : t('phase4b.immediately');
-    const end = endsAt ? new Date(endsAt).toLocaleString() : t('phase4b.longTerm');
+    const start = startsAt ? new Date(startsAt).toLocaleString() : t('admin.promo.immediately');
+    const end = endsAt ? new Date(endsAt).toLocaleString() : t('admin.promo.longTerm');
     return `${start} - ${end}`;
 }
 
@@ -310,9 +310,9 @@ export function PromoAdminClient({
             setSlots(slotPayload.slots);
             setConfigs(configPayload.configs);
             setItems(itemPayload.items);
-            if (options?.notify !== false) setMessage(t('phase4b.dataRefreshed'));
+            if (options?.notify !== false) setMessage(t('admin.promo.dataRefreshed'));
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.refreshFailed'));
+            setError(err instanceof Error ? err.message : t('admin.common.refreshFailed'));
         } finally {
             setBusyKey('');
         }
@@ -354,13 +354,13 @@ export function PromoAdminClient({
                         defaultTransition: body.defaultTransition
                     })
                 });
-                setMessage(t('phase4b.placementUpdated'));
+                setMessage(t('admin.promo.placementUpdated'));
             } else {
                 await requestJson('/api/admin/promo/slots', {
                     method: 'POST',
                     body: JSON.stringify(body)
                 });
-                setMessage(t('phase4b.placementCreated'));
+                setMessage(t('admin.promo.placementCreated'));
             }
             setSlotDraft(emptySlotDraft);
             setEditingSlotId('');
@@ -377,7 +377,7 @@ export function PromoAdminClient({
                 copiedProfileTimerRef.current = null;
             }, 2000);
         } catch {
-            setError(t('phase4b.copyProfileIdFailed'));
+            setError(t('admin.promo.copyProfileIdFailed'));
         }
     };
 
@@ -386,10 +386,10 @@ export function PromoAdminClient({
             <div className='flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between'>
                 <div>
                     <Heading level={1} size='section'>
-                        <LocalizedMessage id='phase4b.placementManagement' />
+                        <LocalizedMessage id='admin.promo.placementManagement' />
                     </Heading>
                     <p className='text-muted-foreground mt-1 text-sm'>
-                        <LocalizedMessage id='phase4b.adminsCreateGlobalAndShareDisplayGroupsHere' />
+                        <LocalizedMessage id='admin.promo.adminsCreateGlobalAndShareDisplayGroupsHere' />
                     </p>
                 </div>
                 <Button
@@ -424,7 +424,7 @@ export function PromoAdminClient({
                         <LocalizedMessage id='admin.nav.promo' />
                     </CardTitle>
                     <CardDescription>
-                        <LocalizedMessage id='phase4b.controlPlacementAvailabilityDefaultCarouselIntervalAndTransition' />
+                        <LocalizedMessage id='admin.promo.controlPlacementAvailabilityDefaultCarouselIntervalAndTransition' />
                     </CardDescription>
                 </CardHeader>
                 <CardContent className='space-y-4'>
@@ -447,7 +447,7 @@ export function PromoAdminClient({
                                     }
                                 />
                             </Field>
-                            <Field label={t('phase4b.description')}>
+                            <Field label={t('admin.promo.description')}>
                                 <Input
                                     value={slotDraft.description}
                                     onChange={(event) =>
@@ -455,7 +455,7 @@ export function PromoAdminClient({
                                     }
                                 />
                             </Field>
-                            <Field label={t('phase4b.intervalMs')}>
+                            <Field label={t('admin.promo.intervalMs')}>
                                 <Input
                                     type='number'
                                     min={3000}
@@ -465,7 +465,7 @@ export function PromoAdminClient({
                                     }
                                 />
                             </Field>
-                            <Field label={t('phase4b.transition')}>
+                            <Field label={t('admin.promo.transition')}>
                                 <select
                                     className='border-input bg-background h-9 w-full rounded-md border px-3 text-sm'
                                     value={slotDraft.defaultTransition}
@@ -475,9 +475,9 @@ export function PromoAdminClient({
                                             defaultTransition: event.target.value as PromoTransition
                                         }))
                                     }>
-                                    <option value='fade'>{t('phase4b.fade')}</option>
-                                    <option value='slide'>{t('phase4b.slide')}</option>
-                                    <option value='none'>{t('phase4b.none')}</option>
+                                    <option value='fade'>{t('admin.promo.fade')}</option>
+                                    <option value='slide'>{t('admin.promo.slide')}</option>
+                                    <option value='none'>{t('admin.common.none')}</option>
                                 </select>
                             </Field>
                             <div className='flex items-end'>
@@ -489,7 +489,7 @@ export function PromoAdminClient({
                                     ) : (
                                         <Plus className='size-4' />
                                     )}
-                                    <LocalizedMessage id='phase4b.add' />
+                                    <LocalizedMessage id='common.add' />
                                 </Button>
                             </div>
                         </form>
@@ -514,7 +514,7 @@ export function PromoAdminClient({
                                                         }
                                                     />
                                                 </Field>
-                                                <Field label={t('phase4b.intervalMs')}>
+                                                <Field label={t('admin.promo.intervalMs')}>
                                                     <Input
                                                         type='number'
                                                         min={3000}
@@ -528,7 +528,7 @@ export function PromoAdminClient({
                                                     />
                                                 </Field>
                                             </div>
-                                            <Field label={t('phase4b.description')}>
+                                            <Field label={t('admin.promo.description')}>
                                                 <Input
                                                     value={slotDraft.description}
                                                     onChange={(event) =>
@@ -540,7 +540,7 @@ export function PromoAdminClient({
                                                 />
                                             </Field>
                                             <div className='grid gap-3 sm:grid-cols-2'>
-                                                <Field label={t('phase4b.transition')}>
+                                                <Field label={t('admin.promo.transition')}>
                                                     <select
                                                         className='border-input bg-background h-9 w-full rounded-md border px-3 text-sm'
                                                         value={slotDraft.defaultTransition}
@@ -550,9 +550,9 @@ export function PromoAdminClient({
                                                                 defaultTransition: event.target.value as PromoTransition
                                                             }))
                                                         }>
-                                                        <option value='fade'>{t('phase4b.fade')}</option>
-                                                        <option value='slide'>{t('phase4b.slide')}</option>
-                                                        <option value='none'>{t('phase4b.none')}</option>
+                                                        <option value='fade'>{t('admin.promo.fade')}</option>
+                                                        <option value='slide'>{t('admin.promo.slide')}</option>
+                                                        <option value='none'>{t('admin.common.none')}</option>
                                                     </select>
                                                 </Field>
                                                 <label className='flex items-end gap-2 text-sm'>
@@ -624,16 +624,16 @@ export function PromoAdminClient({
                                                 </Button>
                                             </div>
                                             <p className='text-muted-foreground mt-2 text-xs'>
-                                                {slot.description || t('phase4b.noDescription')}
+                                                {slot.description || t('admin.promo.noDescription')}
                                             </p>
                                             <div className='text-muted-foreground mt-3 flex items-center justify-between text-xs'>
                                                 <span>{slot.defaultIntervalMs} ms</span>
                                                 <span>
                                                     {slot.defaultTransition === 'fade'
-                                                        ? t('phase4b.fade')
+                                                        ? t('admin.promo.fade')
                                                         : slot.defaultTransition === 'slide'
-                                                          ? t('phase4b.slide')
-                                                          : t('phase4b.none')}
+                                                          ? t('admin.promo.slide')
+                                                          : t('admin.common.none')}
                                                 </span>
                                             </div>
                                         </>
@@ -649,18 +649,18 @@ export function PromoAdminClient({
                 <CardHeader className='gap-3 sm:flex-row sm:items-start sm:justify-between'>
                     <div>
                         <CardTitle>
-                            <LocalizedMessage id='phase4b.displayGroup' />
+                            <LocalizedMessage id='admin.common.displayGroup' />
                         </CardTitle>
                         <CardDescription>
-                            <LocalizedMessage id='phase4b.globalDisplayGroupsAndShareDisplayGroupsAre' />
+                            <LocalizedMessage id='admin.promo.globalDisplayGroupsAndShareDisplayGroupsAre' />
                         </CardDescription>
                     </div>
                     <Button asChild>
                         <Link href={`/admin/promo/configs/new?scope=${activeScope}`}>
                             <Plus className='size-4' />
-                            <LocalizedMessage id='phase4b.add' />
-                            {activeScope === 'global' ? t('phase4b.global') : t('phase4b.shareScope')}
-                            <LocalizedMessage id='phase4b.displayGroup' />
+                            <LocalizedMessage id='common.add' />
+                            {activeScope === 'global' ? t('admin.promo.global') : t('admin.promo.shareScope')}
+                            <LocalizedMessage id='admin.common.displayGroup' />
                         </Link>
                     </Button>
                 </CardHeader>
@@ -669,8 +669,8 @@ export function PromoAdminClient({
                         <div className='bg-muted/40 inline-flex rounded-md border p-1'>
                             {(
                                 [
-                                    ['global', t('phase4b.globalDisplayGroup')],
-                                    ['share', t('phase4b.shareDisplayGroup')]
+                                    ['global', t('admin.promo.globalDisplayGroup')],
+                                    ['share', t('admin.promo.shareDisplayGroup')]
                                 ] as const
                             ).map(([scope, label]) => (
                                 <button
@@ -740,7 +740,7 @@ export function PromoAdminClient({
                                         </div>
                                         <div className='min-w-0'>
                                             <dt className='text-muted-foreground'>
-                                                <LocalizedMessage id='phase4b.assetCount' />
+                                                <LocalizedMessage id='admin.promo.assetCount' />
                                             </dt>
                                             <dd className='text-foreground mt-0.5'>{itemCount}</dd>
                                         </div>
@@ -752,7 +752,7 @@ export function PromoAdminClient({
                                         </div>
                                         <div className='col-span-2 min-w-0'>
                                             <dt className='text-muted-foreground'>
-                                                <LocalizedMessage id='phase4b.timeWindow' />
+                                                <LocalizedMessage id='admin.promo.timeWindow' />
                                             </dt>
                                             <dd className='text-foreground mt-0.5 truncate' title={timeRange}>
                                                 {timeRange}
@@ -770,7 +770,7 @@ export function PromoAdminClient({
                                         {activeScope === 'share' && (
                                             <div className='col-span-2 min-w-0'>
                                                 <dt className='text-muted-foreground'>
-                                                    <LocalizedMessage id='phase4b.promoProfileId' />
+                                                    <LocalizedMessage id='common.promoProfileId' />
                                                 </dt>
                                                 <dd className='mt-0.5 flex min-w-0 items-center gap-2'>
                                                     {profile ? (
@@ -794,7 +794,7 @@ export function PromoAdminClient({
                                                         </>
                                                     ) : (
                                                         <span className='text-muted-foreground'>
-                                                            <LocalizedMessage id='phase4b.notGenerated' />
+                                                            <LocalizedMessage id='admin.promo.notGenerated' />
                                                         </span>
                                                     )}
                                                 </dd>
@@ -804,7 +804,7 @@ export function PromoAdminClient({
                                     <div className='flex flex-wrap gap-1.5'>
                                         <Button asChild variant='outline' size='sm'>
                                             <Link href={`/admin/promo/configs/${config.id}/items`}>
-                                                <LocalizedMessage id='phase4b.manageAssets' />
+                                                <LocalizedMessage id='admin.promo.manageAssets' />
                                             </Link>
                                         </Button>
                                         <Button asChild variant='outline' size='sm'>
@@ -826,8 +826,8 @@ export function PromoAdminClient({
                                                     });
                                                     addNotice(
                                                         config.enabled
-                                                            ? t('phase4b.displayGroupDisabled')
-                                                            : t('phase4b.displayGroupEnabled'),
+                                                            ? t('admin.promo.displayGroupDisabled')
+                                                            : t('admin.promo.displayGroupEnabled'),
                                                         'success'
                                                     );
                                                 })
@@ -835,19 +835,19 @@ export function PromoAdminClient({
                                             {busyKey === `config-toggle-${config.id}` && (
                                                 <Loader2 className='size-4 animate-spin' />
                                             )}
-                                            {config.enabled ? t('phase4b.disable') : t('phase4b.enable')}
+                                            {config.enabled ? t('admin.common.disable') : t('admin.common.enable')}
                                         </Button>
                                         <Button
                                             type='button'
                                             variant='outline'
                                             size='sm'
-                                            aria-label={t('phase4b.deleteDisplayGroup')}
+                                            aria-label={t('admin.common.deleteDisplayGroup')}
                                             onClick={() =>
                                                 runMutation(`config-delete-${config.id}`, async () => {
                                                     await requestJson(`/api/admin/promo/configs/${config.id}`, {
                                                         method: 'DELETE'
                                                     });
-                                                    setMessage(t('phase4b.displayGroupDeleted'));
+                                                    setMessage(t('admin.promo.displayGroupDeleted'));
                                                 })
                                             }>
                                             <Trash2 className='size-4' />
@@ -858,9 +858,9 @@ export function PromoAdminClient({
                         })}
                         {scopedConfigs.length === 0 && (
                             <p className='text-muted-foreground border-border bg-card rounded-xl border border-dashed p-6 text-center text-sm'>
-                                <LocalizedMessage id='phase4b.no' />
-                                {t('phase4b.noDisplayGroupsForScope', {
-                                    scope: activeScope === 'global' ? t('phase4b.global') : t('phase4b.shareScope')
+                                <LocalizedMessage id='admin.promo.no' />
+                                {t('admin.promo.noDisplayGroupsForScope', {
+                                    scope: activeScope === 'global' ? t('admin.promo.global') : t('admin.promo.shareScope')
                                 })}
                             </p>
                         )}
@@ -893,7 +893,7 @@ export function PromoAdminClient({
                                     </th>
                                     {activeScope === 'share' && (
                                         <th className='px-3 py-2 whitespace-nowrap'>
-                                            <LocalizedMessage id='phase4b.promoProfileId' />
+                                            <LocalizedMessage id='common.promoProfileId' />
                                         </th>
                                     )}
                                     <th className='px-3 py-2 whitespace-nowrap'>{t('promo.aspectRatio.column')}</th>
@@ -901,11 +901,11 @@ export function PromoAdminClient({
                                         <LocalizedMessage id='video.history.detail.status' />
                                     </th>
                                     <th className='px-3 py-2 whitespace-nowrap'>
-                                        <LocalizedMessage id='phase4b.assetCount' />
+                                        <LocalizedMessage id='admin.promo.assetCount' />
                                     </th>
                                     <th className='px-3 py-2 whitespace-nowrap'>{t('promo.constraints.column')}</th>
                                     <th className='px-3 py-2 whitespace-nowrap'>
-                                        <LocalizedMessage id='phase4b.timeWindow' />
+                                        <LocalizedMessage id='admin.promo.timeWindow' />
                                     </th>
                                     <th className='bg-muted sticky right-0 z-20 px-3 py-2 text-right whitespace-nowrap shadow-[-8px_0_12px_-12px_rgb(0_0_0/0.35)]'>
                                         <LocalizedMessage id='assets.list.actions' />
@@ -960,7 +960,7 @@ export function PromoAdminClient({
                                                                 ) : (
                                                                     <Clipboard className='size-4' />
                                                                 )}
-                                                                <LocalizedMessage id='phase4b.copy' />
+                                                                <LocalizedMessage id='common.copy' />
                                                             </Button>
                                                             {copiedProfileId === profile.publicId && (
                                                                 <span className='shrink-0 rounded-md bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300'>
@@ -970,7 +970,7 @@ export function PromoAdminClient({
                                                         </div>
                                                     ) : (
                                                         <span className='text-muted-foreground'>
-                                                            <LocalizedMessage id='phase4b.notGenerated' />
+                                                            <LocalizedMessage id='admin.promo.notGenerated' />
                                                         </span>
                                                     )}
                                                 </td>
@@ -999,7 +999,7 @@ export function PromoAdminClient({
                                                 <div className='flex min-w-0 justify-end gap-1.5'>
                                                     <Button asChild variant='outline' size='sm'>
                                                         <Link href={`/admin/promo/configs/${config.id}/items`}>
-                                                            <LocalizedMessage id='phase4b.manageAssets' />
+                                                            <LocalizedMessage id='admin.promo.manageAssets' />
                                                         </Link>
                                                     </Button>
                                                     <Button asChild variant='outline' size='sm'>
@@ -1026,8 +1026,8 @@ export function PromoAdminClient({
                                                                 );
                                                                 addNotice(
                                                                     config.enabled
-                                                                        ? t('phase4b.displayGroupDisabled')
-                                                                        : t('phase4b.displayGroupEnabled'),
+                                                                        ? t('admin.promo.displayGroupDisabled')
+                                                                        : t('admin.promo.displayGroupEnabled'),
                                                                     'success'
                                                                 );
                                                             })
@@ -1035,7 +1035,7 @@ export function PromoAdminClient({
                                                         {busyKey === `config-toggle-${config.id}` && (
                                                             <Loader2 className='size-4 animate-spin' />
                                                         )}
-                                                        {config.enabled ? t('phase4b.disable') : t('phase4b.enable')}
+                                                        {config.enabled ? t('admin.common.disable') : t('admin.common.enable')}
                                                     </Button>
                                                     <Button
                                                         type='button'
@@ -1047,7 +1047,7 @@ export function PromoAdminClient({
                                                                     `/api/admin/promo/configs/${config.id}`,
                                                                     { method: 'DELETE' }
                                                                 );
-                                                                setMessage(t('phase4b.displayGroupDeleted'));
+                                                                setMessage(t('admin.promo.displayGroupDeleted'));
                                                             })
                                                         }>
                                                         <Trash2 className='size-4' />
@@ -1062,11 +1062,11 @@ export function PromoAdminClient({
                                         <td
                                             colSpan={activeScope === 'share' ? 9 : 8}
                                             className='text-muted-foreground px-3 py-8 text-center text-sm'>
-                                            {t('phase4b.noDisplayGroupsForScope', {
+                                            {t('admin.promo.noDisplayGroupsForScope', {
                                                 scope:
                                                     activeScope === 'global'
-                                                        ? t('phase4b.global')
-                                                        : t('phase4b.shareScope')
+                                                        ? t('admin.promo.global')
+                                                        : t('admin.promo.shareScope')
                                             })}
                                         </td>
                                     </tr>

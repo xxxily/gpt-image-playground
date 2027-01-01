@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: Params) {
         const roles =
             visibility === 'full'
                 ? (['owner'] satisfies Array<'owner'>)
-                : (['owner', 'admin', 'viewer'] satisfies Array<'owner' | 'admin' | 'viewer'>);
+                : (['owner', 'admin'] satisfies Array<'owner' | 'admin'>);
         const session = await requireAdminApi(request, { roles });
         const task = await getManagedTaskServiceTaskDiagnosticAdmin(
             id,

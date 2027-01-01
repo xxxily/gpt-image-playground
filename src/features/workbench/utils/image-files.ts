@@ -1,8 +1,7 @@
-import { isTauriDesktop } from '@/lib/desktop-runtime';
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { convertDesktopFileSrc, isTauriDesktop } from '@/lib/desktop-runtime';
 import { lookup } from 'mime-types';
 
-export function getFetchableImageUrl(pathOrUrl: string, passwordHash?: string | null): string {
+export function getFetchableImageUrl(pathOrUrl: string): string {
     try {
         const url = new URL(pathOrUrl, window.location.href);
         if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== window.location.origin) {
@@ -10,7 +9,6 @@ export function getFetchableImageUrl(pathOrUrl: string, passwordHash?: string | 
                 return '';
             }
             const params = new URLSearchParams({ url: url.href });
-            if (passwordHash) params.set('passwordHash', passwordHash);
             return `/api/image-proxy?${params.toString()}`;
         }
     } catch {
@@ -39,7 +37,7 @@ export async function fileToUint8Array(file: File): Promise<Uint8Array> {
 
 export function getDesktopDisplayImagePath(pathOrUrl: string): string {
     if (!isTauriDesktop() || isBrowserAddressableImagePath(pathOrUrl)) return pathOrUrl;
-    return convertFileSrc(pathOrUrl);
+    return convertDesktopFileSrc(pathOrUrl);
 }
 
 export function getImageMimeTypeFromFilename(filename: string): string {

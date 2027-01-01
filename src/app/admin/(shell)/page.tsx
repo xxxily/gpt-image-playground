@@ -38,22 +38,22 @@ export default async function AdminHomePage() {
         <section className='space-y-6'>
             <div>
                 <Heading level={1} size='section'>
-                    <LocalizedMessage id='phase4b.adminOverview' />
+                    <LocalizedMessage id='admin.overview.adminOverview' />
                 </Heading>
                 <p className='text-muted-foreground mt-1 text-sm'>
-                    <LocalizedMessage id='phase4b.managePlacementsDisplayGroupsShareProfilesAndAudit' />
+                    <LocalizedMessage id='admin.overview.managePlacementsDisplayGroupsShareProfilesAndAudit' />
                 </p>
             </div>
             <div className='grid gap-4 md:grid-cols-2 xl:grid-cols-3'>
                 {[
                     ['admin.nav.promo', counts.slots],
-                    ['phase4b.displayGroup', counts.configs],
-                    ['phase4b.promoAssetCount', counts.items],
-                    ['phase4b.shareProfile', counts.profiles],
+                    ['admin.common.displayGroup', counts.configs],
+                    ['admin.overview.promoAssetCount', counts.items],
+                    ['admin.common.shareProfile', counts.profiles],
                     ['admin.nav.shortLinks', counts.shortLinks],
                     ['admin.managedTasks.serviceCount', counts.managedServices],
                     ['admin.managedTasks.policyCount', counts.managedPolicies],
-                    ['phase4b.auditRecords', counts.audits]
+                    ['admin.overview.auditRecords', counts.audits]
                 ].map(([labelId, value]) => (
                     <Card key={labelId}>
                         <CardHeader className='pb-2'>

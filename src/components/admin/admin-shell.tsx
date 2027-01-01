@@ -36,7 +36,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import * as React from 'react';
 
 type AdminShellProps = {
@@ -174,23 +174,26 @@ function AdminIdentity({ admin, compact = false }: { admin: AdminShellProps['adm
 export function AdminShell({ children, admin }: AdminShellProps) {
     const { language, setLanguage, t } = useAppLanguage();
     const pathname = usePathname();
+    const router = useRouter();
     const [collapsed, setCollapsed] = React.useState(false);
-    const [mobileOpen, setMobileOpen] = React.useState(false);
+    const [mobileOpenPathname, setMobileOpenPathname] = React.useState<string | null>(null);
+    const mobileOpen = mobileOpenPathname === pathname;
+    const setMobileOpen = React.useCallback(
+        (nextOpen: boolean) => setMobileOpenPathname(nextOpen ? pathname : null),
+        [pathname]
+    );
     const [isLoggingOut, setIsLoggingOut] = React.useState(false);
 
     const activeItem = [...allNavItems]
         .sort((left, right) => right.href.length - left.href.length)
         .find((item) => isActivePath(pathname, item.href));
 
-    React.useEffect(() => {
-        setMobileOpen(false);
-    }, [pathname]);
-
     const handleLogout = async () => {
         setIsLoggingOut(true);
         try {
             await fetch('/api/admin/logout', { method: 'POST' });
-            window.location.assign('/admin/login');
+            router.push('/admin/login');
+            router.refresh();
         } finally {
             setIsLoggingOut(false);
         }
@@ -209,7 +212,7 @@ export function AdminShell({ children, admin }: AdminShellProps) {
                             'border-panel-divider flex h-16 shrink-0 items-center border-b',
                             collapsed ? 'justify-center px-2' : 'gap-3 px-4'
                         )}>
-                        <span className='ring-border flex size-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 dark:bg-white/95'>
+                        <span className='ring-border bg-card flex size-9 shrink-0 items-center justify-center rounded-lg shadow-sm ring-1'>
                             <Image src='/favicon.svg' alt='' aria-hidden='true' width={24} height={24} />
                         </span>
                         {collapsed ? null : (

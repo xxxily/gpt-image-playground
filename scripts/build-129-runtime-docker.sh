@@ -72,6 +72,13 @@ install_dependencies() {
 
     patch_better_sqlite3_build_flag
 
+    # better-sqlite3 >= 13 ships linux-x64 prebuilds linked against newer glibc (2.34+),
+    # which would skip compilation in binding.gyp and fail on Debian 10 (glibc 2.28).
+    if [ -d "node_modules/better-sqlite3/prebuilds" ]; then
+        log "Removing incompatible better-sqlite3 prebuilds to force glibc 2.28 source build"
+        rm -rf node_modules/better-sqlite3/prebuilds
+    fi
+
     log "Building better-sqlite3 from source against glibc 2.28"
     npm_config_jobs=1 npm rebuild better-sqlite3 --build-from-source --no-audit --no-fund
 

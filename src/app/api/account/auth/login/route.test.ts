@@ -194,4 +194,23 @@ describe('POST /api/account/auth/login', () => {
         expect(body.error?.code).toBe('invalid_request');
         expect(fetchMock.mock.calls).toHaveLength(callsAfterActivation);
     });
+
+    it('never reflects spoofed X-Forwarded-Host into Access-Control-Allow-Origin (H3)', async () => {
+        installFetchMock();
+        const { route } = await loadRoute();
+        const spoofed = new NextRequest('http://127.0.0.1:3000/api/account/auth/login', {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                host: '127.0.0.1:3000',
+                'x-forwarded-host': 'evil.example',
+                'x-forwarded-proto': 'https',
+                origin: 'https://evil.example'
+            },
+            body: JSON.stringify({ username: 'route-user', password: 'correct-password', runtime: 'web' })
+        });
+        const response = await route.POST(spoofed);
+        expect(response.status).toBe(403);
+        expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    });
 });

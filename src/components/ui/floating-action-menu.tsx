@@ -2,11 +2,12 @@
 
 import { Button } from '@/components/ui/button';
 import { sortFeatureMenuItems, type FeatureMenuItem } from '@/lib/feature-menu-registry';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import { cn } from '@/lib/utils';
 import { ChevronRight, Grip, RotateCcw, Sparkles, X } from 'lucide-react';
 import * as React from 'react';
 
-const MENU_POSITION_STORAGE_KEY = 'gpt-image-playground-floating-feature-menu-position-v1';
+const MENU_POSITION_STORAGE_KEY = STORAGE_KEYS.floatingFeatureMenuPosition;
 const BUTTON_SIZE = 56;
 const EDGE_GAP = 16;
 const MENU_PANEL_WIDTH = 304;
@@ -92,14 +93,153 @@ function loadStoredPosition(): FloatingMenuPosition | null {
     }
 }
 
+const positionListeners = new Set<() => void>();
+let cachedPositionSnapshotKey = '';
+let cachedPositionSnapshot: { stored: FloatingMenuPosition | null; width: number; height: number } = {
+    stored: null,
+    width: 1024,
+    height: 768
+};
+const SERVER_POSITION_SNAPSHOT = { stored: null as FloatingMenuPosition | null, width: 1024, height: 768 };
+
+function emitPositionChange(): void {
+    positionListeners.forEach((listener) => listener());
+}
+
+function subscribeFloatingMenuStore(listener: () => void): () => void {
+    positionListeners.add(listener);
+    if (typeof window === 'undefined') {
+        return () => {
+            positionListeners.delete(listener);
+        };
+    }
+    const handleResize = () => {
+        emitPositionChange();
+    };
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('storage', handleResize);
+    return () => {
+        positionListeners.delete(listener);
+        window.removeEventListener('resize', handleResize);
+        window.removeEventListener('storage', handleResize);
+    };
+}
+
+function getFloatingMenuSnapshot() {
+    const viewport = getViewport();
+    const stored = loadStoredPosition();
+    const key = `${viewport.width}x${viewport.height}:${stored ? `${stored.xRatio},${stored.yRatio}` : 'none'}`;
+    if (key !== cachedPositionSnapshotKey) {
+        cachedPositionSnapshotKey = key;
+        cachedPositionSnapshot = { stored, width: viewport.width, height: viewport.height };
+    }
+    return cachedPositionSnapshot;
+}
+
+function subscribeHydrated(): () => void {
+    return () => {};
+}
+
 function saveStoredPosition(position: FloatingMenuPosition): void {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(MENU_POSITION_STORAGE_KEY, JSON.stringify(position));
+    emitPositionChange();
 }
 
 function clearStoredPosition(): void {
     if (typeof window === 'undefined') return;
     window.localStorage.removeItem(MENU_POSITION_STORAGE_KEY);
+    emitPositionChange();
+}
+
+function FloatingActionMenuItems({
+    menuItems,
+    depth = 0,
+    flyoutOnLeft,
+    onItemSelect,
+    renderLabel,
+    renderDescription
+}: {
+    menuItems: FeatureMenuItem[];
+    depth?: number;
+    flyoutOnLeft: boolean;
+    onItemSelect: (item: FeatureMenuItem) => void;
+    renderLabel: (key: string) => string;
+    renderDescription?: (key: string) => string;
+}) {
+    return (
+        <>
+            {menuItems.map((item) => {
+                const Icon = item.icon;
+                const description = item.descriptionKey ? renderDescription?.(item.descriptionKey) : null;
+                const hasChildren = Boolean(item.children?.length);
+                const isActionable = Boolean(item.onSelect);
+
+                return (
+                    <React.Fragment key={item.id}>
+                        {item.separatorBefore && <div className='border-border/60 my-1 border-t' />}
+                        <div className='group/flyout relative'>
+                            <button
+                                type='button'
+                                disabled={item.disabled || !isActionable}
+                                aria-haspopup={hasChildren ? 'menu' : undefined}
+                                className='group/item hover:bg-accent/45 focus:bg-accent/45 flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left outline-none transition-colors disabled:cursor-default disabled:opacity-75'
+                                onClick={() => onItemSelect(item)}>
+                                <span className='bg-primary/5 text-primary/80 dark:bg-primary/10 dark:text-primary group-hover/item:bg-primary group-hover/item:text-primary-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all duration-200 group-hover/item:scale-105'>
+                                    {Icon ? <Icon className='h-4.5 w-4.5' /> : <Sparkles className='h-4.5 w-4.5' />}
+                                </span>
+                                <span className='flex min-w-0 flex-1 flex-col justify-center text-left'>
+                                    <span className='text-foreground/90 group-hover/item:text-foreground block truncate text-sm font-semibold transition-colors'>
+                                        {renderLabel(item.labelKey)}
+                                    </span>
+                                    {description && (
+                                        <span className='text-muted-foreground/70 group-hover/item:text-muted-foreground mt-0.5 block truncate text-xs font-normal transition-colors'>
+                                            {description}
+                                        </span>
+                                    )}
+                                </span>
+                                {item.badge !== undefined && (
+                                    <span className='bg-primary/10 text-primary rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase'>
+                                        {item.badge}
+                                    </span>
+                                )}
+                                {hasChildren && (
+                                    <ChevronRight
+                                        className={cn(
+                                            'text-muted-foreground/60 group-hover/item:text-foreground h-4 w-4 shrink-0 transition-transform',
+                                            flyoutOnLeft
+                                                ? 'rotate-180 group-hover/item:-translate-x-0.5'
+                                                : 'group-hover/item:translate-x-0.5'
+                                        )}
+                                    />
+                                )}
+                            </button>
+                            {hasChildren && (
+                                <div
+                                    role='menu'
+                                    className={cn(
+                                        'border-border/40 bg-popover/95 text-popover-foreground invisible absolute top-0 z-[90] w-[min(18rem,calc(100vw-2rem))] rounded-2xl border p-2 opacity-0 shadow-[0_18px_45px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-[opacity,visibility,transform] duration-150 group-hover/flyout:visible group-hover/flyout:translate-x-0 group-hover/flyout:opacity-100 group-focus-within/flyout:visible group-focus-within/flyout:translate-x-0 group-focus-within/flyout:opacity-100 dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]',
+                                        flyoutOnLeft
+                                            ? 'right-full mr-2 translate-x-1'
+                                            : 'left-full ml-2 -translate-x-1',
+                                        depth > 0 && 'top-[-0.5rem]'
+                                    )}>
+                                    <FloatingActionMenuItems
+                                        menuItems={item.children ?? []}
+                                        depth={depth + 1}
+                                        flyoutOnLeft={flyoutOnLeft}
+                                        onItemSelect={onItemSelect}
+                                        renderLabel={renderLabel}
+                                        renderDescription={renderDescription}
+                                    />
+                                </div>
+                            )}
+                        </div>
+                    </React.Fragment>
+                );
+            })}
+        </>
+    );
 }
 
 export function FloatingActionMenu({
@@ -113,8 +253,20 @@ export function FloatingActionMenu({
 }: FloatingActionMenuProps) {
     const sortedItems = React.useMemo(() => sortFeatureMenuItems(items), [items]);
     const [open, setOpen] = React.useState(false);
-    const [position, setPosition] = React.useState({ x: -9999, y: -9999 });
-    const [mounted, setMounted] = React.useState(false);
+    const [dragPosition, setDragPosition] = React.useState<{ x: number; y: number } | null>(null);
+    const mounted = React.useSyncExternalStore(
+        subscribeHydrated,
+        () => true,
+        () => false
+    );
+    const menuSnapshot = React.useSyncExternalStore(
+        subscribeFloatingMenuStore,
+        getFloatingMenuSnapshot,
+        () => SERVER_POSITION_SNAPSHOT
+    );
+    const position = mounted
+        ? (dragPosition ?? denormalizePosition(menuSnapshot.stored, rightBoundaryPx))
+        : { x: -9999, y: -9999 };
     const rootRef = React.useRef<HTMLDivElement>(null);
     const hoverCloseTimeoutRef = React.useRef<number | null>(null);
     const dragStateRef = React.useRef<{
@@ -126,10 +278,6 @@ export function FloatingActionMenu({
         moved: boolean;
     } | null>(null);
 
-    React.useEffect(() => {
-        setMounted(true);
-    }, []);
-
     React.useEffect(
         () => () => {
             if (hoverCloseTimeoutRef.current !== null) {
@@ -139,22 +287,7 @@ export function FloatingActionMenu({
         []
     );
 
-    React.useEffect(() => {
-        setPosition(denormalizePosition(loadStoredPosition(), rightBoundaryPx));
-    }, [rightBoundaryPx]);
-
-    React.useEffect(() => {
-        const handleResize = () => {
-            const stored = loadStoredPosition();
-            const next = denormalizePosition(stored, rightBoundaryPx);
-            setPosition(next);
-            if (stored) saveStoredPosition(normalizePixelPosition(next.x, next.y, rightBoundaryPx));
-        };
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
-    }, [rightBoundaryPx]);
-
-    const viewport = getViewport();
+    const viewport = { width: menuSnapshot.width, height: menuSnapshot.height };
     const rightBoundary = getRightBoundary(rightBoundaryPx);
     const panelOnLeft = mounted && position.x > rightBoundary / 2;
     const panelAbove = mounted && position.y > viewport.height / 2;
@@ -194,7 +327,7 @@ export function FloatingActionMenu({
         if (!state.moved && Math.hypot(deltaX, deltaY) < 5) return;
         state.moved = true;
         const viewportNow = getViewport();
-        setPosition({
+        setDragPosition({
             x: clampMenuX(state.originX + deltaX, rightBoundaryPx),
             y: clamp(state.originY + deltaY, EDGE_GAP, viewportNow.height - BUTTON_SIZE - EDGE_GAP)
         });
@@ -209,7 +342,7 @@ export function FloatingActionMenu({
             const nextX = clampMenuX(state.originX + event.clientX - state.startX, rightBoundaryPx);
             const nextY = clamp(state.originY + event.clientY - state.startY, EDGE_GAP, viewportNow.height - BUTTON_SIZE - EDGE_GAP);
             const next = { x: nextX, y: nextY };
-            setPosition(next);
+            setDragPosition(null);
             saveStoredPosition(normalizePixelPosition(next.x, next.y, rightBoundaryPx));
             return;
         }
@@ -247,9 +380,9 @@ export function FloatingActionMenu({
     }, []);
 
     const handleReset = React.useCallback(() => {
+        setDragPosition(null);
         clearStoredPosition();
-        setPosition(defaultPixelPosition(rightBoundaryPx));
-    }, [rightBoundaryPx]);
+    }, []);
 
     const handleItemSelect = React.useCallback((item: FeatureMenuItem) => {
         if (item.disabled) return;
@@ -259,76 +392,6 @@ export function FloatingActionMenu({
             return;
         }
     }, []);
-
-    const renderMenuItems = React.useCallback(
-        (menuItems: FeatureMenuItem[], depth = 0): React.ReactNode =>
-            menuItems.map((item) => {
-                const Icon = item.icon;
-                const description = item.descriptionKey ? renderDescription?.(item.descriptionKey) : null;
-                const hasChildren = Boolean(item.children?.length);
-                const isActionable = Boolean(item.onSelect);
-                const itemBody = (
-                    <>
-                        <span className='bg-primary/5 text-primary/80 dark:bg-primary/10 dark:text-primary group-hover/item:bg-primary group-hover/item:text-primary-foreground flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all duration-200 group-hover/item:scale-105'>
-                            {Icon ? <Icon className='h-4.5 w-4.5' /> : <Sparkles className='h-4.5 w-4.5' />}
-                        </span>
-                        <span className='flex min-w-0 flex-1 flex-col justify-center text-left'>
-                            <span className='text-foreground/90 group-hover/item:text-foreground block truncate text-sm font-semibold transition-colors'>
-                                {renderLabel(item.labelKey)}
-                            </span>
-                            {description && (
-                                <span className='text-muted-foreground/70 group-hover/item:text-muted-foreground mt-0.5 block truncate text-xs font-normal transition-colors'>
-                                    {description}
-                                </span>
-                            )}
-                        </span>
-                        {item.badge !== undefined && (
-                            <span className='bg-primary/10 text-primary rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase'>
-                                {item.badge}
-                            </span>
-                        )}
-                        {hasChildren && (
-                            <ChevronRight
-                                className={cn(
-                                    'text-muted-foreground/60 group-hover/item:text-foreground h-4 w-4 shrink-0 transition-transform',
-                                    flyoutOnLeft ? 'group-hover/item:-translate-x-0.5 rotate-180' : 'group-hover/item:translate-x-0.5'
-                                )}
-                            />
-                        )}
-                    </>
-                );
-
-                return (
-                    <React.Fragment key={item.id}>
-                        {item.separatorBefore && <div className='border-border/60 my-1 border-t' />}
-                        <div className='group/flyout relative'>
-                            <button
-                                type='button'
-                                disabled={item.disabled || !isActionable}
-                                aria-haspopup={hasChildren ? 'menu' : undefined}
-                                className='group/item hover:bg-accent/45 focus:bg-accent/45 flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left outline-none transition-colors disabled:cursor-default disabled:opacity-75'
-                                onClick={() => handleItemSelect(item)}>
-                                {itemBody}
-                            </button>
-                            {hasChildren && (
-                                <div
-                                    role='menu'
-                                    className={cn(
-                                        'border-border/40 bg-popover/95 text-popover-foreground invisible absolute top-0 z-[90] w-[min(18rem,calc(100vw-2rem))] rounded-2xl border p-2 opacity-0 shadow-[0_18px_45px_rgba(0,0,0,0.16)] backdrop-blur-xl transition-[opacity,visibility,transform] duration-150 group-hover/flyout:visible group-hover/flyout:translate-x-0 group-hover/flyout:opacity-100 group-focus-within/flyout:visible group-focus-within/flyout:translate-x-0 group-focus-within/flyout:opacity-100 dark:shadow-[0_18px_45px_rgba(0,0,0,0.32)]',
-                                        flyoutOnLeft
-                                            ? 'right-full mr-2 translate-x-1'
-                                            : 'left-full ml-2 -translate-x-1',
-                                        depth > 0 && 'top-[-0.5rem]'
-                                    )}>
-                                    {renderMenuItems(item.children ?? [], depth + 1)}
-                                </div>
-                            )}
-                        </div>
-                    </React.Fragment>
-                );
-            }),
-        [flyoutOnLeft, handleItemSelect, renderDescription, renderLabel]
-    );
 
     React.useEffect(() => {
         if (!open) return;
@@ -388,7 +451,13 @@ export function FloatingActionMenu({
                         </p>
                     </div>
                     <div className='flex flex-col gap-1 px-2 py-1'>
-                        {renderMenuItems(sortedItems)}
+                        <FloatingActionMenuItems
+                            menuItems={sortedItems}
+                            flyoutOnLeft={flyoutOnLeft}
+                            onItemSelect={handleItemSelect}
+                            renderLabel={renderLabel}
+                            renderDescription={renderDescription}
+                        />
                     </div>
                     <div className='bg-muted/30 flex items-center justify-between rounded-b-2xl px-3.5 py-2.5 transition-colors dark:bg-muted/10'>
                         <span className='text-muted-foreground/50 flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase'>

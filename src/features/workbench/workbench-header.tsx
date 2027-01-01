@@ -4,12 +4,12 @@ import { PromoSlot } from '@/components/promo-slot';
 import { SettingsDialog } from '@/components/settings-dialog';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Heading } from '@/components/ui/heading';
-import type { AppConfig } from '@/lib/config';
+import type { AppConfigPartialUpdate } from '@/lib/config';
 import Image from 'next/image';
 import * as React from 'react';
 
 type WorkbenchHeaderProps = {
-    onConfigChange: (newConfig: Partial<AppConfig>) => void;
+    onConfigChange: (newConfig: AppConfigPartialUpdate) => void;
     settingsOpenTarget: React.ComponentProps<typeof SettingsDialog>['openTarget'];
     promoProfileId?: string | null;
 };

@@ -1,7 +1,8 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import { DEFAULT_APP_LANGUAGE, normalizeAppLanguage } from './language';
 
 export const APP_LANGUAGE_DATA_ATTRIBUTE = 'appLanguage';
-export const APP_LANGUAGE_CONFIG_KEY = 'gpt-image-playground-config';
+export const APP_LANGUAGE_CONFIG_KEY = STORAGE_KEYS.config;
 
 export function getDocumentAppLanguage(): string | null {
     if (typeof document === 'undefined') return null;

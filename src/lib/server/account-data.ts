@@ -4,7 +4,6 @@ import { AccountGatewayError, toAccountGatewayError } from '@/lib/server/account
 import { getActiveAccountIntegration } from '@/lib/server/account-integrations';
 import {
     bindAccountTokenAsDefault,
-    deleteAccountTokenForUser,
     getAccountDefaultTokenCredential,
     provisionDefaultTokenForSession,
     type AccountSessionContext
@@ -105,7 +104,8 @@ function legalDocumentValue(value: unknown): { content: string } {
 }
 
 function tokenDto(token: NewApiToken, defaultTokenId: string | null): AccountTokenDto {
-    const { raw: _raw, ...safe } = token;
+    const { raw, ...safe } = token;
+    void raw;
     return { ...safe, defaultForWorkbench: token.id === defaultTokenId };
 }
 

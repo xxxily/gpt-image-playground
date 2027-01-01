@@ -7,8 +7,9 @@ import type {
     ManagedTaskStatus
 } from '@/lib/managed-task-types';
 import { normalizeShowcaseAttribution } from '@/lib/showcase';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 
-export const MANAGED_TASK_CLIENT_RECORDS_STORAGE_KEY = 'gpt-image-playground-managed-task-records-v1';
+export const MANAGED_TASK_CLIENT_RECORDS_STORAGE_KEY = STORAGE_KEYS.managedTaskRecords;
 
 const MAX_MANAGED_TASK_CLIENT_RECORDS = 200;
 const MAX_PROMPT_PREVIEW_LENGTH = 120;

@@ -447,4 +447,67 @@ describe('account application sessions', () => {
             .get(first.session.sessionId) as { sessionTokenHash: string };
         expect(stored.sessionTokenHash).not.toBe(refreshed.token);
     });
+
+    it('rejects backslash open-redirect nextPath values and non-https OIDC authorization URLs (M4)', async () => {
+        const { integrations, sessions } = await loadModules();
+
+        expect(sessions.normalizeNextPath('/\\evil.com')).toBe('/account');
+        expect(sessions.normalizeNextPath('//evil.com/path')).toBe('/account');
+        expect(sessions.normalizeNextPath('https://evil.com')).toBe('/account');
+        expect(sessions.normalizeNextPath('/account\r\nSet-Cookie: x=1')).toBe('/account');
+        expect(sessions.normalizeNextPath('/account/wallet?tab=1#top')).toBe('/account/wallet?tab=1#top');
+
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+            const url = String(input);
+            if (url.endsWith('/api/status')) {
+                return jsonResponse({
+                    success: true,
+                    data: {
+                        version: 'v1.0.0-rc.21',
+                        system_name: 'OIDC Security Test',
+                        register_enabled: true,
+                        password_login_enabled: true,
+                        oidc_enabled: true,
+                        oidc_client_id: 'oidc-client',
+                        oidc_authorization_endpoint: 'http://insecure-oidc.example.com/authorize'
+                    }
+                });
+            }
+            if (url.endsWith('/api/oauth/state')) {
+                return jsonResponse({
+                    success: true,
+                    data: { flow_token: 'oidc-state-1', expires_at: Math.floor(Date.now() / 1000) + 600 }
+                });
+            }
+            throw new Error(`Unexpected fetch: ${url}`);
+        });
+
+        const integration = await integrations.createAccountIntegrationAdmin(
+            {
+                name: 'OIDC Security',
+                publicBaseUrl: 'https://new-api.example.test',
+                callbackMode: 'headless-bridge',
+                gatewayOrigin: 'https://app.example.test'
+            },
+            owner()
+        );
+        await integrations.activateAccountIntegrationAdmin(
+            integration.id,
+            { confirmName: integration.name, reason: 'Test OIDC HTTPS enforcement' },
+            owner()
+        );
+
+        await expect(
+            sessions.startAccountOAuthLogin({ method: 'oidc', nextPath: '/\\evil.com' }, loginRequest())
+        ).rejects.toMatchObject({ code: 'callback_not_configured' });
+
+        // Verify callback redirect origin prefers configured site origin instead of internal proxy URL.
+        const internalReq = new Request('http://127.0.0.1:3000/oauth/github?state=abc');
+        vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://public.example.test');
+        expect(sessions.resolveAccountOAuthRedirectOrigin(internalReq)).toBe('https://public.example.test');
+        expect(sessions.resolveAccountOAuthRedirectOrigin(internalReq, 'https://gateway.example.test')).toBe(
+            'https://gateway.example.test'
+        );
+        vi.unstubAllEnvs();
+    });
 });

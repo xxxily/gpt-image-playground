@@ -1,18 +1,27 @@
-import { and, count, eq, sql } from 'drizzle-orm';
-import { betterAuth } from 'better-auth';
-import { nextCookies } from 'better-auth/next-js';
-import { drizzleAdapter } from '@better-auth/drizzle-adapter';
-import { hashPassword } from 'better-auth/crypto';
-import { authAccounts, authSessions, authUsers, serverSchema } from '@/lib/server/schema';
-import { ensureServerSchema, getServerDatabase } from '@/lib/server/db';
-import { constantTimeEqual, hashSha256Hex, isValidAdminPassword, sanitizePlainText } from '@/lib/server/security';
 import { recordAuditLog } from '@/lib/server/audit';
+import { ensureServerSchema, getServerDatabase, getSqliteClient } from '@/lib/server/db';
 import {
-    firstHeaderValue,
-    getHeadersPublicOrigin,
+    getConfiguredSiteOrigins,
     getRequestPublicOrigin,
+    isLoopbackOrigin,
     normalizeOrigin
 } from '@/lib/server/request-origin';
+import { authAccounts, authSessions, authUsers, serverSchema } from '@/lib/server/schema';
+import {
+    constantTimeEqual,
+    getRateLimitClientIp,
+    hashSha256Hex,
+    isValidAdminPassword,
+    randomToken,
+    sanitizePlainText
+} from '@/lib/server/security';
+import { drizzleAdapter } from '@better-auth/drizzle-adapter';
+import { betterAuth } from 'better-auth';
+import { hashPassword } from 'better-auth/crypto';
+import { nextCookies } from 'better-auth/next-js';
+import { and, count, eq, sql } from 'drizzle-orm';
+
+const MIN_PRODUCTION_AUTH_SECRET_BYTES = 32;
 
 type AdminUserRecord = {
     id: string;
@@ -44,16 +53,19 @@ type AdminIdentity = {
 };
 
 const adminAuthSingleton = globalThis as typeof globalThis & {
-    __adminAuthByOrigin?: Map<string, AdminAuth>;
+    __adminAuthSingleton?: { cacheKey: string; auth: AdminAuth };
 };
-const MAX_AUTH_ORIGIN_CACHE_SIZE = 20;
 
-function getOriginHost(origin: string): string | null {
-    try {
-        return new URL(origin).host;
-    } catch {
-        return null;
+function getBetterAuthSecret(): string | undefined {
+    const secret = process.env.BETTER_AUTH_SECRET?.trim();
+    if (process.env.NODE_ENV === 'production') {
+        if (!secret || Buffer.byteLength(secret, 'utf8') < MIN_PRODUCTION_AUTH_SECRET_BYTES) {
+            throw new Error(
+                `生产环境必须配置至少 ${MIN_PRODUCTION_AUTH_SECRET_BYTES} 字节的 BETTER_AUTH_SECRET。`
+            );
+        }
     }
+    return secret || undefined;
 }
 
 function getConfiguredAuthFallbackOrigin(): string {
@@ -61,21 +73,19 @@ function getConfiguredAuthFallbackOrigin(): string {
         normalizeOrigin(process.env.AUTH_BASE_URL) ||
         normalizeOrigin(process.env.NEXT_PUBLIC_SITE_URL) ||
         normalizeOrigin(process.env.NEXT_PUBLIC_APP_URL) ||
+        getConfiguredSiteOrigins()[0] ||
         'http://localhost:3000'
     );
 }
 
-function getAuthOrigin(source?: Request | Headers): string {
-    if (source instanceof Request) return getRequestPublicOrigin(source);
-    if (source instanceof Headers) return getHeadersPublicOrigin(source, getConfiguredAuthFallbackOrigin());
-    return getConfiguredAuthFallbackOrigin();
-}
-
-function getTrustedAdminOrigins(authOrigin: string): (request?: Request) => string[] {
-    return (request?: Request) => {
-        const requestOrigin = request ? getRequestPublicOrigin(request) : null;
-        return Array.from(new Set([authOrigin, requestOrigin].filter((origin): origin is string => Boolean(origin))));
-    };
+function getStaticTrustedAdminOrigins(baseOrigin: string): string[] {
+    const configured = getConfiguredSiteOrigins();
+    const origins = new Set<string>([baseOrigin, ...configured]);
+    if (process.env.NODE_ENV !== 'production') {
+        origins.add('http://localhost:3000');
+        origins.add('http://127.0.0.1:3000');
+    }
+    return Array.from(origins);
 }
 
 function getBootstrapSecret(): string {
@@ -111,10 +121,7 @@ async function getOwnerCount(): Promise<number> {
 async function touchLoginAt(userId: string): Promise<void> {
     await ensureServerSchema();
     const db = getServerDatabase();
-    await db
-        .update(authUsers)
-        .set({ lastLoginAt: new Date() })
-        .where(eq(authUsers.id, userId));
+    await db.update(authUsers).set({ lastLoginAt: new Date() }).where(eq(authUsers.id, userId));
 }
 
 async function revokeUserSessions(userId: string): Promise<void> {
@@ -133,17 +140,19 @@ async function setAdminPassword(userId: string, password: string): Promise<void>
         .where(and(eq(authAccounts.userId, userId), eq(authAccounts.providerId, 'credential')));
 }
 
-function createAdminAuth(authOrigin: string): AdminAuth {
+function createAdminAuth(baseOrigin: string, trustedOrigins: string[], secret?: string): AdminAuth {
     return betterAuth({
-        baseURL: authOrigin,
-        trustedOrigins: getTrustedAdminOrigins(authOrigin),
+        ...(secret ? { secret } : {}),
+        baseURL: baseOrigin,
+        trustedOrigins,
         advanced: {
-            trustedProxyHeaders: true
+            trustedProxyHeaders: false
         },
         database: drizzleAdapter(getServerDatabase(), { provider: 'sqlite', schema: serverSchema, usePlural: false }),
         plugins: [nextCookies()],
         emailAndPassword: {
             enabled: true,
+            disableSignUp: true,
             minPasswordLength: 12
         },
         user: {
@@ -177,43 +186,69 @@ function createAdminAuth(authOrigin: string): AdminAuth {
     });
 }
 
+function resolveAuthBaseOrigin(source?: Request | Headers): string {
+    const configuredFallback = getConfiguredAuthFallbackOrigin();
+    const configured = getConfiguredSiteOrigins();
+    if (configured.length > 0) {
+        if (source instanceof Request) {
+            const candidate = getRequestPublicOrigin(source);
+            if (configured.includes(candidate)) return candidate;
+        }
+        return configuredFallback;
+    }
+
+    if (source instanceof Request) {
+        const requestOrigin = normalizeOrigin(source.url);
+        if (requestOrigin && (process.env.NODE_ENV !== 'production' || isLoopbackOrigin(requestOrigin))) {
+            return requestOrigin;
+        }
+    }
+    return configuredFallback;
+}
+
 export async function getAdminAuth(source?: Request | Headers): Promise<AdminAuth> {
     await ensureServerSchema();
-    const authOrigin = getAuthOrigin(source);
-    if (!adminAuthSingleton.__adminAuthByOrigin) {
-        adminAuthSingleton.__adminAuthByOrigin = new Map();
+    const secret = getBetterAuthSecret();
+    const baseOrigin = resolveAuthBaseOrigin(source);
+    const trustedOrigins = getStaticTrustedAdminOrigins(baseOrigin);
+    const cacheKey = `${baseOrigin}|${trustedOrigins.join(',')}|${secret ? hashSha256Hex(secret).slice(0, 16) : 'dev'}`;
+
+    const cached = adminAuthSingleton.__adminAuthSingleton;
+    if (cached && cached.cacheKey === cacheKey) {
+        return cached.auth;
     }
-    const cached = adminAuthSingleton.__adminAuthByOrigin.get(authOrigin);
-    if (cached) return cached;
-    if (adminAuthSingleton.__adminAuthByOrigin.size >= MAX_AUTH_ORIGIN_CACHE_SIZE) {
-        const oldestOrigin = adminAuthSingleton.__adminAuthByOrigin.keys().next().value;
-        if (oldestOrigin) adminAuthSingleton.__adminAuthByOrigin.delete(oldestOrigin);
-    }
-    const auth = createAdminAuth(authOrigin);
-    adminAuthSingleton.__adminAuthByOrigin.set(authOrigin, auth);
+
+    const auth = createAdminAuth(baseOrigin, trustedOrigins, secret);
+    adminAuthSingleton.__adminAuthSingleton = { cacheKey, auth };
     return auth;
 }
 
-function withAuthHostFallback(headers: Headers): Headers {
-    const nextHeaders = new Headers(headers);
-    if (nextHeaders.has('host') || nextHeaders.has('x-forwarded-host')) return nextHeaders;
+export function resetAdminAuthSingletonForTests(): void {
+    delete adminAuthSingleton.__adminAuthSingleton;
+}
 
-    const origin = getHeadersPublicOrigin(nextHeaders, getConfiguredAuthFallbackOrigin());
-    const host = getOriginHost(origin);
-    if (host) {
-        nextHeaders.set('host', host);
-        nextHeaders.set('x-forwarded-host', host);
+function buildInternalAuthHeaders(sourceHeaders: Headers, baseOrigin: string, includeJsonContentType = false): Headers {
+    const nextHeaders = new Headers();
+    const cookie = sourceHeaders.get('cookie');
+    if (cookie) nextHeaders.set('cookie', cookie);
+    const userAgent = sourceHeaders.get('user-agent');
+    if (userAgent) nextHeaders.set('user-agent', userAgent);
+    if (includeJsonContentType) {
+        nextHeaders.set('content-type', 'application/json');
     }
-    if (!nextHeaders.has('x-forwarded-proto')) {
-        const proto = firstHeaderValue(origin.split(':')[0] || '');
-        nextHeaders.set('x-forwarded-proto', proto === 'http' ? 'http' : 'https');
+    nextHeaders.set('origin', baseOrigin);
+    try {
+        nextHeaders.set('host', new URL(baseOrigin).host);
+    } catch {
+        // Ignore invalid fallback origin.
     }
     return nextHeaders;
 }
 
 export async function getAdminSession(headers: Headers): Promise<AdminIdentity | null> {
-    const authHeaders = withAuthHostFallback(headers);
-    const auth = await getAdminAuth(authHeaders);
+    const auth = await getAdminAuth(headers);
+    const baseOrigin = resolveAuthBaseOrigin(headers);
+    const authHeaders = buildInternalAuthHeaders(headers, baseOrigin);
     const result = await auth.api.getSession({ headers: authHeaders });
     const user = result?.user;
     if (!user) return null;
@@ -252,42 +287,82 @@ export async function bootstrapAdminOwner(input: {
     password: string;
     request: Request;
 }): Promise<Response> {
+    if (!isValidAdminPassword(input.password)) {
+        return Response.json({ error: '管理员密码至少需要 12 位。' }, { status: 400 });
+    }
+    const email = input.email.trim().toLowerCase();
+    const name = sanitizePlainText(input.name);
+    if (!email || !name) {
+        return Response.json({ error: '邮箱与名称不能为空。' }, { status: 400 });
+    }
+
+    await ensureServerSchema();
+    const passwordHash = await hashPassword(input.password);
+    const client = getSqliteClient();
+    const userId = randomToken(16);
+    const accountId = randomToken(16);
+    const now = Date.now();
+
+    const createOwnerTx = client.transaction((): { ok: true } | { ok: false; status: number; error: string } => {
+        const ownerRow = client
+            .prepare(`SELECT COUNT(*) AS count FROM "user" WHERE "role" = 'owner';`)
+            .get() as { count: number };
+        if (Number(ownerRow?.count || 0) > 0) {
+            return { ok: false, status: 409, error: '超级管理员已初始化，不能重复创建。' };
+        }
+
+        const existingEmail = client
+            .prepare(`SELECT "id" FROM "user" WHERE LOWER("email") = LOWER(?) LIMIT 1;`)
+            .get(email) as { id: string } | undefined;
+        if (existingEmail) {
+            return { ok: false, status: 409, error: '该邮箱账号已存在。' };
+        }
+
+        client
+            .prepare(
+                `INSERT INTO "user"
+                 ("id", "name", "email", "emailVerified", "createdAt", "updatedAt", "role", "status", "lastLoginAt")
+                 VALUES (?, ?, ?, 1, ?, ?, 'owner', 'active', ?);`
+            )
+            .run(userId, name, email, now, now, now);
+        client
+            .prepare(
+                `INSERT INTO "account"
+                 ("id", "accountId", "providerId", "userId", "password", "createdAt", "updatedAt")
+                 VALUES (?, ?, 'credential', ?, ?, ?, ?);`
+            )
+            .run(accountId, userId, userId, passwordHash, now, now);
+        return { ok: true };
+    });
+
+    const outcome = createOwnerTx.immediate();
+    if (!outcome.ok) {
+        return Response.json({ error: outcome.error }, { status: outcome.status });
+    }
+
+    await recordAuditLog({
+        actorUserId: userId,
+        actorType: 'user',
+        action: 'bootstrap_owner_create',
+        targetType: 'user',
+        targetId: userId,
+        ip: getRateLimitClientIp(input.request),
+        userAgent: input.request.headers.get('user-agent'),
+        metadata: { email: sanitizePlainText(email) }
+    });
+
     const auth = await getAdminAuth(input.request);
-    const request = new Request(new URL('/api/auth/sign-up/email', input.request.url), {
+    const baseOrigin = resolveAuthBaseOrigin(input.request);
+    const signInRequest = new Request(new URL('/api/auth/sign-in/email', baseOrigin), {
         method: 'POST',
-        headers: input.request.headers,
+        headers: buildInternalAuthHeaders(input.request.headers, baseOrigin, true),
         body: JSON.stringify({
-            email: input.email,
-            name: input.name,
-            password: input.password
+            email,
+            password: input.password,
+            rememberMe: true
         })
     });
-    const response = await auth.handler(request);
-    const payload = await response.clone().json().catch(() => null);
-    const userId = payload?.user?.id;
-    if (userId) {
-        await ensureServerSchema();
-        const db = getServerDatabase();
-        await db
-            .update(authUsers)
-            .set({
-                role: 'owner',
-                status: 'active',
-                lastLoginAt: new Date()
-            })
-            .where(eq(authUsers.id, userId));
-        await recordAuditLog({
-            actorUserId: userId,
-            actorType: 'user',
-            action: 'bootstrap_owner_create',
-            targetType: 'user',
-            targetId: userId,
-            ip: input.request.headers.get('x-forwarded-for'),
-            userAgent: input.request.headers.get('user-agent'),
-            metadata: { email: sanitizePlainText(input.email) }
-        });
-    }
-    return response;
+    return auth.handler(signInRequest);
 }
 
 export async function resetAdminPassword(input: {
@@ -322,7 +397,7 @@ export async function resetAdminPassword(input: {
         action: 'bootstrap_owner_reset_password',
         targetType: 'user',
         targetId: user.id,
-        ip: input.request.headers.get('x-forwarded-for'),
+        ip: getRateLimitClientIp(input.request),
         userAgent: input.request.headers.get('user-agent'),
         metadata: { email: sanitizePlainText(input.email) }
     });
@@ -343,11 +418,12 @@ export async function loginAdmin(input: {
     }
 
     const auth = await getAdminAuth(input.request);
-    const request = new Request(new URL('/api/auth/sign-in/email', input.request.url), {
+    const baseOrigin = resolveAuthBaseOrigin(input.request);
+    const request = new Request(new URL('/api/auth/sign-in/email', baseOrigin), {
         method: 'POST',
-        headers: input.request.headers,
+        headers: buildInternalAuthHeaders(input.request.headers, baseOrigin, true),
         body: JSON.stringify({
-            email: input.email,
+            email: user.email,
             password: input.password,
             rememberMe: true
         })
@@ -360,11 +436,11 @@ export async function loginAdmin(input: {
             actorUserId: payload.user.id,
             actorType: 'user',
             action: 'admin_login',
-            targetType: 'session',
-            targetId: payload.token || payload.user.id,
-            ip: input.request.headers.get('x-forwarded-for'),
+            targetType: 'user',
+            targetId: payload.user.id,
+            ip: getRateLimitClientIp(input.request),
             userAgent: input.request.headers.get('user-agent'),
-            metadata: { email: sanitizePlainText(input.email) }
+            metadata: { email: sanitizePlainText(user.email) }
         });
     }
     return response;
@@ -372,9 +448,10 @@ export async function loginAdmin(input: {
 
 export async function logoutAdmin(request: Request): Promise<Response> {
     const auth = await getAdminAuth(request);
-    const logoutRequest = new Request(new URL('/api/auth/sign-out', request.url), {
+    const baseOrigin = resolveAuthBaseOrigin(request);
+    const logoutRequest = new Request(new URL('/api/auth/sign-out', baseOrigin), {
         method: 'POST',
-        headers: request.headers
+        headers: buildInternalAuthHeaders(request.headers, baseOrigin)
     });
     return auth.handler(logoutRequest);
 }

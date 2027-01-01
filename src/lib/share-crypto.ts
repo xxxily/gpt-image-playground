@@ -8,6 +8,7 @@ const HEADER_BYTES = 1 + 4 + SALT_BYTES + IV_BYTES;
 const MIN_CIPHERTEXT_BYTES = 16;
 const DEFAULT_PBKDF2_ITERATIONS = 600_000;
 const MIN_PBKDF2_ITERATIONS = 1_000;
+export const MAX_PBKDF2_ITERATIONS = 2_000_000;
 const RANDOM_PASSWORD_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 
 export const SHARE_PASSWORD_MIN_LENGTH = 8;
@@ -47,7 +48,7 @@ function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 
 function getIterations(options?: ShareCryptoOptions): number {
     const iterations = options?.iterations ?? DEFAULT_PBKDF2_ITERATIONS;
-    if (!Number.isInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS) {
+    if (!Number.isInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS || iterations > MAX_PBKDF2_ITERATIONS) {
         throw new Error('加密迭代次数配置无效。');
     }
     return iterations;
@@ -195,7 +196,7 @@ function unpackEncryptedPayload(payload: string): {
     }
 
     const iterations = view.getUint32(1, false);
-    if (!Number.isInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS) {
+    if (!Number.isInteger(iterations) || iterations < MIN_PBKDF2_ITERATIONS || iterations > MAX_PBKDF2_ITERATIONS) {
         throw new Error('加密分享链接格式无效。');
     }
 

@@ -6,7 +6,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: NextRequest, { params }: Params) {
     try {
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const { id } = await params;
         const catalog = await previewShowcaseTopicAdmin(id);
         if (!catalog) return NextResponse.json({ error: '专题不存在。' }, { status: 404 });

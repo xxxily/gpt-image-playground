@@ -1,3 +1,6 @@
+'use client';
+
+import { useAppLanguage } from '@/components/app-language-provider';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -44,6 +47,7 @@ export function BatchDeleteDialogs({
     onPendingVisionTextBatchDeleteIdsChange,
     onConfirmVisionTextBatchDelete
 }: BatchDeleteDialogsProps) {
+    const { t } = useAppLanguage();
     const closeBatchDeleteDialog = () => {
         onPendingBatchDeleteChange(0);
         onBatchDeleteRemoteWithLocalChange(false);
@@ -58,9 +62,9 @@ export function BatchDeleteDialogs({
                 }}>
                 <DialogContent className='border-border bg-background text-foreground sm:max-w-md'>
                     <DialogHeader>
-                        <DialogTitle>确认批量删除</DialogTitle>
+                        <DialogTitle>{t('workbench.dialogs.batchDelete.title')}</DialogTitle>
                         <DialogDescription className='pt-2'>
-                            确定要删除选中的 {pendingBatchDelete} 个条目吗？将移除相关图片。此操作不可撤销。
+                            {t('workbench.dialogs.batchDelete.description', { count: pendingBatchDelete })}
                         </DialogDescription>
                     </DialogHeader>
                     {showRemoteDeleteOption && (
@@ -74,18 +78,18 @@ export function BatchDeleteDialogs({
                             <label
                                 htmlFor='batch-delete-remote'
                                 className='text-muted-foreground cursor-pointer text-sm leading-5'>
-                                同时删除远端图片
+                                {t('workbench.dialogs.batchDelete.deleteRemote')}
                             </label>
                         </div>
                     )}
                     <DialogFooter className='gap-2 sm:justify-end'>
                         <DialogClose asChild>
                             <Button variant='outline' onClick={closeBatchDeleteDialog}>
-                                取消
+                                {t('common.cancel')}
                             </Button>
                         </DialogClose>
                         <Button variant='destructive' onClick={onConfirmBatchDelete}>
-                            删除
+                            {t('common.delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -97,10 +101,11 @@ export function BatchDeleteDialogs({
                 }}>
                 <DialogContent className='border-border bg-background text-foreground sm:max-w-md'>
                     <DialogHeader>
-                        <DialogTitle>确认删除图生文历史</DialogTitle>
+                        <DialogTitle>{t('workbench.dialogs.visionTextDelete.title')}</DialogTitle>
                         <DialogDescription className='pt-2'>
-                            确定要删除此图生文历史吗？将移除{' '}
-                            {visionTextItemToDeleteConfirm?.sourceImages.length ?? 0} 张源图。此操作不可撤销。
+                            {t('workbench.dialogs.visionTextDelete.description', {
+                                count: visionTextItemToDeleteConfirm?.sourceImages.length ?? 0
+                            })}
                         </DialogDescription>
                     </DialogHeader>
                     <div className='flex items-center space-x-2 py-2'>
@@ -112,7 +117,7 @@ export function BatchDeleteDialogs({
                         <label
                             htmlFor='dont-ask-vision-text-delete'
                             className='text-muted-foreground text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-70'>
-                            不再询问
+                            {t('workbench.dialogs.visionTextDelete.skipConfirm')}
                         </label>
                     </div>
                     <DialogFooter className='gap-2 sm:justify-end'>
@@ -122,15 +127,14 @@ export function BatchDeleteDialogs({
                             size='sm'
                             onClick={onCancelVisionTextDeletion}
                             className='border-border text-muted-foreground hover:bg-accent hover:text-foreground'>
-                            取消
+                            {t('common.cancel')}
                         </Button>
                         <Button
                             type='button'
                             variant='destructive'
                             size='sm'
-                            onClick={onConfirmVisionTextDeletion}
-                            className='bg-red-600 text-white hover:bg-red-500'>
-                            删除
+                            onClick={onConfirmVisionTextDeletion}>
+                            {t('common.delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
@@ -142,9 +146,11 @@ export function BatchDeleteDialogs({
                 }}>
                 <DialogContent className='border-border bg-background text-foreground sm:max-w-md'>
                     <DialogHeader>
-                        <DialogTitle>确认批量删除图生文历史</DialogTitle>
+                        <DialogTitle>{t('workbench.dialogs.visionTextBatchDelete.title')}</DialogTitle>
                         <DialogDescription className='pt-2'>
-                            确定要删除选中的 {pendingVisionTextBatchDeleteIds.length} 条图生文历史吗？此操作不可撤销。
+                            {t('workbench.dialogs.visionTextBatchDelete.description', {
+                                count: pendingVisionTextBatchDeleteIds.length
+                            })}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className='gap-2 sm:justify-end'>
@@ -153,11 +159,11 @@ export function BatchDeleteDialogs({
                                 type='button'
                                 variant='outline'
                                 onClick={() => onPendingVisionTextBatchDeleteIdsChange([])}>
-                                取消
+                                {t('common.cancel')}
                             </Button>
                         </DialogClose>
                         <Button type='button' variant='destructive' onClick={onConfirmVisionTextBatchDelete}>
-                            删除
+                            {t('common.delete')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

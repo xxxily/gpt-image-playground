@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { VideoAdapterError } from './adapter';
 import {
+    SUPPORTED_VIDEO_PROTOCOLS,
     bootstrapVideoAdapters,
     getBootstrappedVideoAdapters,
     isVideoAdapterBootstrapped,
@@ -15,32 +15,33 @@ afterEach(() => {
 });
 
 describe('bootstrapVideoAdapters', () => {
-    it('registers all 13 video adapters', () => {
+    it('registers only the two real v3 video adapters', () => {
         bootstrapVideoAdapters();
         expect(isVideoAdapterBootstrapped()).toBe(true);
-        expect(getBootstrappedVideoAdapters()).toHaveLength(13);
+        expect(SUPPORTED_VIDEO_PROTOCOLS).toEqual(['dashscope-video-generation', 'openai-videos']);
+        expect(getBootstrappedVideoAdapters()).toHaveLength(2);
     });
 
     it('is idempotent', () => {
         bootstrapVideoAdapters();
         bootstrapVideoAdapters();
         bootstrapVideoAdapters();
-        expect(getBootstrappedVideoAdapters()).toHaveLength(13);
+        expect(getBootstrappedVideoAdapters()).toHaveLength(2);
     });
 
-    it('registers the two reference adapters by protocol', () => {
+    it('registers dashscope-video-generation and generic openai-videos adapters', () => {
         bootstrapVideoAdapters();
-        const sora = getVideoAdapter('openai-videos');
+        const openAIVideos = getVideoAdapter('openai-videos');
         const wan = getVideoAdapter('dashscope-video-generation');
-        expect(sora).not.toBeNull();
+        expect(openAIVideos).not.toBeNull();
         expect(wan).not.toBeNull();
-        expect(sora?.displayName).toBe('OpenAI Sora');
+        expect(openAIVideos?.displayName).toBe('OpenAI-Compatible Videos (/v1/videos)');
         expect(wan?.displayName).toBe('Aliyun Wan (DashScope)');
     });
 
-    it('registers all 11 placeholder protocols', () => {
+    it('does not register removed placeholder protocols', () => {
         bootstrapVideoAdapters();
-        const placeholders = [
+        const removedPlaceholders = [
             'gemini-generate-videos',
             'vertex-ai-veo',
             'runway-api-v1',
@@ -53,50 +54,8 @@ describe('bootstrapVideoAdapters', () => {
             'fal-model-api',
             'xai-imagine-video'
         ] as const;
-        for (const protocol of placeholders) {
-            const adapter = getVideoAdapter(protocol);
-            expect(adapter).not.toBeNull();
-            expect(adapter?.protocol).toBe(protocol);
+        for (const protocol of removedPlaceholders) {
+            expect(getVideoAdapter(protocol as never)).toBeNull();
         }
-    });
-
-    it('placeholder adapters throw VideoAdapterError when invoked', async () => {
-        bootstrapVideoAdapters();
-        const runway = getVideoAdapter('runway-api-v1');
-        expect(runway).not.toBeNull();
-        await expect(
-            runway!.submit(
-                {
-                    endpoint: {
-                        id: 'r',
-                        provider: 'runway',
-                        name: 'Runway',
-                        apiKey: 'k',
-                        apiBaseUrl: 'https://api.dev.runwayml.com',
-                        protocol: 'runway-api-v1',
-                        enabled: true
-                    },
-                    catalogEntry: {
-                        id: 'r::gen4',
-                        rawModelId: 'gen4_turbo',
-                        providerEndpointId: 'r',
-                        provider: 'runway',
-                        label: 'Gen 4 Turbo',
-                        source: 'remote',
-                        enabled: true,
-                        capabilities: {
-                            tasks: ['video.generate'],
-                            inputModalities: ['text'],
-                            outputModalities: ['video']
-                        }
-                    },
-                    taskMode: 'text-to-video',
-                    prompt: 'test',
-                    parameters: {},
-                    sourceImages: []
-                },
-                async () => new Response('')
-            )
-        ).rejects.toBeInstanceOf(VideoAdapterError);
     });
 });

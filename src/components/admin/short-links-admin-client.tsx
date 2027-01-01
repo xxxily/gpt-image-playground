@@ -216,7 +216,7 @@ function shortUrlForCode(code: string): string {
 
 function StatusPill({ status }: { status: ShortLinkStatus }) {
     const { t } = useAppLanguage();
-    const label = status === 'active' ? t('phase4b.enable') : status === 'disabled' ? t('phase4b.disable') : t('phase4b.deleted');
+    const label = status === 'active' ? t('admin.common.enable') : status === 'disabled' ? t('admin.common.disable') : t('admin.shortLinks.deleted');
     return (
         <span
             className={cn(
@@ -235,12 +235,12 @@ function StatusPill({ status }: { status: ShortLinkStatus }) {
 function TargetFlags({ link }: { link: AdminShortLink }) {
     const { t } = useAppLanguage();
     const flags: string[] = [];
-    if (link.targetSummary?.encryptedShare) flags.push(t('phase4b.encryptedShare'));
-    if (link.targetSummary?.hasApiKey) flags.push(t('phase4b.containsApiKey'));
-    if (link.targetSummary?.hasSyncConfig) flags.push(t('phase4b.containsSyncConfig'));
-    if (link.targetSummary?.hasInlinePassword) flags.push(t('phase4b.containsHashKey'));
-    if (link.targetSummary?.hasAutostart) flags.push(t('phase4b.autoGenerateFlag'));
-    if (flags.length === 0) flags.push(t('phase4b.normalShare'));
+    if (link.targetSummary?.encryptedShare) flags.push(t('admin.shortLinks.encryptedShare'));
+    if (link.targetSummary?.hasApiKey) flags.push(t('admin.shortLinks.containsApiKey'));
+    if (link.targetSummary?.hasSyncConfig) flags.push(t('admin.shortLinks.containsSyncConfig'));
+    if (link.targetSummary?.hasInlinePassword) flags.push(t('admin.shortLinks.containsHashKey'));
+    if (link.targetSummary?.hasAutostart) flags.push(t('common.autoGenerateFlag'));
+    if (flags.length === 0) flags.push(t('admin.shortLinks.normalShare'));
     return (
         <div className='flex flex-wrap gap-1'>
             {flags.map((flag) => (
@@ -260,19 +260,40 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
     const [settingsDraft, setSettingsDraft] = React.useState(() => buildSettingsDraft(initialSettings));
     const [selectedId, setSelectedId] = React.useState(initialLinks[0]?.id || '');
     const selectedLink = links.find((link) => link.id === selectedId) || links[0] || null;
-    const [linkDraft, setLinkDraft] = React.useState<LinkDraft | null>(() =>
-        selectedLink ? buildLinkDraft(selectedLink) : null
+    const baseLinkDraft = React.useMemo(
+        () => (selectedLink ? buildLinkDraft(selectedLink) : null),
+        [selectedLink]
     );
-    const [stats, setStats] = React.useState<AdminShortLinkStats | null>(null);
+    const [linkDraftState, setLinkDraftState] = React.useState<{
+        link: AdminShortLink | null;
+        draft: LinkDraft | null;
+    } | null>(null);
+    const linkDraft = linkDraftState && linkDraftState.link === selectedLink ? linkDraftState.draft : baseLinkDraft;
+    const setLinkDraft = React.useCallback(
+        (updater: LinkDraft | null | ((current: LinkDraft | null) => LinkDraft | null)) => {
+            setLinkDraftState((previous) => {
+                const current = previous && previous.link === selectedLink ? previous.draft : baseLinkDraft;
+                const next = typeof updater === 'function' ? updater(current) : updater;
+                return { link: selectedLink, draft: next };
+            });
+        },
+        [baseLinkDraft, selectedLink]
+    );
+    const [statsState, setStatsState] = React.useState<{
+        link: AdminShortLink | null;
+        stats: AdminShortLinkStats | null;
+    } | null>(null);
+    const stats = statsState && statsState.link === selectedLink ? statsState.stats : null;
+    const setStats = React.useCallback(
+        (nextStats: AdminShortLinkStats | null) => {
+            setStatsState({ link: selectedLink, stats: nextStats });
+        },
+        [selectedLink]
+    );
     const [busyKey, setBusyKey] = React.useState('');
     const [error, setError] = React.useState('');
     const [copiedCode, setCopiedCode] = React.useState('');
     const [pendingDelete, setPendingDelete] = React.useState<AdminShortLink | null>(null);
-
-    React.useEffect(() => {
-        setLinkDraft(selectedLink ? buildLinkDraft(selectedLink) : null);
-        setStats(null);
-    }, [selectedLink]);
 
     const reload = React.useCallback(async () => {
         setBusyKey('reload');
@@ -287,7 +308,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
             setSettingsDraft(buildSettingsDraft(settingsPayload.settings));
             if (!selectedId && linkPayload.links[0]) setSelectedId(linkPayload.links[0].id);
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.refreshFailed'));
+            setError(err instanceof Error ? err.message : t('admin.common.refreshFailed'));
         } finally {
             setBusyKey('');
         }
@@ -328,9 +349,9 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
             });
             setSettings(payload.settings);
             setSettingsDraft(buildSettingsDraft(payload.settings));
-            addNotice(t('phase4b.shortLinkSettingsSaved'), 'success');
+            addNotice(t('admin.shortLinks.shortLinkSettingsSaved'), 'success');
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.saveSettingsFailed'));
+            setError(err instanceof Error ? err.message : t('admin.shortLinks.saveSettingsFailed'));
         } finally {
             setBusyKey('');
         }
@@ -353,9 +374,9 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                 })
             });
             await reload();
-            addNotice(t('phase4b.shortLinkUpdated'), 'success');
+            addNotice(t('admin.shortLinks.shortLinkUpdated'), 'success');
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.updateShortLinkFailed'));
+            setError(err instanceof Error ? err.message : t('admin.shortLinks.updateShortLinkFailed'));
         } finally {
             setBusyKey('');
         }
@@ -368,7 +389,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
             const payload = await requestJson<{ stats: AdminShortLinkStats }>(`/api/admin/short-links/${linkId}/stats`);
             setStats(payload.stats);
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.readStatsFailed'));
+            setError(err instanceof Error ? err.message : t('admin.shortLinks.readStatsFailed'));
         } finally {
             setBusyKey('');
         }
@@ -382,9 +403,9 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
             await requestJson(`/api/admin/short-links/${pendingDelete.id}`, { method: 'DELETE' });
             setPendingDelete(null);
             await reload();
-            addNotice(t('phase4b.shortLinkDeleted'), 'success');
+            addNotice(t('admin.shortLinks.shortLinkDeleted'), 'success');
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.deleteShortLinkFailed'));
+            setError(err instanceof Error ? err.message : t('admin.shortLinks.deleteShortLinkFailed'));
         } finally {
             setBusyKey('');
         }
@@ -395,10 +416,10 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
             <div className='flex flex-wrap items-start justify-between gap-3'>
                 <div>
                     <Heading level={1} size='section'>
-                        <LocalizedMessage id='phase4b.shortLinkManagement' />
+                        <LocalizedMessage id='admin.shortLinks.shortLinkManagement' />
                     </Heading>
                     <p className='text-muted-foreground mt-1 text-sm'>
-                        <LocalizedMessage id='phase4b.manageShareShortLinksRecommendationBindingsAndVisit' />
+                        <LocalizedMessage id='admin.shortLinks.manageShareShortLinksRecommendationBindingsAndVisit' />
                     </p>
                 </div>
                 <Button type='button' variant='outline' onClick={reload} disabled={busyKey === 'reload'}>
@@ -421,16 +442,16 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                 <CardHeader>
                     <CardTitle className='flex items-center gap-2'>
                         <Settings2 className='size-4' />
-                        <LocalizedMessage id='phase4b.shortLinkSettings' />
+                        <LocalizedMessage id='admin.shortLinks.shortLinkSettings' />
                     </CardTitle>
                     <CardDescription>
-                        <LocalizedMessage id='phase4b.currentStatus' />
-                        {settings.enabled ? t('phase4b.on') : t('phase4b.off')}
-                        <LocalizedMessage id='phase4b.creationMode' />
+                        <LocalizedMessage id='admin.shortLinks.currentStatus' />
+                        {settings.enabled ? t('common.on') : t('admin.common.off')}
+                        <LocalizedMessage id='admin.shortLinks.creationMode' />
                         {settings.creationMode}
                         {settings.passphraseConfigured
-                            ? t('phase4b.creationPassphraseConfiguredSuffix')
-                            : t('phase4b.creationPassphraseMissingSuffix')}
+                            ? t('admin.shortLinks.creationPassphraseConfiguredSuffix')
+                            : t('admin.shortLinks.creationPassphraseMissingSuffix')}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -443,11 +464,11 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                     setSettingsDraft((draft) => ({ ...draft, enabled: event.target.checked }))
                                 }
                             />
-                            <LocalizedMessage id='phase4b.enableShortLinks' />
+                            <LocalizedMessage id='admin.shortLinks.enableShortLinks' />
                         </label>
                         <div className='space-y-2'>
                             <Label>
-                                <LocalizedMessage id='phase4b.creationMode.65edcb' />
+                                <LocalizedMessage id='admin.shortLinks.creationModeHeading' />
                             </Label>
                             <select
                                 value={settingsDraft.creationMode}
@@ -459,22 +480,22 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 }
                                 className='border-input bg-background h-10 w-full rounded-md border px-3 text-sm'>
                                 <option value='disabled'>
-                                    <LocalizedMessage id='phase4b.disableCreation' />
+                                    <LocalizedMessage id='admin.shortLinks.disableCreation' />
                                 </option>
                                 <option value='admin'>
-                                    <LocalizedMessage id='phase4b.adminsOnly' />
+                                    <LocalizedMessage id='admin.shortLinks.adminsOnly' />
                                 </option>
                                 <option value='passphrase'>
-                                    <LocalizedMessage id='phase4b.adminsPassphrase' />
+                                    <LocalizedMessage id='admin.shortLinks.adminsPassphrase' />
                                 </option>
                                 <option value='public'>
-                                    <LocalizedMessage id='phase4b.publicCreation' />
+                                    <LocalizedMessage id='admin.shortLinks.publicCreation' />
                                 </option>
                             </select>
                         </div>
                         <div className='space-y-2'>
                             <Label>
-                                <LocalizedMessage id='phase4b.newCreationPassphrase' />
+                                <LocalizedMessage id='admin.shortLinks.newCreationPassphrase' />
                             </Label>
                             <PasswordInput
                                 value={settingsDraft.passphrase}
@@ -483,14 +504,14 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 }
                                 placeholder={
                                     settings.passphraseConfigured
-                                        ? t('phase4b.leaveEmptyToKeepExisting')
-                                        : t('phase4b.setAtLeastOnePassphrase')
+                                        ? t('admin.shortLinks.leaveEmptyToKeepExisting')
+                                        : t('admin.shortLinks.setAtLeastOnePassphrase')
                                 }
                             />
                         </div>
                         <div className='space-y-2'>
                             <Label>
-                                <LocalizedMessage id='phase4b.shortCodeLength' />
+                                <LocalizedMessage id='admin.shortLinks.shortCodeLength' />
                             </Label>
                             <Input
                                 value={settingsDraft.codeLength}
@@ -502,7 +523,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                         </div>
                         <div className='space-y-2'>
                             <Label>
-                                <LocalizedMessage id='phase4b.defaultExpiryDays0ForUnlimited' />
+                                <LocalizedMessage id='admin.shortLinks.defaultExpiryDays0ForUnlimited' />
                             </Label>
                             <Input
                                 value={settingsDraft.defaultExpiresInDays}
@@ -517,7 +538,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                         </div>
                         <div className='space-y-2'>
                             <Label>
-                                <LocalizedMessage id='phase4b.maximumTargetUrlLength' />
+                                <LocalizedMessage id='admin.shortLinks.maximumTargetUrlLength' />
                             </Label>
                             <Input
                                 value={settingsDraft.maxTargetUrlLength}
@@ -529,7 +550,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                         </div>
                         <div className='space-y-2'>
                             <Label>
-                                <LocalizedMessage id='phase4b.visitDetailRetentionDays' />
+                                <LocalizedMessage id='admin.shortLinks.visitDetailRetentionDays' />
                             </Label>
                             <Input
                                 value={settingsDraft.visitRetentionDays}
@@ -551,19 +572,19 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                         }))
                                     }
                                 />
-                                <LocalizedMessage id='phase4b.allowPlaintextSensitiveParams' />
+                                <LocalizedMessage id='admin.shortLinks.allowPlaintextSensitiveParams' />
                             </label>
                             <label className='flex items-center gap-2'>
                                 <input type='checkbox' checked disabled aria-describedby='short-link-inline-key-note' />
-                                <LocalizedMessage id='phase4b.allowSavingKey' />
+                                <LocalizedMessage id='admin.shortLinks.allowSavingKey' />
                             </label>
                             <p id='short-link-inline-key-note' className='text-muted-foreground text-xs'>
-                                <LocalizedMessage id='phase4b.encryptedShareKeyDecryptionPasswordsAreNowAllowed' />
+                                <LocalizedMessage id='admin.shortLinks.encryptedShareKeyDecryptionPasswordsAreNowAllowed' />
                             </p>
                         </div>
                         <div className='space-y-2 lg:col-span-3'>
                             <Label>
-                                <LocalizedMessage id='phase4b.allowedOriginsOneOriginPerLine' />
+                                <LocalizedMessage id='admin.shortLinks.allowedOriginsOneOriginPerLine' />
                             </Label>
                             <Textarea
                                 value={settingsDraft.allowedOrigins}
@@ -581,7 +602,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 ) : (
                                     <Save className='mr-2 size-4' />
                                 )}
-                                <LocalizedMessage id='phase4b.saveSettings' />
+                                <LocalizedMessage id='admin.shortLinks.saveSettings' />
                             </Button>
                         </div>
                     </form>
@@ -592,16 +613,16 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                 <Card>
                     <CardHeader>
                         <CardTitle>
-                            <LocalizedMessage id='phase4b.shortLinkList' />
+                            <LocalizedMessage id='admin.shortLinks.shortLinkList' />
                         </CardTitle>
                         <CardDescription>
-                            {links.length} <LocalizedMessage id='phase4b.shortLinks' />
+                            {links.length} <LocalizedMessage id='admin.shortLinks.shortLinks' />
                         </CardDescription>
                     </CardHeader>
                     <CardContent className='space-y-3'>
                         {links.length === 0 && (
                             <div className='text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm'>
-                                <LocalizedMessage id='phase4b.noShortLinksYetLinksCreatedFromThe' />
+                                <LocalizedMessage id='admin.shortLinks.noShortLinksYetLinksCreatedFromThe' />
                             </div>
                         )}
                         {links.map((link) => (
@@ -620,7 +641,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                         <StatusPill status={link.status} />
                                     </div>
                                     <span className='text-muted-foreground text-xs'>
-                                        {formatDateTime(link.createdAt, t('phase4b.none'))}
+                                        {formatDateTime(link.createdAt, t('admin.common.none'))}
                                     </span>
                                 </div>
                                 <p className='text-muted-foreground mt-2 truncate font-mono text-xs'>
@@ -629,8 +650,8 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 <div className='mt-3 flex flex-wrap items-center justify-between gap-2'>
                                     <TargetFlags link={link} />
                                     <span className='text-muted-foreground text-xs'>
-                                        {link.visitCount} <LocalizedMessage id='phase4b.visits' />{' '}
-                                        {link.uniqueVisitorCount} <LocalizedMessage id='phase4b.uniqueVisitors' />
+                                        {link.visitCount} <LocalizedMessage id='admin.shortLinks.visits' />{' '}
+                                        {link.uniqueVisitorCount} <LocalizedMessage id='admin.shortLinks.uniqueVisitors' />
                                     </span>
                                 </div>
                             </button>
@@ -641,16 +662,16 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                 <Card>
                     <CardHeader>
                         <CardTitle>
-                            <LocalizedMessage id='phase4b.shortLinkDetails' />
+                            <LocalizedMessage id='admin.shortLinks.shortLinkDetails' />
                         </CardTitle>
                         <CardDescription>
-                            {selectedLink ? `/${selectedLink.code}` : t('phase4b.selectShortLinkForDetails')}
+                            {selectedLink ? `/${selectedLink.code}` : t('admin.shortLinks.selectShortLinkForDetails')}
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
                         {!selectedLink || !linkDraft ? (
                             <div className='text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm'>
-                                <LocalizedMessage id='phase4b.noManageableShortLinksYet' />
+                                <LocalizedMessage id='admin.shortLinks.noManageableShortLinksYet' />
                             </div>
                         ) : (
                             <div className='space-y-4'>
@@ -672,7 +693,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                     <Button type='button' variant='outline' size='sm' asChild>
                                         <a href={shortUrlForCode(selectedLink.code)} target='_blank' rel='noreferrer'>
                                             <ExternalLink className='mr-2 size-4' />
-                                            <LocalizedMessage id='phase4b.open' />
+                                            <LocalizedMessage id='admin.shortLinks.open' />
                                         </a>
                                     </Button>
                                     <Button
@@ -685,13 +706,13 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                         ) : (
                                             <BarChart3 className='mr-2 size-4' />
                                         )}
-                                        <LocalizedMessage id='phase4b.refreshStats' />
+                                        <LocalizedMessage id='admin.shortLinks.refreshStats' />
                                     </Button>
                                 </div>
 
                                 <div className='rounded-xl border p-3'>
                                     <p className='text-muted-foreground mb-1 text-xs'>
-                                        <LocalizedMessage id='phase4b.targetUrlRedacted' />
+                                        <LocalizedMessage id='admin.shortLinks.targetUrlRedacted' />
                                     </p>
                                     <p className='font-mono text-xs break-all'>{selectedLink.targetPreview}</p>
                                 </div>
@@ -720,13 +741,13 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                                 <LocalizedMessage id='admin.publicActions.deactivate' />
                                             </option>
                                             <option value='deleted'>
-                                                <LocalizedMessage id='phase4b.deleted' />
+                                                <LocalizedMessage id='admin.shortLinks.deleted' />
                                             </option>
                                         </select>
                                     </div>
                                     <div className='space-y-2'>
                                         <Label>
-                                            <LocalizedMessage id='phase4b.expiryTime' />
+                                            <LocalizedMessage id='admin.shortLinks.expiryTime' />
                                         </Label>
                                         <Input
                                             type='datetime-local'
@@ -740,7 +761,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                     </div>
                                     <div className='space-y-2'>
                                         <Label>
-                                            <LocalizedMessage id='phase4b.maximumVisits' />
+                                            <LocalizedMessage id='admin.shortLinks.maximumVisits' />
                                         </Label>
                                         <Input
                                             value={linkDraft.maxVisits}
@@ -755,7 +776,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                     </div>
                                     <div className='space-y-2'>
                                         <Label>
-                                            <LocalizedMessage id='phase4b.recommendationStrategy' />
+                                            <LocalizedMessage id='admin.shortLinks.recommendationStrategy' />
                                         </Label>
                                         <select
                                             value={linkDraft.promoMode}
@@ -770,13 +791,13 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                             }
                                             className='border-input bg-background h-10 w-full rounded-md border px-3 text-sm'>
                                             <option value='inherit'>
-                                                <LocalizedMessage id='phase4b.inheritLongLink' />
+                                                <LocalizedMessage id='admin.shortLinks.inheritLongLink' />
                                             </option>
                                             <option value='none'>
-                                                <LocalizedMessage id='phase4b.doNotShowShareRecommendations' />
+                                                <LocalizedMessage id='admin.shortLinks.doNotShowShareRecommendations' />
                                             </option>
                                             <option value='override'>
-                                                <LocalizedMessage id='phase4b.bindASpecificProfile' />
+                                                <LocalizedMessage id='admin.shortLinks.bindASpecificProfile' />
                                             </option>
                                         </select>
                                     </div>
@@ -785,7 +806,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 {linkDraft.promoMode === 'override' && (
                                     <div className='space-y-2'>
                                         <Label>
-                                            <LocalizedMessage id='phase4b.shareProfile' />
+                                            <LocalizedMessage id='admin.common.shareProfile' />
                                         </Label>
                                         <select
                                             value={linkDraft.promoProfileId}
@@ -796,7 +817,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                             }
                                             className='border-input bg-background h-10 w-full rounded-md border px-3 text-sm'>
                                             <option value=''>
-                                                <LocalizedMessage id='phase4b.selectProfile' />
+                                                <LocalizedMessage id='admin.shortLinks.selectProfile' />
                                             </option>
                                             {profiles.map((profile) => (
                                                 <option key={profile.id} value={profile.id}>
@@ -823,7 +844,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 <div className='grid gap-3 text-sm sm:grid-cols-2'>
                                     <div className='rounded-xl border p-3'>
                                         <p className='text-muted-foreground text-xs'>
-                                            <LocalizedMessage id='phase4b.visits.7f5641' />
+                                            <LocalizedMessage id='admin.shortLinks.visitsBadge' />
                                         </p>
                                         <p className='mt-1 text-2xl font-semibold'>
                                             {stats?.totalVisits ?? selectedLink.visitCount}
@@ -831,7 +852,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                     </div>
                                     <div className='rounded-xl border p-3'>
                                         <p className='text-muted-foreground text-xs'>
-                                            <LocalizedMessage id='phase4b.uniqueVisitors' />
+                                            <LocalizedMessage id='admin.shortLinks.uniqueVisitors' />
                                         </p>
                                         <p className='mt-1 text-2xl font-semibold'>
                                             {stats?.uniqueVisitors ?? selectedLink.uniqueVisitorCount}
@@ -839,22 +860,22 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                     </div>
                                     <div className='rounded-xl border p-3'>
                                         <p className='text-muted-foreground text-xs'>
-                                            <LocalizedMessage id='phase4b.today7Days30Days' />
+                                            <LocalizedMessage id='admin.shortLinks.today7Days30Days' />
                                         </p>
                                         <p className='mt-1 font-semibold'>
                                             {stats
                                                 ? `${stats.todayVisits} / ${stats.sevenDayVisits} / ${stats.thirtyDayVisits}`
-                                                : t('phase4b.refreshStatsToShow')}
+                                                : t('admin.shortLinks.refreshStatsToShow')}
                                         </p>
                                     </div>
                                     <div className='rounded-xl border p-3'>
                                         <p className='text-muted-foreground text-xs'>
-                                            <LocalizedMessage id='phase4b.recentVisits' />
+                                            <LocalizedMessage id='admin.shortLinks.recentVisits' />
                                         </p>
                                         <p className='mt-1 font-semibold'>
                                             {formatDateTime(
                                                 stats?.lastVisitedAt ?? selectedLink.lastVisitedAt,
-                                                t('phase4b.none')
+                                                t('admin.common.none')
                                             )}
                                         </p>
                                     </div>
@@ -863,11 +884,11 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                 {stats && (
                                     <div className='space-y-2 rounded-xl border p-3 text-xs'>
                                         <p className='font-medium'>
-                                            <LocalizedMessage id='phase4b.recentVisits' />
+                                            <LocalizedMessage id='admin.shortLinks.recentVisits' />
                                         </p>
                                         {stats.recentVisits.length === 0 ? (
                                             <p className='text-muted-foreground'>
-                                                <LocalizedMessage id='phase4b.noVisitRecordsYet' />
+                                                <LocalizedMessage id='admin.shortLinks.noVisitRecordsYet' />
                                             </p>
                                         ) : (
                                             <div className='space-y-1'>
@@ -875,7 +896,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                                     <div
                                                         key={visit.id}
                                                         className='text-muted-foreground flex justify-between gap-2'>
-                                                        <span>{formatDateTime(visit.visitedAt, t('phase4b.none'))}</span>
+                                                        <span>{formatDateTime(visit.visitedAt, t('admin.common.none'))}</span>
                                                         <span>
                                                             {visit.deviceType} / {visit.refererHost || 'direct'}
                                                         </span>
@@ -896,7 +917,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                                         ) : (
                                             <Save className='mr-2 size-4' />
                                         )}
-                                        <LocalizedMessage id='phase4b.saveShortLink' />
+                                        <LocalizedMessage id='admin.shortLinks.saveShortLink' />
                                     </Button>
                                     <Button
                                         type='button'
@@ -917,10 +938,10 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                     <DialogHeader>
                         <DialogTitle className='flex items-center gap-2'>
                             <ShieldAlert className='size-5 text-red-600' />
-                            <LocalizedMessage id='phase4b.deleteShortLink' />
+                            <LocalizedMessage id='admin.shortLinks.deleteShortLink' />
                         </DialogTitle>
                         <DialogDescription>
-                            <LocalizedMessage id='phase4b.afterDeletionTheShortLinkWillNoLonger' />
+                            <LocalizedMessage id='admin.shortLinks.afterDeletionTheShortLinkWillNoLonger' />
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -935,7 +956,7 @@ export function ShortLinksAdminClient({ initialLinks, initialSettings, profiles 
                             {pendingDelete && busyKey === `delete-${pendingDelete.id}` && (
                                 <Loader2 className='mr-2 size-4 animate-spin' />
                             )}
-                            <LocalizedMessage id='phase4b.confirmDeletion' />
+                            <LocalizedMessage id='common.confirmDeletion' />
                         </Button>
                     </DialogFooter>
                 </DialogContent>

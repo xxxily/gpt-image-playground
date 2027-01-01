@@ -100,8 +100,11 @@ function FilePreview({ file }: { file: File }) {
 
     React.useEffect(() => {
         const nextUrl = URL.createObjectURL(file);
-        setUrl(nextUrl);
-        return () => URL.revokeObjectURL(nextUrl);
+        const frameId = window.requestAnimationFrame(() => setUrl(nextUrl));
+        return () => {
+            window.cancelAnimationFrame(frameId);
+            URL.revokeObjectURL(nextUrl);
+        };
     }, [file]);
 
     return url ? (
@@ -113,6 +116,29 @@ function FilePreview({ file }: { file: File }) {
             <FileImage className='text-on-panel-faint size-5' aria-hidden='true' />
         </span>
     );
+}
+
+async function readClipboardImageFilesFromSystem(): Promise<File[]> {
+    let files: File[] = [];
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
+        const items = await navigator.clipboard.read().catch(() => []);
+        const timestamp = Date.now();
+        for (const item of items) {
+            const imageType = item.types.find((type) => type.startsWith('image/'));
+            if (!imageType) continue;
+            const blob = await item.getType(imageType);
+            files.push(
+                new File([blob], `clipboard-${timestamp}-${files.length + 1}.${imageType.split('/')[1] || 'png'}`, {
+                    type: imageType
+                })
+            );
+        }
+    }
+    if (files.length === 0) {
+        const desktopFile = await readDesktopClipboardImageFile();
+        if (desktopFile) files = [desktopFile];
+    }
+    return files;
 }
 
 function ChoiceButton({
@@ -144,7 +170,21 @@ function ChoiceButton({
     );
 }
 
-export function ShowcaseGuideDialog({
+export function ShowcaseGuideDialog(props: ShowcaseGuideDialogProps) {
+    const { language } = useAppLanguage();
+    const { open, topic, showcaseCase } = props;
+    if (!open || !topic || !showcaseCase) return null;
+    return (
+        <ShowcaseGuideDialogBody
+            key={`${topic.id}:${showcaseCase.id}:${language}`}
+            {...props}
+            topic={topic}
+            showcaseCase={showcaseCase}
+        />
+    );
+}
+
+function ShowcaseGuideDialogBody({
     open,
     topic,
     showcaseCase,
@@ -159,32 +199,25 @@ export function ShowcaseGuideDialog({
     onOpenChange,
     onOpenModelSettings,
     onConfirm
-}: ShowcaseGuideDialogProps) {
+}: ShowcaseGuideDialogProps & { topic: ShowcaseTopic; showcaseCase: ShowcaseExecutableCase }) {
     const { language, t } = useAppLanguage();
     const { addNotice } = useNotice();
     const [filesBySlot, setFilesBySlot] = React.useState<Record<string, File[]>>({});
     const [userInstruction, setUserInstruction] = React.useState('');
-    const [promptMode, setPromptMode] = React.useState<ShowcasePromptApplyMode>('replace');
+    const [promptMode, setPromptMode] = React.useState<ShowcasePromptApplyMode>(() =>
+        currentPrompt.trim() ? showcaseCase.recipe.promptStrategy : 'replace'
+    );
     const [imageMode, setImageMode] = React.useState<'replace' | 'append'>('replace');
-    const [promptDraft, setPromptDraft] = React.useState('');
+    const [promptDraft, setPromptDraft] = React.useState(() =>
+        buildShowcaseRecipePrompt(showcaseCase.recipe, language, '')
+    );
     const [slotPicker, setSlotPicker] = React.useState<SlotPicker | null>(null);
     const [assetItems, setAssetItems] = React.useState<AssetLibraryItem[]>([]);
     const [assetsLoading, setAssetsLoading] = React.useState(false);
     const [pickerBusyKey, setPickerBusyKey] = React.useState('');
 
-    React.useEffect(() => {
-        if (!open || !showcaseCase) return;
-        setFilesBySlot({});
-        setUserInstruction('');
-        setPromptMode(currentPrompt.trim() ? showcaseCase.recipe.promptStrategy : 'replace');
-        setImageMode('replace');
-        setPromptDraft(buildShowcaseRecipePrompt(showcaseCase.recipe, language, ''));
-        setSlotPicker(null);
-        setPickerBusyKey('');
-    }, [currentPrompt, language, open, showcaseCase]);
-
-    React.useEffect(() => {
-        if (slotPicker?.source !== 'library' || assetItems.length > 0 || assetsLoading) return;
+    const ensureLibraryAssetsLoaded = React.useCallback(() => {
+        if (assetItems.length > 0 || assetsLoading) return;
         setAssetsLoading(true);
         void listAssetLibraryItems()
             .then((items) => setAssetItems(items.filter((item) => isAssetLibraryImage(item))))
@@ -193,9 +226,15 @@ export function ShowcaseGuideDialog({
                 addNotice(t('showcase.guide.source.loadFailed'), 'error');
             })
             .finally(() => setAssetsLoading(false));
-    }, [addNotice, assetItems.length, assetsLoading, slotPicker?.source, t]);
+    }, [addNotice, assetItems.length, assetsLoading, t]);
 
-    if (!topic || !showcaseCase) return null;
+    const openSlotPicker = React.useCallback(
+        (slotId: string, source: 'library' | 'history') => {
+            setSlotPicker({ slotId, source });
+            if (source === 'library') ensureLibraryAssetsLoaded();
+        },
+        [ensureLibraryAssetsLoaded]
+    );
 
     const recipe = showcaseCase.recipe;
     const orderedSlots = [...recipe.inputSlots].sort((left, right) => left.workbenchOrder - right.workbenchOrder);
@@ -231,28 +270,7 @@ export function ShowcaseGuideDialog({
     const readClipboardForSlot = async (slotId: string, maxCount: number) => {
         setPickerBusyKey(`clipboard:${slotId}`);
         try {
-            let files: File[] = [];
-            if (typeof navigator !== 'undefined' && navigator.clipboard?.read) {
-                const items = await navigator.clipboard.read().catch(() => []);
-                for (const item of items) {
-                    const imageType = item.types.find((type) => type.startsWith('image/'));
-                    if (!imageType) continue;
-                    const blob = await item.getType(imageType);
-                    files.push(
-                        new File(
-                            [blob],
-                            `clipboard-${Date.now()}-${files.length + 1}.${imageType.split('/')[1] || 'png'}`,
-                            {
-                                type: imageType
-                            }
-                        )
-                    );
-                }
-            }
-            if (files.length === 0) {
-                const desktopFile = await readDesktopClipboardImageFile();
-                if (desktopFile) files = [desktopFile];
-            }
+            const files = await readClipboardImageFilesFromSystem();
             if (files.length === 0) {
                 addNotice(t('showcase.guide.source.clipboardEmpty'), 'warning');
                 return;
@@ -451,9 +469,7 @@ export function ShowcaseGuideDialog({
                                                     variant='outline'
                                                     size='sm'
                                                     className='min-h-9'
-                                                    onClick={() =>
-                                                        setSlotPicker({ slotId: slot.id, source: 'library' })
-                                                    }>
+                                                    onClick={() => openSlotPicker(slot.id, 'library')}>
                                                     <Library aria-hidden='true' />
                                                     {t('showcase.guide.source.library')}
                                                 </Button>
@@ -463,9 +479,7 @@ export function ShowcaseGuideDialog({
                                                         variant='outline'
                                                         size='sm'
                                                         className='min-h-9'
-                                                        onClick={() =>
-                                                            setSlotPicker({ slotId: slot.id, source: 'history' })
-                                                        }>
+                                                        onClick={() => openSlotPicker(slot.id, 'history')}>
                                                         <Images aria-hidden='true' />
                                                         {t('showcase.guide.source.history')}
                                                     </Button>
@@ -688,11 +702,11 @@ export function ShowcaseGuideDialog({
                     </DialogHeader>
                     <Tabs
                         value={slotPicker?.source ?? 'library'}
-                        onValueChange={(value) =>
-                            setSlotPicker((current) =>
-                                current ? { ...current, source: value === 'history' ? 'history' : 'library' } : current
-                            )
-                        }
+                        onValueChange={(value) => {
+                            const nextSource = value === 'history' ? 'history' : 'library';
+                            setSlotPicker((current) => (current ? { ...current, source: nextSource } : current));
+                            if (nextSource === 'library') ensureLibraryAssetsLoaded();
+                        }}
                         className='min-h-0'>
                         <div className='border-panel-divider border-b px-5 py-3'>
                             <TabsList className='w-full sm:w-auto'>

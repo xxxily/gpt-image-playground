@@ -2,7 +2,6 @@ import { DEFAULT_CONFIG } from './config';
 import {
     SEEDREAM_DEFAULT_BASE_URL,
     SENSENOVA_DEFAULT_BASE_URL,
-    getProviderConfigFieldNames,
     getProviderCredentialConfig,
     getProviderDefaultBaseUrl,
     normalizeOpenAICompatibleBaseUrl
@@ -10,13 +9,6 @@ import {
 import { describe, expect, it } from 'vitest';
 
 describe('provider credential config', () => {
-    it('maps every image provider to its dedicated config fields', () => {
-        expect(getProviderConfigFieldNames('openai')).toEqual({ apiKey: 'openaiApiKey', apiBaseUrl: 'openaiApiBaseUrl' });
-        expect(getProviderConfigFieldNames('google')).toEqual({ apiKey: 'geminiApiKey', apiBaseUrl: 'geminiApiBaseUrl' });
-        expect(getProviderConfigFieldNames('sensenova')).toEqual({ apiKey: 'sensenovaApiKey', apiBaseUrl: 'sensenovaApiBaseUrl' });
-        expect(getProviderConfigFieldNames('seedream')).toEqual({ apiKey: 'seedreamApiKey', apiBaseUrl: 'seedreamApiBaseUrl' });
-    });
-
     it('returns provider-specific default API base URLs', () => {
         expect(getProviderDefaultBaseUrl('sensenova')).toBe(SENSENOVA_DEFAULT_BASE_URL);
         expect(getProviderDefaultBaseUrl('seedream')).toBe(SEEDREAM_DEFAULT_BASE_URL);
@@ -39,9 +31,15 @@ describe('provider credential config', () => {
             getProviderCredentialConfig(
                 {
                     ...DEFAULT_CONFIG,
-                    seedreamApiKey: 'seedream-key',
-                    seedreamApiBaseUrl: 'https://seedream.example/v3',
-                    openaiApiKey: 'openai-key'
+                    providerEndpoints: DEFAULT_CONFIG.providerEndpoints.map((ep) => {
+                        if (ep.id === 'seedream:default') {
+                            return { ...ep, apiKey: 'seedream-key', apiBaseUrl: 'https://seedream.example/v3' };
+                        }
+                        if (ep.id === 'openai:default') {
+                            return { ...ep, apiKey: 'openai-key' };
+                        }
+                        return ep;
+                    })
                 },
                 'seedream'
             )
@@ -54,22 +52,25 @@ describe('provider credential config', () => {
         });
     });
 
-    it('resolves credentials from a named provider instance before legacy fields', () => {
+    it('resolves credentials from a named provider endpoint', () => {
         expect(
             getProviderCredentialConfig(
                 {
                     ...DEFAULT_CONFIG,
-                    openaiApiKey: 'legacy-key',
-                    openaiApiBaseUrl: 'https://api.openai.com/v1',
-                    providerInstances: [
-                        ...DEFAULT_CONFIG.providerInstances,
+                    providerEndpoints: [
+                        ...DEFAULT_CONFIG.providerEndpoints.map((ep) =>
+                            ep.id === 'openai:default'
+                                ? { ...ep, apiKey: 'default-key', apiBaseUrl: 'https://api.openai.com/v1' }
+                                : ep
+                        ),
                         {
                             id: 'openai:relay',
-                            type: 'openai',
+                            provider: 'openai-compatible',
                             name: 'relay.example.com',
                             apiKey: 'relay-key',
                             apiBaseUrl: 'https://relay.example.com/v1',
-                            models: []
+                            protocol: 'openai-images',
+                            enabled: true
                         }
                     ]
                 },
@@ -84,20 +85,21 @@ describe('provider credential config', () => {
         });
     });
 
-    it('normalizes OpenAI-compatible instance base URLs when resolving credentials', () => {
+    it('normalizes OpenAI-compatible endpoint base URLs when resolving credentials', () => {
         expect(
             getProviderCredentialConfig(
                 {
                     ...DEFAULT_CONFIG,
-                    providerInstances: [
-                        ...DEFAULT_CONFIG.providerInstances,
+                    providerEndpoints: [
+                        ...DEFAULT_CONFIG.providerEndpoints,
                         {
                             id: 'openai:relay-domain-only',
-                            type: 'openai',
+                            provider: 'openai-compatible',
                             name: 'relay.example.com',
                             apiKey: 'relay-key',
                             apiBaseUrl: 'relay.example.com/',
-                            models: []
+                            protocol: 'openai-images',
+                            enabled: true
                         }
                     ]
                 },
@@ -114,7 +116,9 @@ describe('provider credential config', () => {
             getProviderCredentialConfig(
                 {
                     ...DEFAULT_CONFIG,
-                    seedreamApiBaseUrl: 'https://ark.example.com/api/v3/'
+                    providerEndpoints: DEFAULT_CONFIG.providerEndpoints.map((ep) =>
+                        ep.id === 'seedream:default' ? { ...ep, apiBaseUrl: 'https://ark.example.com/api/v3/' } : ep
+                    )
                 },
                 'seedream'
             ).apiBaseUrl

@@ -43,7 +43,6 @@ export type VideoTaskSubmitInput = {
     sourceImages: VideoAdapterSourceImage[];
     sourceAssetRefs?: VideoSourceAssetRef[];
     workspaceScope?: WorkspaceTaskScope;
-    passwordHash?: string;
     callbackUrl?: string;
     autoDownload?: boolean;
 };
@@ -78,7 +77,6 @@ export type VideoTaskRecord = {
 
 export type VideoTaskManagerOptions = {
     connectionMode?: VideoConnectionMode;
-    passwordHash?: string;
     pollingBaseIntervalMs?: number;
     pollingMaxIntervalMs?: number;
     pollingTimeoutMs?: number;
@@ -168,7 +166,6 @@ async function downloadResultBlob(
     record: VideoTaskRecord,
     endpoint: ProviderEndpoint,
     connectionMode: VideoConnectionMode,
-    passwordHash: string | undefined,
     executorContext: VideoExecutorContext | undefined,
     signal?: AbortSignal
 ): Promise<VideoResultAssetRef[]> {
@@ -179,7 +176,6 @@ async function downloadResultBlob(
             endpoint,
             providerJobId: record.providerJobId,
             resultRemoteUrl: record.resultRemoteUrl,
-            passwordHash,
             signal
         },
         executorContext
@@ -308,7 +304,6 @@ export function useVideoTaskManager(options: VideoTaskManagerOptions = {}) {
                         catalogEntry: meta.catalogEntry,
                         providerJobId:
                             tasksRef.current.find((task) => task.jobId === jobId)?.providerJobId ?? jobId,
-                        passwordHash: options.passwordHash,
                         signal: controller.signal
                     },
                     {
@@ -351,7 +346,6 @@ export function useVideoTaskManager(options: VideoTaskManagerOptions = {}) {
                             },
                             meta.endpoint,
                             options.connectionMode ?? 'proxy',
-                            options.passwordHash,
                             options.executorContext,
                             controller.signal
                         ).catch((error) => {
@@ -423,7 +417,6 @@ export function useVideoTaskManager(options: VideoTaskManagerOptions = {}) {
                         parameters: input.parameters,
                         sourceImages: input.sourceImages,
                         callbackUrl: input.callbackUrl,
-                        passwordHash: input.passwordHash,
                         signal: controller.signal
                     },
                     options.executorContext
@@ -480,8 +473,7 @@ export function useVideoTaskManager(options: VideoTaskManagerOptions = {}) {
                         {
                             connectionMode: options.connectionMode ?? 'proxy',
                             endpoint: meta.endpoint,
-                            providerJobId: task.providerJobId,
-                            passwordHash: options.passwordHash
+                            providerJobId: task.providerJobId
                         },
                         options.executorContext
                     );

@@ -139,18 +139,18 @@ export function ScenarioSizePickerDialog({
     const [showUnavailable, setShowUnavailable] = React.useState(false);
     const searchInputRef = React.useRef<HTMLInputElement>(null);
 
-    React.useEffect(() => {
-        if (!adapter) return;
-        setTier((current) => (adapter.tiers.includes(current as ScenarioSizeTier) ? current : adapter.defaultTier));
-    }, [adapter]);
+    const activeTier = React.useMemo<ScenarioSizeTier | string>(
+        () => (adapter ? (adapter.tiers.includes(tier as ScenarioSizeTier) ? tier : adapter.defaultTier) : tier),
+        [adapter, tier]
+    );
 
     const options = React.useMemo(
         () =>
             getScenarioSizeOptions(model, customImageModels, {
-                preferredTier: tier as ScenarioSizeTier,
+                preferredTier: activeTier as ScenarioSizeTier,
                 includeUnavailable: showUnavailable
             }),
-        [customImageModels, model, showUnavailable, tier]
+        [activeTier, customImageModels, model, showUnavailable]
     );
 
     React.useEffect(() => {
@@ -172,10 +172,7 @@ export function ScenarioSizePickerDialog({
             .slice(0, 48);
     }, [language, options]);
 
-    React.useEffect(() => {
-        if (platform === 'all' || platforms.includes(platform)) return;
-        setPlatform('all');
-    }, [platform, platforms]);
+    const activePlatform = platform === 'all' || platforms.includes(platform) ? platform : 'all';
 
     const ratios = React.useMemo(() => {
         const seen = new Set<string>();
@@ -199,14 +196,14 @@ export function ScenarioSizePickerDialog({
         return options.filter((option) => {
             if (!showUnavailable && !option.valid) return false;
             if (category !== 'all' && option.source.category !== category) return false;
-            if (platform !== 'all' && !option.source.platforms.includes(platform)) return false;
+            if (activePlatform !== 'all' && !option.source.platforms.includes(activePlatform)) return false;
             if (direction !== 'all' && scenarioDirection(option) !== direction) return false;
             if (ratio !== 'all' && option.source.ratioLabel !== ratio && option.ratioLabel !== ratio) return false;
             if (confidence !== 'all' && option.source.confidence !== confidence) return false;
             if (normalizedQuery && !optionSearchText(option, language).includes(normalizedQuery)) return false;
             return true;
         });
-    }, [category, confidence, direction, language, options, platform, query, ratio, showUnavailable]);
+    }, [activePlatform, category, confidence, direction, language, options, query, ratio, showUnavailable]);
 
     const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
     const selectedOption = React.useMemo(() => {
@@ -222,15 +219,12 @@ export function ScenarioSizePickerDialog({
         );
     }, [currentSize, filteredOptions, selectedKey]);
 
-    React.useEffect(() => {
-        if (!open) return;
-        const current = filteredOptions.find((option) => option.modelSize === currentSize);
-        if (current) {
-            setSelectedKey(optionKey(current));
-        } else {
+    const handleOpenChange = React.useCallback((nextOpen: boolean) => {
+        if (nextOpen) {
             setSelectedKey(null);
         }
-    }, [currentSize, filteredOptions, open]);
+        setOpen(nextOpen);
+    }, []);
 
     const currentSummary = React.useMemo(() => {
         if (!currentSize || currentSize === 'auto') return t('scenarioSize.current.auto');
@@ -294,13 +288,13 @@ export function ScenarioSizePickerDialog({
                 type='button'
                 variant='outline'
                 size='sm'
-                onClick={() => setOpen(true)}
+                onClick={() => handleOpenChange(true)}
                 className={cn('h-9 rounded-full border-border bg-background/80 px-3 text-xs', triggerClassName)}
             >
                 <SlidersHorizontal className='h-4 w-4' aria-hidden='true' />
                 <span className='truncate'>{triggerLabel ?? t('scenarioSize.trigger')}</span>
             </Button>
-            <Dialog open={open} onOpenChange={setOpen}>
+            <Dialog open={open} onOpenChange={handleOpenChange}>
                 <DialogContent className='grid max-h-[calc(100dvh-1rem)] max-w-6xl grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)]'>
                     <DialogHeader className='border-b border-border px-4 py-4 text-left sm:px-5'>
                         <div className='flex items-start gap-3 pr-10'>
@@ -372,10 +366,10 @@ export function ScenarioSizePickerDialog({
                                                 key={tierOption}
                                                 type='button'
                                                 onClick={() => setTier(tierOption)}
-                                                aria-pressed={tier === tierOption}
+                                                aria-pressed={activeTier === tierOption}
                                                 className={cn(
                                                     'h-8 rounded-full border px-3 text-xs font-medium transition-colors',
-                                                    tier === tierOption
+                                                    activeTier === tierOption
                                                         ? 'border-foreground bg-foreground text-background'
                                                         : 'border-border bg-background text-foreground hover:bg-muted'
                                                 )}
@@ -412,7 +406,7 @@ export function ScenarioSizePickerDialog({
                                     <Label htmlFor='scenario-size-platform' className='text-xs font-medium text-muted-foreground'>
                                         {t('scenarioSize.platform')}
                                     </Label>
-                                    <Select value={platform} onValueChange={setPlatform}>
+                                    <Select value={activePlatform} onValueChange={setPlatform}>
                                         <SelectTrigger id='scenario-size-platform' className='h-9 w-full rounded-lg bg-background'>
                                             <SelectValue />
                                         </SelectTrigger>

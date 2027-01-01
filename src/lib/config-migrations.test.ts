@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CONFIG_STORAGE_KEY, loadConfig, saveConfig } from './config';
+import { CONFIG_STORAGE_KEY, invalidateConfigCache, loadConfig, saveConfig } from './config';
 import {
     CONFIG_SCHEMA_VERSION,
-    READ_ONLY_MIGRATION_CONFIG_FIELDS,
-    migrateConfigToCurrent,
+    createDefaultConfig,
+    parseAppConfigV3,
     serializeConfigForStorage
 } from './config-migrations';
-import { PROJECT_HEALTH_LEGACY_CONFIG_V1_FIXTURE } from './project-health-regression-fixtures';
 
 function createLocalStorageMock() {
     const store = new Map<string, string>();
@@ -26,57 +25,60 @@ function createLocalStorageMock() {
 
 function installBrowserStorage() {
     const localStorage = createLocalStorageMock();
-    vi.stubGlobal('window', { localStorage, dispatchEvent: vi.fn() });
+    vi.stubGlobal('window', {
+        localStorage,
+        addEventListener: vi.fn(),
+        dispatchEvent: vi.fn()
+    });
     vi.stubGlobal('localStorage', localStorage);
     vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+    invalidateConfigCache();
     return localStorage;
 }
 
 afterEach(() => {
+    invalidateConfigCache();
     vi.unstubAllGlobals();
 });
 
-describe('config schema migrations', () => {
-    it('migrates legacy provider credentials into schema v2 provider endpoints', () => {
-        const result = migrateConfigToCurrent(PROJECT_HEALTH_LEGACY_CONFIG_V1_FIXTURE);
-
-        expect(result.fromVersion).toBe(1);
-        expect(result.toVersion).toBe(CONFIG_SCHEMA_VERSION);
-        expect(result.config.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
-        for (const field of READ_ONLY_MIGRATION_CONFIG_FIELDS) {
-            expect(result.config).not.toHaveProperty(field);
-        }
-        expect(result.config.providerEndpoints).toEqual(
-            expect.arrayContaining([
-                expect.objectContaining({
-                    id: 'openai:default',
-                    apiKey: 'sk-legacy-openai',
-                    apiBaseUrl: 'https://legacy-openai.example.com/v1'
-                })
-            ])
-        );
-    });
-
-    it('loads legacy localStorage config through the migration pipeline', () => {
-        const localStorage = installBrowserStorage();
-        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(PROJECT_HEALTH_LEGACY_CONFIG_V1_FIXTURE));
-
-        const config = loadConfig();
+describe('config schema v3 parsing and serialization', () => {
+    it('creates a clean v3 config with grouped domains and canonical default endpoints', () => {
+        const config = createDefaultConfig({ appLanguage: 'en-US' });
 
         expect(config.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
-        expect(config.openaiApiKey).toBe('');
-        expect(config.providerEndpoints.find((endpoint) => endpoint.id === 'openai:default')).toMatchObject({
-            apiKey: 'sk-legacy-openai',
-            apiBaseUrl: 'https://legacy-openai.example.com/v1'
-        });
+        expect(config.schemaVersion).toBe(3);
+        expect(config.appLanguage).toBe('en-US');
+        expect(config.providerEndpoints.map((endpoint) => endpoint.id)).toEqual(
+            expect.arrayContaining(['openai:default', 'google:default', 'sensenova:default', 'seedream:default'])
+        );
+        expect(config.runtime.connectionMode).toBe('proxy');
+        expect(config.runtime.maxConcurrentTasks).toBe(3);
     });
 
-    it('serializes new saves without read-only legacy provider fields', () => {
+    it('rejects non-v3 payloads by falling back cleanly to v3 defaults (no cross-generation migration)', () => {
+        const parsed = parseAppConfigV3({
+            schemaVersion: 2,
+            openaiApiKey: 'sk-legacy-v2',
+            providerEndpoints: [
+                {
+                    id: 'openai:default',
+                    provider: 'openai',
+                    name: 'Legacy OpenAI',
+                    apiKey: 'sk-legacy-v2',
+                    apiBaseUrl: 'https://legacy.example.com/v1',
+                    protocol: 'openai-images'
+                }
+            ]
+        });
+
+        expect(parsed.schemaVersion).toBe(3);
+        expect(parsed.providerEndpoints.find((ep) => ep.id === 'openai:default')?.apiKey).toBe('');
+    });
+
+    it('persists only canonical v3 schema fields on saveConfig', () => {
         const localStorage = installBrowserStorage();
 
         saveConfig({
-            openaiApiKey: 'sk-should-not-persist',
-            openaiApiBaseUrl: 'https://legacy.example.com/v1',
             providerEndpoints: [
                 {
                     id: 'openai:canonical',
@@ -87,22 +89,27 @@ describe('config schema migrations', () => {
                     protocol: 'openai-images',
                     enabled: true
                 }
-            ]
+            ],
+            runtime: {
+                maxConcurrentTasks: 5
+            }
         });
 
         const stored = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || '{}') as Record<string, unknown>;
-        expect(stored.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
+        expect(stored.schemaVersion).toBe(3);
         expect(stored.openaiApiKey).toBeUndefined();
-        expect(stored.openaiApiBaseUrl).toBeUndefined();
+        expect(stored.providerInstances).toBeUndefined();
         expect(stored.providerEndpoints).toEqual(
             expect.arrayContaining([expect.objectContaining({ id: 'openai:canonical', apiKey: 'sk-canonical' })])
         );
+        expect((stored.runtime as Record<string, unknown>).maxConcurrentTasks).toBe(5);
+        expect(loadConfig().runtime.maxConcurrentTasks).toBe(5);
     });
 
-    it('preserves user-customized provider endpoints while normalizing invalid values', () => {
+    it('preserves user-customized provider endpoints while clamping invalid runtime values', () => {
         const stored = serializeConfigForStorage({
             schemaVersion: CONFIG_SCHEMA_VERSION,
-            appLanguage: 'invalid-language',
+            appLanguage: 'invalid-language' as never,
             providerEndpoints: [
                 {
                     id: 'relay:custom',
@@ -115,7 +122,19 @@ describe('config schema migrations', () => {
                     enabled: true
                 }
             ],
-            promptHistoryLimit: -1
+            runtime: {
+                connectionMode: 'proxy',
+                maxConcurrentTasks: 99,
+                promptHistoryLimit: -1,
+                hiddenPromptToolbarButtons: ['video'],
+                desktopStorageMode: 'auto',
+                desktopStoragePath: '',
+                desktopProxyMode: 'disabled',
+                desktopProxyUrl: '',
+                desktopPublicServiceMode: 'current',
+                desktopPublicServiceUrl: '',
+                desktopDebugMode: false
+            }
         });
 
         expect(stored.providerEndpoints).toEqual(
@@ -126,6 +145,8 @@ describe('config schema migrations', () => {
                 })
             ])
         );
-        expect(stored.schemaVersion).toBe(CONFIG_SCHEMA_VERSION);
+        expect(stored.schemaVersion).toBe(3);
+        expect(stored.runtime.maxConcurrentTasks).toBe(10);
+        expect(stored.runtime.promptHistoryLimit).toBeGreaterThan(0);
     });
 });

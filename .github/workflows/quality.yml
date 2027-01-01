@@ -4,7 +4,7 @@ on:
     pull_request:
     push:
         branches:
-            - main
+            - master
     workflow_dispatch:
     schedule:
         - cron: '17 3 * * 1'
@@ -13,7 +13,7 @@ permissions:
     contents: read
 
 env:
-    NODE_VERSION: '20'
+    NODE_VERSION: '22'
 
 jobs:
     web:
@@ -53,6 +53,36 @@ jobs:
 
             - name: Build desktop static export
               run: npm run build:desktop
+
+    task-service:
+        name: Task service quality gates
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: gpt-image-task-service
+
+        steps:
+            - name: Check out source
+              uses: actions/checkout@v4
+
+            - name: Set up Node.js with npm cache
+              uses: actions/setup-node@v4
+              with:
+                  node-version: ${{ env.NODE_VERSION }}
+                  cache: npm
+                  cache-dependency-path: gpt-image-task-service/package-lock.json
+
+            - name: Install task service dependencies
+              run: npm ci
+
+            - name: Audit task service production dependencies
+              run: npm audit --omit=dev --audit-level=high
+
+            - name: Type-check task service
+              run: npm run typecheck
+
+            - name: Run task service tests
+              run: npm test
 
     rust:
         name: Rust quality gates

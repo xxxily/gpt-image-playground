@@ -1,20 +1,23 @@
 import { dashscopeVideoAdapter } from '@/lib/video-providers/dashscope-video-generation';
-import { soraVideoAdapter } from '@/lib/video-providers/openai-videos';
-import { PLACEHOLDER_VIDEO_ADAPTERS } from '@/lib/video-providers/placeholder-adapters';
+import { openAIVideosAdapter } from '@/lib/video-providers/openai-videos';
 import {
     listRegisteredVideoAdapters,
     registerVideoAdapter
 } from '@/lib/video-providers/registry';
 
+export const SUPPORTED_VIDEO_PROTOCOLS = [
+    'dashscope-video-generation',
+    'openai-videos'
+] as const;
+
+export type SupportedVideoProtocol = (typeof SUPPORTED_VIDEO_PROTOCOLS)[number];
+
 let bootstrapped = false;
 
 export function bootstrapVideoAdapters(): void {
     if (bootstrapped) return;
-    registerVideoAdapter(soraVideoAdapter);
     registerVideoAdapter(dashscopeVideoAdapter);
-    for (const adapter of PLACEHOLDER_VIDEO_ADAPTERS) {
-        registerVideoAdapter(adapter);
-    }
+    registerVideoAdapter(openAIVideosAdapter);
     bootstrapped = true;
 }
 

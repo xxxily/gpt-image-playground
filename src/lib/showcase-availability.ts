@@ -3,7 +3,11 @@ import { loadImageFormPreferences, type ImageFormPreferences } from './form-pref
 import { getImageReferenceConstraints } from './image-reference-limits';
 import { getAllImageModels, getImageModel } from './model-registry';
 import { getProviderCredentialConfig } from './provider-config';
-import { getProviderInstance } from './provider-instances';
+import {
+    extractCustomImageModelsFromCatalog,
+    findImageEndpoint,
+    getImageEndpoints
+} from './provider-model-catalog';
 import { isExecutableShowcaseCase } from './showcase';
 import type { ShowcaseCatalog, ShowcaseTopic } from './showcase';
 import { getShowcaseCases } from './showcase-client';
@@ -11,36 +15,32 @@ import { evaluateShowcaseModelCompatibility } from './showcase-recipe';
 
 export type ShowcaseTopicAvailability = 'ready' | 'compatible-unconfigured' | 'needs-compatible-model' | 'read-only';
 
-function resolveProviderInstanceId(config: AppConfig, modelId: string, providerInstanceId?: string): string {
-    const model = getImageModel(modelId, config.customImageModels);
+function resolveEndpointId(config: AppConfig, modelId: string, providerEndpointId?: string): string | undefined {
+    const customModels = extractCustomImageModelsFromCatalog(config.providerEndpoints, config.modelCatalog);
+    const model = getImageModel(modelId, customModels);
     if (model.instanceId) return model.instanceId;
-    const preferredInstance = config.providerInstances.find(
-        (instance) => instance.id === providerInstanceId && instance.type === model.provider
-    );
-    if (preferredInstance) return preferredInstance.id;
-    const configuredInstance = config.providerInstances.find(
-        (instance) => instance.id === config.selectedProviderInstanceId && instance.type === model.provider
-    );
-    return configuredInstance?.id ?? getProviderInstance(config.providerInstances, model.provider).id;
+    return findImageEndpoint(config.providerEndpoints, model.provider, providerEndpointId)?.id;
 }
 
-function hasCredentials(config: AppConfig, modelId: string, providerInstanceId?: string): boolean {
-    const model = getImageModel(modelId, config.customImageModels);
+function hasCredentials(config: AppConfig, modelId: string, providerEndpointId?: string): boolean {
+    const customModels = extractCustomImageModelsFromCatalog(config.providerEndpoints, config.modelCatalog);
+    const model = getImageModel(modelId, customModels);
     return Boolean(
         getProviderCredentialConfig(
             config,
             model.provider,
-            resolveProviderInstanceId(config, modelId, providerInstanceId)
+            resolveEndpointId(config, modelId, providerEndpointId)
         ).apiKey
     );
 }
 
 function hasAnyCredentials(config: AppConfig, modelId: string): boolean {
-    const model = getImageModel(modelId, config.customImageModels);
+    const customModels = extractCustomImageModelsFromCatalog(config.providerEndpoints, config.modelCatalog);
+    const model = getImageModel(modelId, customModels);
     if (model.instanceId) return hasCredentials(config, modelId, model.instanceId);
-    return config.providerInstances
-        .filter((instance) => instance.type === model.provider)
-        .some((instance) => Boolean(getProviderCredentialConfig(config, model.provider, instance.id).apiKey));
+    return getImageEndpoints(config.providerEndpoints, model.provider).some((endpoint) =>
+        Boolean(getProviderCredentialConfig(config, model.provider, endpoint.id).apiKey)
+    );
 }
 
 function isRecipeCompatible(
@@ -49,12 +49,13 @@ function isRecipeCompatible(
     catalog: ShowcaseCatalog,
     topic: ShowcaseTopic
 ): boolean {
-    const model = getImageModel(modelId, config.customImageModels);
+    const customModels = extractCustomImageModelsFromCatalog(config.providerEndpoints, config.modelCatalog);
+    const model = getImageModel(modelId, customModels);
     return getShowcaseCases(catalog, topic)
         .filter(isExecutableShowcaseCase)
         .some((showcaseCase) => {
             const constraints = getImageReferenceConstraints(model.id, {
-                customImageModels: config.customImageModels,
+                customImageModels: customModels,
                 outputCount: showcaseCase.recipe.output?.n ?? 1
             });
             return evaluateShowcaseModelCompatibility(showcaseCase.recipe, {
@@ -85,7 +86,8 @@ export function getShowcaseTopicAvailability(
         return 'ready';
     }
 
-    const compatibleModels = getAllImageModels(config.customImageModels).filter((model) =>
+    const customModels = extractCustomImageModelsFromCatalog(config.providerEndpoints, config.modelCatalog);
+    const compatibleModels = getAllImageModels(customModels).filter((model) =>
         isRecipeCompatible(config, model.id, catalog, topic)
     );
     return compatibleModels.some((model) => hasAnyCredentials(config, model.id))

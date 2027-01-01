@@ -28,7 +28,9 @@ export const UNLOCK_THROTTLE_THRESHOLD = 5;
  */
 export const UNLOCK_THROTTLE_DELAYS_MS = [10_000, 30_000, 60_000, 300_000]; // 10s, 30s, 1min, 5min
 
-const STORAGE_PREFIX = 'gpt-image-playground:unlock-throttle:';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
+
+const STORAGE_PREFIX = STORAGE_KEYS.unlockThrottleSessionPrefix;
 
 function safeSessionStorage(): Storage | null {
     if (typeof window === 'undefined') return null;

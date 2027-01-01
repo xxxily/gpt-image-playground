@@ -37,25 +37,29 @@ export function useAppLanguage(): AppLanguageContextValue {
     };
 }
 
+function subscribeAppLanguage(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined') return () => undefined;
+    window.addEventListener(CONFIG_CHANGED_EVENT, onStoreChange);
+    return () => window.removeEventListener(CONFIG_CHANGED_EVENT, onStoreChange);
+}
+
+function getAppLanguageSnapshot(): AppLanguage {
+    return loadConfig().appLanguage;
+}
+
+function getServerAppLanguageSnapshot(): AppLanguage {
+    return DEFAULT_APP_LANGUAGE;
+}
+
 export function AppLanguageProvider({ children }: { children: React.ReactNode }) {
     // Static exports are rendered with the default language. Keep the browser's
     // first React render identical, then apply the persisted language after
     // hydration so the pre-hydration document initializer cannot cause #418.
-    const [language, setLanguageState] = React.useState<AppLanguage>(DEFAULT_APP_LANGUAGE);
-
-    React.useEffect(() => {
-        const config = loadConfig();
-        setLanguageState(config.appLanguage);
-    }, []);
-
-    React.useEffect(() => {
-        const updateFromConfig = () => {
-            const config = loadConfig();
-            setLanguageState(config.appLanguage);
-        };
-        window.addEventListener(CONFIG_CHANGED_EVENT, updateFromConfig);
-        return () => window.removeEventListener(CONFIG_CHANGED_EVENT, updateFromConfig);
-    }, []);
+    const language = React.useSyncExternalStore(
+        subscribeAppLanguage,
+        getAppLanguageSnapshot,
+        getServerAppLanguageSnapshot
+    );
 
     React.useEffect(() => {
         const root = document.documentElement;
@@ -65,7 +69,6 @@ export function AppLanguageProvider({ children }: { children: React.ReactNode })
 
     const setLanguage = React.useCallback((nextLanguage: AppLanguage) => {
         const normalized = normalizeAppLanguage(nextLanguage) ?? detectRuntimeAppLanguage();
-        setLanguageState(normalized);
         saveConfig({ appLanguage: normalized });
     }, []);
 

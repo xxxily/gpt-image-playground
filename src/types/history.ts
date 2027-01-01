@@ -11,7 +11,8 @@ import type {
 } from '@/lib/vision-text-types';
 import type { WorkspaceScopedMetadata } from '@/types/creative-workspace';
 
-export type ImageQuality = 'low' | 'medium' | 'high' | 'auto';
+export type ImageQuality = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'auto';
+export type ImageComplexity = 'low' | 'medium' | 'high';
 export type ImageBackground = 'transparent' | 'opaque' | 'auto';
 export type ImageModeration = 'low' | 'auto';
 export type ImageOutputFormat = 'png' | 'jpeg' | 'webp';
@@ -33,6 +34,7 @@ export type HistoryMetadata = WorkspaceScopedMetadata & {
     durationMs: number;
     size?: string;
     quality: ImageQuality;
+    complexity?: ImageComplexity;
     background: ImageBackground;
     moderation: ImageModeration;
     prompt: string;

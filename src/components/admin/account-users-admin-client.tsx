@@ -158,7 +158,26 @@ function UserList({ users, onOpen }: { users: AccountAdminUser[]; onOpen: (user:
     );
 }
 
-function UserActionDialog({
+function UserActionDialog(props: {
+    action: UserAction | null;
+    user: AccountAdminUser | null;
+    integrationId: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onUpdated: (user: AccountAdminUser, noticeKey: string) => void;
+}) {
+    if (!props.open || !props.action || !props.user) return null;
+    return (
+        <UserActionDialogBody
+            key={`${props.user.id}:${props.action}`}
+            {...props}
+            action={props.action}
+            user={props.user}
+        />
+    );
+}
+
+function UserActionDialogBody({
     action,
     user,
     integrationId,
@@ -166,8 +185,8 @@ function UserActionDialog({
     onOpenChange,
     onUpdated
 }: {
-    action: UserAction | null;
-    user: AccountAdminUser | null;
+    action: UserAction;
+    user: AccountAdminUser;
     integrationId: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -179,17 +198,6 @@ function UserActionDialog({
     const [value, setValue] = React.useState('');
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState('');
-
-    React.useEffect(() => {
-        if (!open) return;
-        setReason('');
-        setMode('add');
-        setValue('');
-        setError('');
-        setBusy(false);
-    }, [action, open]);
-
-    if (!action || !user) return null;
 
     const submit = async () => {
         setBusy(true);
@@ -327,26 +335,40 @@ function UserDrawer({
     onUpdated: (user: AccountAdminUser, noticeKey: string) => void;
 }) {
     const { formatDateTime, formatNumber, t } = useAppLanguage();
-    const [detail, setDetail] = React.useState<AccountAdminUser | null>(user);
-    const [loading, setLoading] = React.useState(false);
-    const [error, setError] = React.useState('');
+    const detailKey = open && user ? `${integrationId}:${user.id}` : '';
+    const [fetchedState, setFetchedState] = React.useState<{
+        key: string;
+        user: AccountAdminUser | null;
+        error: string;
+    } | null>(null);
     const [action, setAction] = React.useState<UserAction | null>(null);
+
+    const detail = fetchedState?.key === detailKey && fetchedState.user ? fetchedState.user : user;
+    const loading = Boolean(detailKey && fetchedState?.key !== detailKey);
+    const error = fetchedState?.key === detailKey ? fetchedState.error : '';
 
     React.useEffect(() => {
         if (!open || !user) return;
-        setDetail(user);
-        setLoading(true);
-        setError('');
+        const currentKey = `${integrationId}:${user.id}`;
+        let cancelled = false;
         void requestAdminAccountJson<{ user: AccountAdminUser }>(
             `/api/admin/account-users/${encodeURIComponent(user.id)}?integrationId=${encodeURIComponent(integrationId)}`
         )
-            .then((result) => setDetail(result.user))
-            .catch((nextError) => setError(adminAccountErrorMessage(nextError, t)))
-            .finally(() => setLoading(false));
+            .then((result) => {
+                if (!cancelled) setFetchedState({ key: currentKey, user: result.user, error: '' });
+            })
+            .catch((nextError) => {
+                if (!cancelled) {
+                    setFetchedState({ key: currentKey, user: null, error: adminAccountErrorMessage(nextError, t) });
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
     }, [integrationId, open, t, user]);
 
     const updated = (nextUser: AccountAdminUser, noticeKey: string) => {
-        setDetail(nextUser);
+        if (detailKey) setFetchedState({ key: detailKey, user: nextUser, error: '' });
         onUpdated(nextUser, noticeKey);
     };
 
@@ -366,7 +388,13 @@ function UserDrawer({
                     <DrawerBody className='space-y-7'>
                         {loading && !detail ? <AdminAccountLoadingState rows={5} /> : null}
                         {error ? (
-                            <AdminAccountNotice message={error} tone='error' onDismiss={() => setError('')} />
+                            <AdminAccountNotice
+                                message={error}
+                                tone='error'
+                                onDismiss={() =>
+                                    setFetchedState((prev) => (prev ? { ...prev, error: '' } : prev))
+                                }
+                            />
                         ) : null}
                         {!canMutate ? (
                             <AdminAccountNotice message={t('admin.account.common.readOnly')} tone='error' />
@@ -542,32 +570,61 @@ export function AccountUsersAdminClient() {
     const [filters, setFilters] = React.useState<UserFilters>(emptyFilters);
     const [page, setPage] = React.useState(1);
     const [data, setData] = React.useState<AccountAdminUsersPage | null>(null);
-    const [loading, setLoading] = React.useState(true);
+    const [loadedQuery, setLoadedQuery] = React.useState('');
+    const [manualLoading, setManualLoading] = React.useState(false);
     const [error, setError] = React.useState('');
     const [notice, setNotice] = React.useState('');
     const [selectedId, setSelectedId] = React.useState<string | null>(null);
     const [drawerOpen, setDrawerOpen] = React.useState(false);
 
+    const activeQuery = React.useMemo(() => {
+        const query = new URLSearchParams({ page: String(page), pageSize: '20' });
+        if (filters.keyword.trim()) query.set('keyword', filters.keyword.trim());
+        if (filters.group.trim()) query.set('group', filters.group.trim());
+        if (filters.role !== 'all') query.set('role', filters.role);
+        if (filters.status !== 'all') query.set('status', filters.status);
+        return query.toString();
+    }, [filters, page]);
+    const loading = manualLoading || loadedQuery !== activeQuery;
+
     const load = React.useCallback(async () => {
-        setLoading(true);
+        setManualLoading(true);
         setError('');
         try {
-            const query = new URLSearchParams({ page: String(page), pageSize: '20' });
-            if (filters.keyword.trim()) query.set('keyword', filters.keyword.trim());
-            if (filters.group.trim()) query.set('group', filters.group.trim());
-            if (filters.role !== 'all') query.set('role', filters.role);
-            if (filters.status !== 'all') query.set('status', filters.status);
-            setData(await requestAdminAccountJson<AccountAdminUsersPage>(`/api/admin/account-users?${query}`));
+            const nextData = await requestAdminAccountJson<AccountAdminUsersPage>(
+                `/api/admin/account-users?${activeQuery}`
+            );
+            setData(nextData);
+            setError('');
         } catch (nextError) {
             setError(adminAccountErrorMessage(nextError, t));
         } finally {
-            setLoading(false);
+            setLoadedQuery(activeQuery);
+            setManualLoading(false);
         }
-    }, [filters, page, t]);
+    }, [activeQuery, t]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void requestAdminAccountJson<AccountAdminUsersPage>(`/api/admin/account-users?${activeQuery}`)
+            .then((nextData) => {
+                if (cancelled) return;
+                setData(nextData);
+                setError('');
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(adminAccountErrorMessage(nextError, t));
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setLoadedQuery(activeQuery);
+                    setManualLoading(false);
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [activeQuery, t]);
 
     const applyFilters = (event: React.FormEvent) => {
         event.preventDefault();

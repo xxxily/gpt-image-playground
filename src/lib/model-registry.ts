@@ -1,23 +1,23 @@
+import {
+    getDefaultModelId,
+    getGeminiSizeOptionsForModel,
+    getModelSpecsByTask,
+    inferDiscoveredModelCapabilities,
+    resolveModelSpec,
+    type ModelSpec
+} from '@/lib/models';
 import { isProviderOptions, type ProviderOptions } from '@/lib/provider-options';
 
 export type ImageProviderId = 'openai' | 'google' | 'sensenova' | 'seedream';
 export const IMAGE_PROVIDER_ORDER: readonly ImageProviderId[] = ['openai', 'google', 'seedream', 'sensenova'];
 
-export type OpenAIImageModel =
-    | 'gpt-image-2.5-flare'
-    | 'gpt-image-2.5-sunburst'
-    | 'gpt-image-2'
-    | 'gpt-image-1.5'
-    | 'gpt-image-1'
-    | 'gpt-image-1-mini';
-export type GeminiImageModel = 'gemini-3.1-flash-image-preview';
+export type OpenAIImageModel = 'gpt-image-2.6-sunburst' | 'gpt-image-2.6-flare' | 'gpt-image-2.5-sunburst';
+export type GeminiImageModel = 'gemini-nano-banana-3' | 'gemini-3.1-flash-image-preview' | 'gemini-3-pro-image';
 export type SenseNovaImageModel = 'sensenova-u1-fast';
 export type SeedreamImageModel =
+    | 'doubao-seedream-5-5-261028'
     | 'doubao-seedream-5-0-260128'
-    | 'doubao-seedream-5.0-lite'
-    | 'doubao-seedream-4.5'
-    | 'doubao-seedream-4.0-250828'
-    | 'doubao-seedream-3.0-t2i';
+    | 'doubao-seedream-5.0-lite';
 export type KnownImageModelId = OpenAIImageModel | GeminiImageModel | SenseNovaImageModel | SeedreamImageModel;
 export type ImageModelId = KnownImageModelId | (string & {});
 
@@ -50,10 +50,6 @@ export type StoredCustomImageModel = {
     providerOptions?: ProviderOptions;
 };
 
-function asKnownImageModelId(value: string): KnownImageModelId {
-    return value as KnownImageModelId;
-}
-
 export type ImageModelDefinition = {
     id: string;
     label: string;
@@ -81,254 +77,138 @@ export type ImageModelProviderGroup = {
     models: readonly ImageModelDefinition[];
 };
 
-export const DEFAULT_IMAGE_MODEL: ImageModelId = 'gpt-image-2';
+export const DEFAULT_IMAGE_MODEL: ImageModelId = getDefaultModelId('image.generate') ?? 'gpt-image-2.6-sunburst';
+export const GEMINI_NANO_BANANA_3_MODEL: GeminiImageModel =
+    (getDefaultModelId('image.generate', 'google') as GeminiImageModel | null) ?? 'gemini-nano-banana-3';
 export const GEMINI_NANO_BANANA_2_MODEL: GeminiImageModel = 'gemini-3.1-flash-image-preview';
-export const SENSENOVA_U1_FAST_MODEL: SenseNovaImageModel = 'sensenova-u1-fast';
+export const GEMINI_NANO_BANANA_PRO_MODEL: GeminiImageModel = 'gemini-3-pro-image';
+export const SENSENOVA_U1_FAST_MODEL: SenseNovaImageModel =
+    (getDefaultModelId('image.generate', 'sensenova') as SenseNovaImageModel | null) ?? 'sensenova-u1-fast';
+export const SEEDREAM_5_5_MODEL: SeedreamImageModel =
+    (getDefaultModelId('image.generate', 'volcengine') as SeedreamImageModel | null) ?? 'doubao-seedream-5-5-261028';
 export const SEEDREAM_5_MODEL: SeedreamImageModel = 'doubao-seedream-5-0-260128';
 export const SEEDREAM_5_LITE_MODEL: SeedreamImageModel = 'doubao-seedream-5.0-lite';
 
-export const IMAGE_MODELS: readonly ImageModelDefinition[] = [
-    {
-        id: asKnownImageModelId('gpt-image-2.5-flare'),
-        label: 'gpt-image-2.5-flare',
-        provider: 'openai',
-        providerLabel: 'OpenAI',
-        supportsStreaming: true,
-        supportsEditing: true,
-        supportsMask: true,
-        supportsCustomSize: true,
-        supportsQuality: true,
-        supportsOutputFormat: true,
-        supportsBackground: false,
-        supportsModeration: true,
-        supportsCompression: true
-    },
-    {
-        id: asKnownImageModelId('gpt-image-2.5-sunburst'),
-        label: 'gpt-image-2.5-sunburst',
-        provider: 'openai',
-        providerLabel: 'OpenAI',
-        supportsStreaming: true,
-        supportsEditing: true,
-        supportsMask: true,
-        supportsCustomSize: true,
-        supportsQuality: true,
-        supportsOutputFormat: true,
-        supportsBackground: false,
-        supportsModeration: true,
-        supportsCompression: true
-    },
-    {
-        id: asKnownImageModelId('gpt-image-2'),
-        label: 'gpt-image-2',
-        provider: 'openai',
-        providerLabel: 'OpenAI',
-        supportsStreaming: true,
-        supportsEditing: true,
-        supportsMask: true,
-        supportsCustomSize: true,
-        supportsQuality: true,
-        supportsOutputFormat: true,
-        supportsBackground: false,
-        supportsModeration: true,
-        supportsCompression: true
-    },
-    {
-        id: asKnownImageModelId('gpt-image-1.5'),
-        label: 'gpt-image-1.5',
-        provider: 'openai',
-        providerLabel: 'OpenAI',
-        supportsStreaming: true,
-        supportsEditing: true,
-        supportsMask: true,
-        supportsCustomSize: false,
-        supportsQuality: true,
-        supportsOutputFormat: true,
-        supportsBackground: true,
-        supportsModeration: true,
-        supportsCompression: true
-    },
-    {
-        id: asKnownImageModelId('gpt-image-1'),
-        label: 'gpt-image-1',
-        provider: 'openai',
-        providerLabel: 'OpenAI',
-        supportsStreaming: true,
-        supportsEditing: true,
-        supportsMask: true,
-        supportsCustomSize: false,
-        supportsQuality: true,
-        supportsOutputFormat: true,
-        supportsBackground: true,
-        supportsModeration: true,
-        supportsCompression: true
-    },
-    {
-        id: asKnownImageModelId('gpt-image-1-mini'),
-        label: 'gpt-image-1-mini',
-        provider: 'openai',
-        providerLabel: 'OpenAI',
-        supportsStreaming: true,
-        supportsEditing: true,
-        supportsMask: true,
-        supportsCustomSize: false,
-        supportsQuality: true,
-        supportsOutputFormat: true,
-        supportsBackground: true,
-        supportsModeration: true,
-        supportsCompression: true
-    },
-    {
-        id: asKnownImageModelId(GEMINI_NANO_BANANA_2_MODEL),
-        label: 'Gemini Nano Banana 2',
-        provider: 'google',
-        providerLabel: 'Google',
-        supportsStreaming: false,
-        supportsEditing: true,
-        supportsMask: false,
-        supportsCustomSize: false,
-        supportsQuality: false,
-        supportsOutputFormat: false,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        sizePresets: {
-            square: '1024x1024',
-            landscape: '1264x848',
-            portrait: '848x1264'
-        }
-    },
-    {
-        id: asKnownImageModelId(SENSENOVA_U1_FAST_MODEL),
-        label: 'SenseNova U1 Fast',
-        provider: 'sensenova',
-        providerLabel: 'SenseNova',
-        supportsStreaming: false,
-        supportsEditing: false,
-        supportsMask: false,
-        supportsCustomSize: true,
-        supportsQuality: false,
-        supportsOutputFormat: false,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        defaultSize: '2752x1536',
-        sizePresets: {
-            square: '2048x2048',
-            landscape: '2752x1536',
-            portrait: '1536x2752'
-        }
-    },
-    {
-        id: asKnownImageModelId(SEEDREAM_5_LITE_MODEL),
-        label: 'Doubao Seedream 5.0 Lite',
-        provider: 'seedream',
-        providerLabel: 'Seedream',
-        supportsStreaming: false,
-        supportsEditing: true,
-        supportsMask: false,
-        supportsCustomSize: true,
-        supportsQuality: false,
-        supportsOutputFormat: true,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        defaultSize: '2K',
-        sizePresets: {
-            square: '2048x2048',
-            landscape: '2560x1440',
-            portrait: '1440x2560'
-        },
-        providerOptions: { response_format: 'url', watermark: false }
-    },
-    {
-        id: asKnownImageModelId(SEEDREAM_5_MODEL),
-        label: 'Doubao Seedream 5.0',
-        provider: 'seedream',
-        providerLabel: 'Seedream',
-        supportsStreaming: false,
-        supportsEditing: true,
-        supportsMask: false,
-        supportsCustomSize: true,
-        supportsQuality: false,
-        supportsOutputFormat: true,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        defaultSize: '2K',
-        sizePresets: {
-            square: '2048x2048',
-            landscape: '2560x1440',
-            portrait: '1440x2560'
-        },
-        providerOptions: { response_format: 'url', watermark: false }
-    },
-    {
-        id: asKnownImageModelId('doubao-seedream-4.5'),
-        label: 'Doubao Seedream 4.5',
-        provider: 'seedream',
-        providerLabel: 'Seedream',
-        supportsStreaming: false,
-        supportsEditing: true,
-        supportsMask: false,
-        supportsCustomSize: true,
-        supportsQuality: false,
-        supportsOutputFormat: false,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        defaultSize: '2K',
-        sizePresets: {
-            square: '2048x2048',
-            landscape: '2560x1440',
-            portrait: '1440x2560'
-        },
-        providerOptions: { response_format: 'url', watermark: false }
-    },
-    {
-        id: asKnownImageModelId('doubao-seedream-4.0-250828'),
-        label: 'Doubao Seedream 4.0',
-        provider: 'seedream',
-        providerLabel: 'Seedream',
-        supportsStreaming: false,
-        supportsEditing: true,
-        supportsMask: false,
-        supportsCustomSize: true,
-        supportsQuality: false,
-        supportsOutputFormat: false,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        defaultSize: '2K',
-        sizePresets: {
-            square: '2048x2048',
-            landscape: '2560x1440',
-            portrait: '1440x2560'
-        },
-        providerOptions: { response_format: 'url', watermark: false }
-    },
-    {
-        id: asKnownImageModelId('doubao-seedream-3.0-t2i'),
-        label: 'Doubao Seedream 3.0 T2I',
-        provider: 'seedream',
-        providerLabel: 'Seedream',
-        supportsStreaming: false,
-        supportsEditing: false,
-        supportsMask: false,
-        supportsCustomSize: true,
-        supportsQuality: false,
-        supportsOutputFormat: false,
-        supportsBackground: false,
-        supportsModeration: false,
-        supportsCompression: false,
-        defaultSize: '2K',
-        sizePresets: {
-            square: '2048x2048',
-            landscape: '2560x1440',
-            portrait: '1440x2560'
-        }
+function mapSpecVendorToImageProvider(vendor: ModelSpec['vendor']): ImageProviderId | null {
+    switch (vendor) {
+        case 'openai':
+            return 'openai';
+        case 'google':
+            return 'google';
+        case 'volcengine':
+            return 'seedream';
+        case 'sensenova':
+            return 'sensenova';
+        default:
+            return null;
     }
-];
+}
+
+function getModelProviderShortLabel(provider: ImageProviderId): string {
+    if (provider === 'google') return 'Google';
+    if (provider === 'sensenova') return 'SenseNova';
+    if (provider === 'seedream') return 'Seedream';
+    return 'OpenAI';
+}
+
+function deriveSizePresetsFromSpec(spec: ModelSpec, provider: ImageProviderId): ImageModelSizePresets | undefined {
+    const sizePolicy = spec.image?.sizePolicy;
+    if (!sizePolicy) return undefined;
+
+    if (provider === 'google' && sizePolicy.kind === 'aspect-and-tier') {
+        const tier = sizePolicy.defaultTier;
+        const options = getGeminiSizeOptionsForModel(spec.id).filter((opt) => opt.tier === tier);
+        const byRatio = new Map(options.map((opt) => [opt.ratio, opt.value]));
+        const square = byRatio.get('1:1');
+        const landscape = byRatio.get('3:2');
+        const portrait = byRatio.get('2:3');
+        if (square || landscape || portrait) {
+            return {
+                ...(square ? { square } : {}),
+                ...(landscape ? { landscape } : {}),
+                ...(portrait ? { portrait } : {})
+            };
+        }
+        return undefined;
+    }
+
+    if (provider === 'sensenova' && sizePolicy.kind === 'enumerated') {
+        const byRatio = new Map(sizePolicy.options.map((opt) => [opt.ratio, opt.value]));
+        return {
+            square: byRatio.get('1:1') ?? '2048x2048',
+            landscape: byRatio.get('16:9') ?? sizePolicy.defaultSize,
+            portrait: byRatio.get('9:16') ?? '1536x2752'
+        };
+    }
+
+    if (provider === 'seedream') {
+        return {
+            square: '2048x2048',
+            landscape: '2560x1440',
+            portrait: '1440x2560'
+        };
+    }
+
+    return undefined;
+}
+
+function deriveDefaultSizeFromSpec(spec: ModelSpec, provider: ImageProviderId): string | undefined {
+    const sizePolicy = spec.image?.sizePolicy;
+    if (!sizePolicy) return undefined;
+    if (provider === 'openai' && sizePolicy.defaultSize === 'auto') return undefined;
+    if (provider === 'google') return undefined;
+    return sizePolicy.defaultSize;
+}
+
+function deriveDefaultProviderOptionsFromSpec(spec: ModelSpec, provider: ImageProviderId): ProviderOptions | undefined {
+    if (provider === 'seedream') {
+        return {
+            response_format: spec.image?.providerExtensions?.seedreamResponseFormats?.[0] ?? 'url',
+            watermark: false
+        };
+    }
+    return undefined;
+}
+
+function modelSpecToImageModelDefinition(spec: ModelSpec, idOverride?: string): ImageModelDefinition | null {
+    if (!spec.image) return null;
+    const provider = mapSpecVendorToImageProvider(spec.vendor);
+    if (!provider) return null;
+
+    const image = spec.image;
+    const sizePolicy = image.sizePolicy;
+    const supportsCustomSize =
+        sizePolicy.kind === 'custom-bounds' ||
+        sizePolicy.kind === 'enumerated' ||
+        (sizePolicy.kind === 'aspect-and-tier' && Boolean(sizePolicy.allowCustomPixels));
+    const supportsOutputFormat = provider !== 'google' && image.uiOutputFormats.length > 1;
+    const sizePresets = deriveSizePresetsFromSpec(spec, provider);
+    const defaultSize = deriveDefaultSizeFromSpec(spec, provider);
+    const providerOptions = deriveDefaultProviderOptionsFromSpec(spec, provider);
+
+    return {
+        id: idOverride ?? spec.id,
+        label: spec.label,
+        provider,
+        providerLabel: getModelProviderShortLabel(provider),
+        supportsStreaming: image.streaming,
+        supportsEditing: image.editing,
+        supportsMask: image.maskMode !== 'none',
+        supportsCustomSize,
+        supportsQuality: Boolean(image.qualityOptions && image.qualityOptions.length > 0),
+        supportsOutputFormat,
+        supportsBackground: image.supportsBackground,
+        supportsModeration: image.moderation,
+        supportsCompression: image.compression,
+        ...(sizePresets ? { sizePresets } : {}),
+        ...(defaultSize ? { defaultSize } : {}),
+        ...(providerOptions ? { providerOptions } : {})
+    };
+}
+
+export const IMAGE_MODELS: readonly ImageModelDefinition[] = getModelSpecsByTask('image.generate')
+    .map((spec) => modelSpecToImageModelDefinition(spec))
+    .filter((item): item is ImageModelDefinition => item !== null);
 
 export const IMAGE_MODEL_IDS = IMAGE_MODELS.map((model) => model.id);
 
@@ -348,10 +228,21 @@ export function getProviderLabel(provider: ImageProviderId): string {
 }
 
 function inferProviderFromModelId(model: string): ImageProviderId {
+    const spec = resolveModelSpec(model);
+    if (spec) {
+        const mapped = mapSpecVendorToImageProvider(spec.vendor);
+        if (mapped) return mapped;
+    }
     const normalized = model.toLowerCase();
-    if (normalized.startsWith('gemini-')) return 'google';
+    if (normalized.startsWith('gemini-') || normalized.includes('nano-banana')) return 'google';
     if (normalized.startsWith('sensenova-')) return 'sensenova';
-    if (normalized.startsWith('doubao-seedream-') || normalized.startsWith('doubao-seededit-')) return 'seedream';
+    if (
+        normalized.startsWith('doubao-seedream-') ||
+        normalized.startsWith('doubao-seededit-') ||
+        normalized.startsWith('dola-seedream-')
+    ) {
+        return 'seedream';
+    }
     return 'openai';
 }
 
@@ -512,16 +403,52 @@ export function getImageModel(
     model: ImageModelId,
     customModels: readonly StoredCustomImageModel[] = []
 ): ImageModelDefinition {
-    const builtin = IMAGE_MODELS.find((item) => item.id === model);
+    const trimmed = String(model).trim();
+    const builtin = IMAGE_MODELS.find((item) => item.id === trimmed);
     if (builtin) return builtin;
 
-    const custom = normalizeCustomImageModels(customModels).find((item) => item.id === model);
+    const custom = normalizeCustomImageModels(customModels).find((item) => item.id === trimmed);
     if (custom) return createCustomImageModelDefinition(custom);
 
-    const id = String(model).trim() || DEFAULT_IMAGE_MODEL;
+    const spec = resolveModelSpec(trimmed);
+    if (spec) {
+        const fromAlias = modelSpecToImageModelDefinition(spec, trimmed || spec.id);
+        if (fromAlias) return fromAlias;
+    }
+
+    const id = trimmed || DEFAULT_IMAGE_MODEL;
+    const inferred = inferDiscoveredModelCapabilities(id);
+    const inferredCapabilities: CustomImageModelCapabilities | undefined =
+        inferred.matchedRuleId && inferred.tasks.includes('image.generate')
+            ? {
+                  ...(inferred.features?.streaming !== undefined
+                      ? { supportsStreaming: inferred.features.streaming }
+                      : {}),
+                  supportsEditing: inferred.tasks.includes('image.edit'),
+                  ...(inferred.features?.imageMask !== undefined
+                      ? { supportsMask: inferred.features.imageMask }
+                      : {}),
+                  ...(inferred.features?.customImageSize !== undefined
+                      ? { supportsCustomSize: inferred.features.customImageSize }
+                      : {}),
+                  ...(inferred.features?.outputFormat !== undefined
+                      ? { supportsOutputFormat: inferred.features.outputFormat }
+                      : {}),
+                  ...(inferred.features?.background !== undefined
+                      ? { supportsBackground: inferred.features.background }
+                      : {}),
+                  ...(inferred.features?.moderation !== undefined
+                      ? { supportsModeration: inferred.features.moderation }
+                      : {}),
+                  ...(inferred.features?.outputCompression !== undefined
+                      ? { supportsCompression: inferred.features.outputCompression }
+                      : {})
+              }
+            : undefined;
     return createCustomImageModelDefinition({
         id,
-        provider: inferProviderFromModelId(id)
+        provider: inferProviderFromModelId(id),
+        ...(inferredCapabilities ? { capabilities: inferredCapabilities } : {})
     });
 }
 

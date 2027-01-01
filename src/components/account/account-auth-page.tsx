@@ -140,33 +140,36 @@ function LegalDocumentDialog({
     onOpenChange: (open: boolean) => void;
 }) {
     const { t } = useAppLanguage();
-    const [content, setContent] = React.useState('');
-    const [loading, setLoading] = React.useState(false);
-    const [error, setError] = React.useState('');
+    const [resultState, setResultState] = React.useState<{
+        kind: LegalKind;
+        content: string;
+        error: string;
+    } | null>(null);
     const title = t(kind === 'agreement' ? 'account.auth.userAgreement' : 'account.auth.privacyPolicy');
+    const loading = open && resultState?.kind !== kind;
+    const content = resultState?.kind === kind ? resultState.content : '';
+    const error = resultState?.kind === kind ? resultState.error : '';
 
     React.useEffect(() => {
         if (!open) return;
         let cancelled = false;
-        setLoading(true);
-        setError('');
         const path = kind === 'agreement' ? '/api/account/legal/agreement' : '/api/account/legal/privacy';
         void accountFetch<Record<string, unknown>>(path)
             .then((result) => {
                 if (cancelled) return;
                 const value = kind === 'agreement' ? result.agreement : result.privacyPolicy;
-                setContent(legalText(value));
+                setResultState({ kind, content: legalText(value), error: '' });
             })
             .catch((nextError: unknown) => {
                 if (cancelled) return;
-                setError(
-                    nextError instanceof AccountClientError
-                        ? t(nextError.messageKey)
-                        : t('account.errors.upstream_error')
-                );
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
+                setResultState({
+                    kind,
+                    content: '',
+                    error:
+                        nextError instanceof AccountClientError
+                            ? t(nextError.messageKey)
+                            : t('account.errors.upstream_error')
+                });
             });
         return () => {
             cancelled = true;
@@ -239,10 +242,12 @@ export function AccountAuthPage() {
             'conflict',
             'upstream_error'
         ]);
-        setError(t(`account.errors.${knownCodes.has(authError) ? authError : 'upstream_error'}`));
+        const message = t(`account.errors.${knownCodes.has(authError) ? authError : 'upstream_error'}`);
         params.delete('authError');
         const search = params.toString();
         window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}`);
+        const frameId = window.requestAnimationFrame(() => setError(message));
+        return () => window.cancelAnimationFrame(frameId);
     }, [t]);
 
     React.useEffect(() => {
@@ -612,7 +617,7 @@ export function AccountAuthPage() {
                     <Link
                         href='/'
                         className='focus-visible:ring-ring/50 flex min-w-0 items-center gap-2.5 rounded-md focus-visible:ring-2 focus-visible:outline-none'>
-                        <span className='ring-border flex size-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 dark:bg-white/95'>
+                        <span className='ring-border bg-card flex size-9 shrink-0 items-center justify-center rounded-lg shadow-sm ring-1'>
                             <Image src='/favicon.svg' alt='' aria-hidden='true' width={24} height={24} />
                         </span>
                         <span className='truncate text-sm font-semibold' data-i18n-skip>

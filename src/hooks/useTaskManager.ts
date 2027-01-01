@@ -6,8 +6,19 @@ import { withWorkspaceScope } from '@/lib/creative-workspace-history';
 import { persistHistorySourceImages } from '@/lib/history-assets';
 import { generateId, generateShortId } from '@/lib/id';
 import type { ManagedTaskClientRecord } from '@/lib/managed-task-types';
-import type { StoredCustomImageModel } from '@/lib/model-registry';
-import type { ProviderEndpointSource, ProviderKind, ProviderProtocol } from '@/lib/provider-model-catalog';
+import { getModelProvider, type StoredCustomImageModel } from '@/lib/model-registry';
+import {
+    mapImageProtocolToProviderFamily,
+    mapImageProtocolToProviderKind,
+    resolveImageExecutionProtocol,
+    type ResolvedExecutionTarget
+} from '@/lib/protocols';
+import type {
+    ProviderEndpoint,
+    ProviderEndpointSource,
+    ProviderKind,
+    ProviderProtocol
+} from '@/lib/provider-model-catalog';
 import type { ProviderOptions } from '@/lib/provider-options';
 import type { ProviderUsage } from '@/lib/provider-types';
 import type { ShowcaseAttribution } from '@/lib/showcase';
@@ -21,7 +32,6 @@ import {
     type TaskProgress
 } from '@/lib/taskExecutor';
 import type { TaskStatus } from '@/lib/tasks';
-import type { VisionTextProviderInstance } from '@/lib/vision-text-provider-instances';
 import type {
     ImageToTextStructuredResult,
     VisionTextApiCompatibility,
@@ -31,7 +41,7 @@ import type {
     VisionTextTaskType
 } from '@/lib/vision-text-types';
 import type { WorkspaceTaskScope } from '@/types/creative-workspace';
-import type { HistoryMetadata, VisionTextHistoryMetadata } from '@/types/history';
+import type { HistoryMetadata, ImageComplexity, ImageQuality, VisionTextHistoryMetadata } from '@/types/history';
 import * as React from 'react';
 
 export type WorkbenchTaskMode = 'generate' | 'edit' | 'image-to-text' | 'text-to-video' | 'image-to-video';
@@ -58,7 +68,8 @@ export type ImageSubmitParams = {
     prompt: string;
     n: number;
     size?: string;
-    quality?: 'low' | 'medium' | 'high' | 'auto';
+    quality?: ImageQuality;
+    complexity?: ImageComplexity;
     output_format?: 'png' | 'jpeg' | 'webp';
     output_compression?: number;
     background?: 'transparent' | 'opaque' | 'auto';
@@ -68,6 +79,7 @@ export type ImageSubmitParams = {
     enableStreaming: boolean;
     partialImages: 1 | 2 | 3;
     connectionMode: 'proxy' | 'direct';
+    target?: ResolvedExecutionTarget;
     providerInstanceId?: string;
     providerEndpointSource?: ProviderEndpointSource;
     providerEndpointName?: string;
@@ -83,7 +95,6 @@ export type ImageSubmitParams = {
     seedreamApiBaseUrl?: string;
     customImageModels?: StoredCustomImageModel[];
     providerOptions?: ProviderOptions;
-    passwordHash?: string;
     imageStorageMode: 'fs' | 'indexeddb' | 'auto';
     imageStoragePath?: string;
     managedTaskRecord?: ManagedTaskClientRecord;
@@ -97,8 +108,8 @@ export type ImageToTextSubmitParams = {
     connectionMode: 'proxy' | 'direct';
     providerKind: VisionTextProviderKind;
     providerProtocol?: ProviderProtocol | string;
-    providerInstances: readonly VisionTextProviderInstance[];
-    providerInstanceId?: string;
+    providerEndpoints?: readonly ProviderEndpoint[];
+    providerEndpointId?: string;
     taskType: VisionTextTaskType;
     detail: VisionTextDetail;
     responseFormat: VisionTextResponseFormat;
@@ -109,9 +120,6 @@ export type ImageToTextSubmitParams = {
     apiCompatibility: VisionTextApiCompatibility;
     apiKey?: string;
     apiBaseUrl?: string;
-    openaiApiKey?: string;
-    openaiApiBaseUrl?: string;
-    passwordHash?: string;
     imageStorageMode: 'fs' | 'indexeddb' | 'auto';
     imageStoragePath?: string;
 } & BatchTaskMetadata;
@@ -158,6 +166,39 @@ interface TaskState {
     workspaceNameSnapshot?: string;
     managedTaskId?: string;
     runDetails?: TaskRunDetails;
+}
+
+function resolveImageTargetFromSubmitParams(params: ImageSubmitParams): ResolvedExecutionTarget {
+    if (params.target) return params.target;
+
+    const inferredProvider = getModelProvider(params.model, params.customImageModels);
+    const protocol = resolveImageExecutionProtocol({
+        provider: params.providerEndpointProvider ?? inferredProvider,
+        protocol: params.providerEndpointProtocol
+    });
+    const family = mapImageProtocolToProviderFamily(protocol);
+    const accountManaged = params.providerEndpointSource === 'account-managed';
+
+    const credentials = accountManaged
+        ? { apiKey: '', apiBaseUrl: '' }
+        : family === 'google'
+          ? { apiKey: params.geminiApiKey ?? '', apiBaseUrl: params.geminiApiBaseUrl ?? '' }
+          : family === 'seedream'
+            ? { apiKey: params.seedreamApiKey ?? '', apiBaseUrl: params.seedreamApiBaseUrl ?? '' }
+            : family === 'sensenova'
+              ? { apiKey: params.sensenovaApiKey ?? '', apiBaseUrl: params.sensenovaApiBaseUrl ?? '' }
+              : { apiKey: params.apiKey ?? '', apiBaseUrl: params.apiBaseUrl ?? '' };
+
+    return {
+        endpointId: params.providerInstanceId,
+        source: params.providerEndpointSource,
+        provider: params.providerEndpointProvider ?? mapImageProtocolToProviderKind(protocol),
+        protocol,
+        apiBaseUrl: credentials.apiBaseUrl,
+        apiKey: credentials.apiKey,
+        rawModelId: params.model,
+        capability: params.mode === 'edit' ? 'image.edit' : 'image.generate'
+    };
 }
 
 function generateTaskId(): string {
@@ -305,14 +346,9 @@ export function useTaskManager(
     onVisionTextHistoryEntry?: (entry: VisionTextHistoryMetadata) => void
 ) {
     const [tasks, setTasks] = React.useState<TaskState[]>([]);
-    const [maxCon, setMaxCon] = React.useState(maxConcurrent);
     const abortControllersRef = React.useRef<Map<string, AbortController>>(new Map());
     const paramsRef = React.useRef<Map<string, SubmitParams>>(new Map());
     const retryParamsRef = React.useRef<Map<string, SubmitParams>>(new Map());
-
-    React.useEffect(() => {
-        setMaxCon(maxConcurrent);
-    }, [maxConcurrent]);
 
     const previousTaskStatusesRef = React.useRef<Map<string, TaskStatus>>(new Map());
 
@@ -419,7 +455,7 @@ export function useTaskManager(
                                               text: progress.text,
                                               structured: progress.structured ?? null,
                                               durationMs: elapsedMonotonic(),
-                                              providerInstanceId: params.providerInstanceId || '',
+                                              providerInstanceId: params.providerEndpointId || '',
                                               model: params.model
                                           }
                                       }
@@ -433,8 +469,8 @@ export function useTaskManager(
                     connectionMode: params.connectionMode,
                     providerKind: params.providerKind,
                     providerProtocol: params.providerProtocol,
-                    providerInstances: params.providerInstances,
-                    providerInstanceId: params.providerInstanceId,
+                    providerEndpoints: params.providerEndpoints,
+                    providerEndpointId: params.providerEndpointId,
                     model: params.model,
                     prompt: params.prompt,
                     imageFiles: params.imageFiles,
@@ -448,9 +484,6 @@ export function useTaskManager(
                     apiCompatibility: params.apiCompatibility,
                     apiKey: params.apiKey,
                     apiBaseUrl: params.apiBaseUrl,
-                    openaiApiKey: params.openaiApiKey,
-                    openaiApiBaseUrl: params.openaiApiBaseUrl,
-                    passwordHash: params.passwordHash,
                     onProgress,
                     signal: controller.signal
                 })
@@ -518,12 +551,11 @@ export function useTaskManager(
                                     const sourceImageResult = await persistHistorySourceImages(params.imageFiles, {
                                         storageMode: params.imageStorageMode,
                                         desktopStoragePath: params.imageStoragePath,
-                                        passwordHash: params.passwordHash,
                                         source: 'uploaded',
                                         timestamp
                                     });
-                                    const providerInstance = params.providerInstances.find(
-                                        (instance) => instance.id === result.providerInstanceId
+                                    const providerEndpoint = params.providerEndpoints?.find(
+                                        (endpoint) => endpoint.id === result.providerInstanceId
                                     );
                                     const historyEntry: VisionTextHistoryMetadata = {
                                         id: generateVisionTextHistoryId(timestamp),
@@ -541,7 +573,7 @@ export function useTaskManager(
                                         structuredResult: result.structured,
                                         providerKind: result.provider,
                                         providerInstanceId: result.providerInstanceId,
-                                        providerInstanceName: providerInstance?.name,
+                                        providerInstanceName: providerEndpoint?.name,
                                         model: result.model,
                                         apiCompatibility: params.apiCompatibility,
                                         usage: result.usage as ProviderUsage | undefined,
@@ -632,25 +664,18 @@ export function useTaskManager(
                 }
             };
 
+            const resolvedTarget = resolveImageTargetFromSubmitParams(params);
             const execParams: TaskExecutionParams = {
                 connectionMode: params.connectionMode,
                 clientTaskId: taskId,
+                target: resolvedTarget,
                 providerInstanceId: params.providerInstanceId,
                 providerEndpointSource: params.providerEndpointSource,
                 providerEndpointName: params.providerEndpointName,
                 providerEndpointProvider: params.providerEndpointProvider,
                 providerEndpointProtocol: params.providerEndpointProtocol,
-                apiKey: params.apiKey,
-                apiBaseUrl: params.apiBaseUrl,
-                geminiApiKey: params.geminiApiKey,
-                geminiApiBaseUrl: params.geminiApiBaseUrl,
-                sensenovaApiKey: params.sensenovaApiKey,
-                sensenovaApiBaseUrl: params.sensenovaApiBaseUrl,
-                seedreamApiKey: params.seedreamApiKey,
-                seedreamApiBaseUrl: params.seedreamApiBaseUrl,
                 customImageModels: params.customImageModels,
                 providerOptions: params.providerOptions,
-                passwordHash: params.passwordHash,
                 imageStorageMode: params.imageStorageMode,
                 imageStoragePath: params.imageStoragePath,
                 mode: params.mode,
@@ -659,6 +684,7 @@ export function useTaskManager(
                 n: params.n,
                 size: params.size,
                 quality: params.quality,
+                complexity: params.complexity,
                 output_format: params.output_format,
                 output_compression: params.output_compression,
                 background: params.background,
@@ -800,10 +826,10 @@ export function useTaskManager(
 
     React.useEffect(() => {
         const active = tasks.filter((t) => t.status === 'running' || t.status === 'streaming').length;
-        const availableSlots = Math.max(0, maxCon - active);
+        const availableSlots = Math.max(0, maxConcurrent - active);
         const queuedTasks = tasks.filter((t) => t.status === 'queued').slice(0, availableSlots);
         queuedTasks.forEach((task) => beginExecute(task.id));
-    }, [tasks, maxCon, beginExecute]);
+    }, [tasks, maxConcurrent, beginExecute]);
 
     const submitTasks = React.useCallback((paramsList: SubmitParams[]) => {
         if (paramsList.length === 0) return [] as string[];
@@ -916,6 +942,6 @@ export function useTaskManager(
         cancelTask,
         retryTask,
         clearCompleted,
-        maxConcurrent: maxCon
+        maxConcurrent
     };
 }

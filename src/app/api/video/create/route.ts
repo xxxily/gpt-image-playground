@@ -8,7 +8,6 @@ import {
     parseJsonBody,
     parseProviderEndpoint,
     validateEndpointUrl,
-    validatePassword,
     videoErrorResponse
 } from '@/lib/video-route-helpers';
 import {
@@ -21,8 +20,6 @@ const logger = createServerLogger('api.video.create');
 export async function POST(request: NextRequest) {
     try {
         const body = await parseJsonBody(request);
-        const auth = validatePassword(request, body.passwordHash);
-        if (auth) return auth;
 
         const endpoint = parseProviderEndpoint(body.endpoint);
         if (!endpoint) {
@@ -64,7 +61,7 @@ export async function POST(request: NextRequest) {
                 : {})
         };
 
-        const fetcher = buildServerFetcher(endpoint);
+        const fetcher = buildServerFetcher(endpoint, request.signal);
         const result = await adapter!.submit(submitInput, fetcher);
         return NextResponse.json(result);
     } catch (error) {

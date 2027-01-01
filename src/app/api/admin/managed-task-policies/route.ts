@@ -21,7 +21,7 @@ function toManagedTaskActor(
 
 export async function GET(request: NextRequest) {
     try {
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const policies = await listManagedTaskPoliciesAdmin();
         return NextResponse.json({ policies });
     } catch (error) {

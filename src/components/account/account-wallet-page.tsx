@@ -44,8 +44,24 @@ export function AccountWalletPage() {
     }, [errorMessage]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void accountFetch<{ wallet: AccountWallet }>('/api/account/wallet')
+            .then((result) => {
+                if (!cancelled) {
+                    setWallet(result.wallet);
+                    setError('');
+                }
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(errorMessage(nextError));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [errorMessage]);
 
     const redeem = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();

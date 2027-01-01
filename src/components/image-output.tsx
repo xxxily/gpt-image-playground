@@ -44,27 +44,44 @@ export function ImageOutput({
     streamingPreviewImages
 }: ImageOutputProps) {
     const { t } = useAppLanguage();
-    const [zoomOpen, setZoomOpen] = React.useState(false);
-    const [zoomSrc, setZoomSrc] = React.useState<string | null>(null);
-    const [zoomIndex, setZoomIndex] = React.useState(0);
+    const imageBatchSignature = React.useMemo(
+        () => imageBatch?.map((img) => `${img.filename}:${img.path}`).join('|') ?? '',
+        [imageBatch]
+    );
+    const [zoomState, setZoomState] = React.useState<{
+        batchSignature: string;
+        open: boolean;
+        src: string | null;
+        index: number;
+    }>({
+        batchSignature: '',
+        open: false,
+        src: null,
+        index: 0
+    });
+    const zoomOpen = zoomState.open && zoomState.batchSignature === imageBatchSignature;
+    const zoomSrc = zoomOpen ? zoomState.src : null;
+    const zoomIndex = zoomOpen ? zoomState.index : 0;
 
-    const initialElapsed = taskStartedAt ? Date.now() - taskStartedAt : 0;
-    const [elapsedMs, setElapsedMs] = React.useState(isLoading ? initialElapsed : 0);
+    const elapsedSessionKey = isLoading ? `${taskStartedAt ?? 'active'}` : '';
+    const [elapsedState, setElapsedState] = React.useState<{ key: string; ms: number }>({ key: '', ms: 0 });
 
     React.useEffect(() => {
-        if (!isLoading) {
-            setElapsedMs(0);
-            return;
-        }
+        if (!isLoading) return;
 
+        const start = taskStartedAt || Date.now();
         const tick = () => {
-            const start = taskStartedAt || Date.now();
-            setElapsedMs(Date.now() - start);
+            setElapsedState({ key: elapsedSessionKey, ms: Math.max(0, Date.now() - start) });
         };
-        tick();
+        const frame = window.requestAnimationFrame(tick);
         const interval = window.setInterval(tick, 99);
-        return () => window.clearInterval(interval);
-    }, [isLoading, taskStartedAt]);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearInterval(interval);
+        };
+    }, [elapsedSessionKey, isLoading, taskStartedAt]);
+
+    const elapsedMs = isLoading && elapsedState.key === elapsedSessionKey ? elapsedState.ms : 0;
 
     const formatMs = (ms: number) => {
         const s = Math.floor(ms / 1000);
@@ -72,21 +89,17 @@ export function ImageOutput({
         return `${s}.${frac.toString().padStart(2, '0')}s`;
     };
 
-    const openZoom = React.useCallback((src: string, index?: number) => {
-        setZoomSrc(src);
-        setZoomIndex(index ?? 0);
-        setZoomOpen(true);
-    }, []);
-
-    const imageBatchSignature = React.useMemo(
-        () => imageBatch?.map((img) => `${img.filename}:${img.path}`).join('|') ?? '',
-        [imageBatch]
+    const openZoom = React.useCallback(
+        (src: string, index?: number) => {
+            setZoomState({
+                batchSignature: imageBatchSignature,
+                open: true,
+                src,
+                index: index ?? 0
+            });
+        },
+        [imageBatchSignature]
     );
-
-    React.useEffect(() => {
-        setZoomOpen(false);
-        setZoomSrc(null);
-    }, [imageBatchSignature]);
 
     const handleSendClick = () => {
         if (typeof viewMode === 'number' && imageBatch && imageBatch[viewMode]) {
@@ -130,7 +143,7 @@ export function ImageOutput({
                                 <div className='text-on-panel-muted absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 px-3 py-1.5'>
                                     <Spinner size='md' />
                                     <p className='text-sm'>
-                                        <LocalizedMessage id='phase4b.streamingPreview' />
+                                        <LocalizedMessage id='workbench.output.streamingPreview' />
                                     </p>
                                     <p
                                         className='text-on-panel-muted font-mono text-xs tabular-nums'
@@ -152,7 +165,7 @@ export function ImageOutput({
                                 <div className='text-on-panel-muted absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/50'>
                                     <Spinner size='2xl' />
                                     <p>
-                                        <LocalizedMessage id='phase4b.editingImage' />
+                                        <LocalizedMessage id='workbench.output.editingImage' />
                                     </p>
                                     <p className='text-on-panel-muted font-mono text-xs tabular-nums'>
                                         {formatMs(elapsedMs)}
@@ -163,7 +176,7 @@ export function ImageOutput({
                             <div className='text-on-panel-muted flex h-full w-full flex-col items-center justify-center gap-1'>
                                 <Spinner size='2xl' />
                                 <p>
-                                    <LocalizedMessage id='phase4b.generatingImage' />
+                                    <LocalizedMessage id='common.generatingImage' />
                                 </p>
                                 <p className='text-on-panel-faint font-mono text-xs tabular-nums'>
                                     {formatMs(elapsedMs)}
@@ -217,14 +230,14 @@ export function ImageOutput({
                         ) : (
                             <div className='text-on-panel-faint flex h-full items-center justify-center text-center'>
                                 <p>
-                                    <LocalizedMessage id='phase4b.imageDisplayFailed' />
+                                    <LocalizedMessage id='workbench.output.imageDisplayFailed' />
                                 </p>
                             </div>
                         )
                     ) : (
                         <EmptyState
                             icon={<ImageIcon />}
-                            description={<LocalizedMessage id='phase4b.generatedImagesWillAppearHere' />}
+                            description={<LocalizedMessage id='common.generatedImagesWillAppearHere' />}
                             className='h-full min-h-[220px]'
                         />
                     )}
@@ -255,11 +268,11 @@ export function ImageOutput({
                                 className={cn(
                                     'h-8 w-8 overflow-hidden rounded p-0.5',
                                     viewMode === index
-                                        ? 'ring-2 ring-white ring-offset-1 ring-offset-black'
+                                        ? 'ring-primary ring-offset-background ring-2 ring-offset-1'
                                         : 'opacity-60 hover:opacity-100'
                                 )}
                                 onClick={() => onViewChange(index)}
-                                aria-label={t('phase4b.viewImage', { index: index + 1 })}>
+                                aria-label={t('workbench.output.viewImage', { index: index + 1 })}>
                                 <Image
                                     src={img.path}
                                     alt={`Thumbnail ${index + 1}`}
@@ -291,17 +304,17 @@ export function ImageOutput({
                 src={zoomSrc}
                 open={zoomOpen}
                 onClose={() => {
-                    setZoomOpen(false);
-                    setZoomSrc(null);
+                    setZoomState((current) => ({ ...current, open: false, src: null }));
                 }}
                 onSendToEdit={imageBatch ? handleZoomSendToEdit : undefined}
                 images={imageBatch?.map((img) => ({ src: img.path, filename: img.filename, sizeBytes: img.size }))}
                 currentIndex={zoomIndex}
                 onNavigate={(nextIndex) => {
-                    setZoomIndex(nextIndex);
-                    if (imageBatch && imageBatch[nextIndex]) {
-                        setZoomSrc(imageBatch[nextIndex].path);
-                    }
+                    setZoomState((current) => ({
+                        ...current,
+                        index: nextIndex,
+                        src: imageBatch && imageBatch[nextIndex] ? imageBatch[nextIndex].path : current.src
+                    }));
                 }}
             />
         </WorkbenchCard>

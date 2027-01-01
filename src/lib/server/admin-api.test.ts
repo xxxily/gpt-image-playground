@@ -6,7 +6,10 @@ const originalAuthBaseUrl = process.env.AUTH_BASE_URL;
 const originalSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
 const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
 
-function restoreEnv(key: 'AUTH_BASE_URL' | 'NEXT_PUBLIC_SITE_URL' | 'NEXT_PUBLIC_APP_URL', value: string | undefined): void {
+function restoreEnv(
+    key: 'AUTH_BASE_URL' | 'NEXT_PUBLIC_SITE_URL' | 'NEXT_PUBLIC_APP_URL',
+    value: string | undefined
+): void {
     if (value === undefined) {
         delete process.env[key];
         return;
@@ -54,36 +57,29 @@ describe('assertAdminMutationOrigin', () => {
         expect(() => assertAdminMutationOrigin(request)).not.toThrow();
     });
 
-    it('allows the forwarded public origin from a reverse proxy', () => {
+    it('rejects a spoofed X-Forwarded-Host origin even when Origin matches X-Forwarded-Host', () => {
         clearConfiguredOrigins();
+        process.env.AUTH_BASE_URL = 'https://img-playground.anzz.site';
         const request = makeAdminPostRequest('http://127.0.0.1:3000/api/admin/bootstrap', {
             host: '127.0.0.1:3000',
-            origin: 'https://img-playground.anzz.site',
-            'x-forwarded-host': 'img-playground.anzz.site',
+            origin: 'https://evil.example',
+            'x-forwarded-host': 'evil.example',
             'x-forwarded-proto': 'https'
         });
 
-        expect(() => assertAdminMutationOrigin(request)).not.toThrow();
+        expect(() => assertAdminMutationOrigin(request)).toThrow(AdminApiError);
     });
 
-    it('allows an alias domain when the reverse proxy forwards that public host', () => {
+    it('allows an alias domain only when explicitly listed in AUTH_TRUSTED_ORIGINS', () => {
         clearConfiguredOrigins();
         process.env.AUTH_BASE_URL = 'https://img-playground.anzz.site';
+        vi.stubEnv('TRUST_PROXY_HEADERS', 'true');
+        vi.stubEnv('AUTH_TRUSTED_ORIGINS', 'https://i.anzz.site');
         const request = makeAdminPostRequest('http://127.0.0.1:3000/api/admin/login', {
             host: '127.0.0.1:3000',
             origin: 'https://i.anzz.site',
             'x-forwarded-host': 'i.anzz.site',
             'x-forwarded-proto': 'https'
-        });
-
-        expect(() => assertAdminMutationOrigin(request)).not.toThrow();
-    });
-
-    it('allows extra trusted admin origins from AUTH_TRUSTED_ORIGINS', () => {
-        clearConfiguredOrigins();
-        vi.stubEnv('AUTH_TRUSTED_ORIGINS', 'https://i.anzz.site');
-        const request = makeAdminPostRequest('http://127.0.0.1:3000/api/admin/login', {
-            origin: 'https://i.anzz.site'
         });
 
         expect(() => assertAdminMutationOrigin(request)).not.toThrow();

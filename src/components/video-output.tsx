@@ -71,12 +71,19 @@ export function VideoOutput({
     onConfigureError
 }: VideoOutputProps) {
     const { t, formatNumber } = useAppLanguage();
-    const [now, setNow] = React.useState<number>(Date.now());
+    const [now, setNow] = React.useState<number | null>(null);
 
     React.useEffect(() => {
-        if (!task || task.completedAt) return;
-        const interval = setInterval(() => setNow(Date.now()), 1000);
-        return () => clearInterval(interval);
+        if (!task) return;
+        const frame = window.requestAnimationFrame(() => setNow(Date.now()));
+        if (task.completedAt) {
+            return () => window.cancelAnimationFrame(frame);
+        }
+        const interval = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearInterval(interval);
+        };
     }, [task]);
 
     const completedVideo = task?.resultAssetRefs?.find((ref) => ref.kind === 'video');
@@ -99,7 +106,7 @@ export function VideoOutput({
     const showCancel = inProgress && onCancel;
     const showDismiss = !inProgress && onDismiss;
     const showRetry = (task.status === 'failed' || task.status === 'expired') && onRetry;
-    const elapsedSeconds = formatElapsed(task, now, formatNumber);
+    const elapsedSeconds = formatElapsed(task, now ?? task.startedAt ?? 0, formatNumber);
     const progressPercent =
         typeof task.progress === 'number' && Number.isFinite(task.progress)
             ? Math.round(Math.max(0, Math.min(1, task.progress)) * 100)
@@ -182,7 +189,8 @@ export function VideoOutput({
                     <div className='space-y-3'>
                         <VideoPlayer src={videoSrc} poster={posterSrc} />
                         {task.resultRemoteUrlExpiresAt &&
-                            task.resultRemoteUrlExpiresAt < Date.now() + 60 * 60 * 1000 && (
+                            now !== null &&
+                            task.resultRemoteUrlExpiresAt < now + 60 * 60 * 1000 && (
                                 <p className='flex items-center gap-2 rounded-md border border-[color:var(--app-panel-divider)] bg-[color:var(--app-panel-subtle)] px-3 py-2 text-xs text-[color:var(--app-text-on-panel-muted)]'>
                                     <TriangleAlert aria-hidden='true' className='h-3.5 w-3.5 shrink-0' />
                                     <span>{t('video.output.expiringSoon')}</span>

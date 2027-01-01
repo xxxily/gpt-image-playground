@@ -5,7 +5,6 @@ import type { HistoryMetadata, VisionTextHistoryMetadata, VisionTextSourceImageR
 export type PersistHistorySourceImagesOptions = {
     storageMode: 'fs' | 'indexeddb' | 'auto';
     desktopStoragePath?: string;
-    passwordHash?: string;
     source?: VisionTextSourceImageRef['source'];
     timestamp?: number;
 };
@@ -42,15 +41,13 @@ function getExtensionFromFile(file: File): string {
 }
 
 function resolveRequestedStorageMode(mode: PersistHistorySourceImagesOptions['storageMode']): 'fs' | 'indexeddb' {
+    // Web runtime no longer supports server-side filesystem (fs) storage; always use IndexedDB.
+    if (!isTauriDesktop()) return 'indexeddb';
     if (mode === 'fs' || mode === 'indexeddb') return mode;
 
     const explicitMode = process.env.NEXT_PUBLIC_IMAGE_STORAGE_MODE;
-    const vercelEnv = process.env.NEXT_PUBLIC_VERCEL_ENV;
-    const isOnVercel = vercelEnv === 'production' || vercelEnv === 'preview';
-
-    if (explicitMode === 'fs') return 'fs';
     if (explicitMode === 'indexeddb') return 'indexeddb';
-    return isOnVercel ? 'indexeddb' : 'fs';
+    return 'fs';
 }
 
 export async function computeBlobSha256(blob: Blob): Promise<string> {
@@ -92,44 +89,6 @@ async function getImageDimensions(blob: Blob): Promise<{ width?: number; height?
 
 function createHistoryAssetFilename(file: File, timestamp: number, index: number, sha256: string): string {
     return `vision-source-${timestamp}-${index}-${sha256.slice(0, 10)}.${getExtensionFromFile(file)}`;
-}
-
-async function saveHistoryAssetToServer(
-    file: File,
-    filename: string,
-    passwordHash?: string
-): Promise<{ filename: string; path: string; size: number; mimeType: string }> {
-    const formData = new FormData();
-    formData.append('file', file, filename);
-    formData.append('filename', filename);
-    if (passwordHash) formData.append('passwordHash', passwordHash);
-
-    const response = await fetch('/api/history-assets', {
-        method: 'POST',
-        body: formData
-    });
-
-    if (!response.ok) {
-        const message = await response.text().catch(() => '');
-        throw new Error(message || `History asset upload failed with status ${response.status}`);
-    }
-
-    const payload = (await response.json()) as {
-        filename?: string;
-        path?: string;
-        size?: number;
-        mimeType?: string;
-    };
-    if (!payload.filename || !payload.path) {
-        throw new Error('History asset upload returned an invalid response.');
-    }
-
-    return {
-        filename: payload.filename,
-        path: payload.path,
-        size: typeof payload.size === 'number' ? payload.size : file.size,
-        mimeType: payload.mimeType || file.type || 'application/octet-stream'
-    };
 }
 
 async function saveBlobToIndexedDb(filename: string, blob: Blob, sha256: string): Promise<void> {
@@ -186,25 +145,6 @@ async function persistOneSourceImage(
         }
     }
 
-    if (requestedStorageMode === 'fs' && !isTauriDesktop()) {
-        try {
-            const saved = await saveHistoryAssetToServer(file, filename, options.passwordHash);
-            return {
-                ref: {
-                    ...baseRef,
-                    filename: saved.filename,
-                    path: saved.path,
-                    storageModeUsed: 'fs',
-                    mimeType: saved.mimeType,
-                    size: saved.size
-                },
-                usedFallback: false
-            };
-        } catch (error) {
-            console.warn('Failed to save vision source image through Web history asset route, falling back to IndexedDB:', error);
-        }
-    }
-
     await saveBlobToIndexedDb(filename, blob, sha256);
     return {
         ref: {
@@ -252,14 +192,13 @@ export function resolveHistoryAssetSrc(
     const cached = getImageSrc?.(ref.filename);
     if (cached) return cached;
 
-    if (ref.path) return ref.path;
-    if (ref.storageModeUsed === 'indexeddb' || isTauriDesktop()) return getImageSrc?.(ref.filename);
-    return `/api/image/${encodeURIComponent(ref.filename)}`;
+    if (ref.path && !ref.path.startsWith('/api/image/')) return ref.path;
+    return undefined;
 }
 
 export async function loadHistoryAssetAsFile(
     ref: VisionTextSourceImageRef,
-    options: { desktopStoragePath?: string; passwordHash?: string | null } = {}
+    options: { desktopStoragePath?: string } = {}
 ): Promise<File | null> {
     const record = await db.images.get(ref.filename);
     const mimeType = ref.mimeType || record?.mimeType || getMimeTypeFromFilename(ref.filename);
@@ -280,7 +219,8 @@ export async function loadHistoryAssetAsFile(
         }
     }
 
-    const url = ref.path || `/api/image/${encodeURIComponent(ref.filename)}`;
+    const url = ref.path && !ref.path.startsWith('/api/image/') ? ref.path : null;
+    if (!url) return null;
     try {
         const response = await fetch(url, { credentials: 'same-origin' });
         if (!response.ok) return null;
@@ -315,7 +255,7 @@ export function getHistoryAssetReferenceCounts(
 export async function deleteUnreferencedHistoryAssets(
     refs: readonly VisionTextSourceImageRef[],
     referenceCounts: ReadonlyMap<string, number>,
-    options: { desktopStoragePath?: string; passwordHash?: string | null } = {}
+    options: { desktopStoragePath?: string } = {}
 ): Promise<string[]> {
     const deleted: string[] = [];
     const refsByFilename = new Map<string, VisionTextSourceImageRef>();
@@ -336,17 +276,6 @@ export async function deleteUnreferencedHistoryAssets(
                 }
             ).catch((err) => {
                 console.warn('[history-assets] desktop delete_local_images failed', filename, err);
-            });
-        } else if (ref?.storageModeUsed === 'fs') {
-            await fetch('/api/image-delete', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    filenames: [filename],
-                    ...(options.passwordHash ? { passwordHash: options.passwordHash } : {})
-                })
-            }).catch((err) => {
-                console.warn('[history-assets] /api/image-delete failed', filename, err);
             });
         }
         await db.images.delete(filename).catch((err) => {

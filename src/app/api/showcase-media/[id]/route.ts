@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 
 async function canReadAdminPreview(request: NextRequest): Promise<boolean> {
     try {
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         return true;
     } catch (error) {
         if (error instanceof AdminApiError && (error.status === 401 || error.status === 403)) return false;

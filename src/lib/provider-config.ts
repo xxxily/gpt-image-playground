@@ -1,9 +1,17 @@
 import type { AppConfig } from '@/lib/config';
-import type { ImageProviderId } from '@/lib/model-registry';
-import { resolveProviderInstanceCredentials, type ProviderInstanceCredentialOverrides } from '@/lib/provider-instances';
+import { getProviderLabel, type ImageProviderId } from '@/lib/model-registry';
+import {
+    findImageEndpoint,
+    getDefaultImageEndpointId
+} from '@/lib/provider-model-catalog';
 
 export const SENSENOVA_DEFAULT_BASE_URL = 'https://token.sensenova.cn/v1';
 export const SEEDREAM_DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3';
+
+export type ProviderCredentialOverrides = {
+    apiKey?: string;
+    apiBaseUrl?: string;
+};
 
 export type ProviderCredentialConfig = {
     apiKey: string;
@@ -11,11 +19,6 @@ export type ProviderCredentialConfig = {
     providerLabel: string;
     providerInstanceId: string;
     providerInstanceName: string;
-};
-
-export type ProviderConfigFieldNames = {
-    apiKey: keyof Pick<AppConfig, 'openaiApiKey' | 'geminiApiKey' | 'sensenovaApiKey' | 'seedreamApiKey'>;
-    apiBaseUrl: keyof Pick<AppConfig, 'openaiApiBaseUrl' | 'geminiApiBaseUrl' | 'sensenovaApiBaseUrl' | 'seedreamApiBaseUrl'>;
 };
 
 export function normalizeOpenAICompatibleBaseUrl(value: string | undefined): string {
@@ -42,38 +45,24 @@ export function normalizeOpenAICompatibleBaseUrl(value: string | undefined): str
     }
 }
 
-export function getProviderConfigFieldNames(provider: ImageProviderId): ProviderConfigFieldNames {
-    if (provider === 'google') {
-        return { apiKey: 'geminiApiKey', apiBaseUrl: 'geminiApiBaseUrl' };
-    }
-    if (provider === 'sensenova') {
-        return { apiKey: 'sensenovaApiKey', apiBaseUrl: 'sensenovaApiBaseUrl' };
-    }
-    if (provider === 'seedream') {
-        return { apiKey: 'seedreamApiKey', apiBaseUrl: 'seedreamApiBaseUrl' };
-    }
-    return { apiKey: 'openaiApiKey', apiBaseUrl: 'openaiApiBaseUrl' };
-}
-
 export function getProviderCredentialConfig(
-    config: AppConfig,
+    config: Pick<AppConfig, 'providerEndpoints'>,
     provider: ImageProviderId,
-    providerInstanceId?: string,
-    overrides: ProviderInstanceCredentialOverrides = {}
+    providerEndpointId?: string,
+    overrides: ProviderCredentialOverrides = {}
 ): ProviderCredentialConfig {
-    const resolved = resolveProviderInstanceCredentials(
-        config.providerInstances,
-        provider,
-        providerInstanceId || config.selectedProviderInstanceId || undefined,
-        config,
-        overrides
-    );
-
-    if (provider !== 'openai') return resolved;
+    const endpoint = findImageEndpoint(config.providerEndpoints, provider, providerEndpointId);
+    const apiKey = overrides.apiKey?.trim() || endpoint?.apiKey?.trim() || '';
+    const rawBaseUrl = overrides.apiBaseUrl?.trim() || endpoint?.apiBaseUrl?.trim() || '';
+    const apiBaseUrl = provider === 'openai' ? normalizeOpenAICompatibleBaseUrl(rawBaseUrl) : rawBaseUrl;
+    const providerLabel = getProviderLabel(provider);
 
     return {
-        ...resolved,
-        apiBaseUrl: normalizeOpenAICompatibleBaseUrl(resolved.apiBaseUrl)
+        apiKey,
+        apiBaseUrl,
+        providerLabel,
+        providerInstanceId: endpoint?.id || getDefaultImageEndpointId(provider),
+        providerInstanceName: endpoint?.name || providerLabel
     };
 }
 

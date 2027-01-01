@@ -1,5 +1,6 @@
 'use client';
 
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import {
     normalizeBatchImageEditPlan,
     type BatchImageEditInputSummary,
@@ -15,6 +16,7 @@ import {
 } from '@/lib/batch-plan-core';
 import type { BatchPlanDraftSource, BatchTextSplitMode } from '@/lib/batch-task-import';
 import { isProviderOptions, type ProviderOptions } from '@/lib/provider-options';
+import type { ImageComplexity, ImageQuality } from '@/types/history';
 
 export type BatchPlanFormSnapshot = {
     taskMode: 'image-generate' | 'image-edit';
@@ -22,7 +24,8 @@ export type BatchPlanFormSnapshot = {
     size: string;
     customWidth: number;
     customHeight: number;
-    quality: 'low' | 'medium' | 'high' | 'auto';
+    quality: ImageQuality;
+    complexity?: ImageComplexity;
     output_format: 'png' | 'jpeg' | 'webp';
     output_compression?: number;
     background: 'transparent' | 'opaque' | 'auto';
@@ -77,7 +80,7 @@ export function resolveActiveBatchPlanFormSnapshot(
     return current ?? fallbacks.find((snapshot): snapshot is BatchPlanFormSnapshot => Boolean(snapshot));
 }
 
-const STORAGE_KEY = 'gpt_image_playground.batch_plan_draft.v1';
+const STORAGE_KEY = STORAGE_KEYS.batchPlanDraft;
 const MAX_DRAFT_BYTES = 96_000;
 const MAX_SOURCE_IMAGE_NAMES = 12;
 const MAX_ADJUSTMENT_LENGTH = 6_000;
@@ -178,10 +181,19 @@ function normalizeFormSnapshot(value: unknown): BatchPlanFormSnapshot | undefine
     const size = trimString(value.size) || 'auto';
     const customWidth = normalizeDimension(value.customWidth, 1024);
     const customHeight = normalizeDimension(value.customHeight, 1024);
-    const quality =
-        value.quality === 'low' || value.quality === 'medium' || value.quality === 'high' || value.quality === 'auto'
+    const quality: ImageQuality =
+        value.quality === 'low' ||
+        value.quality === 'medium' ||
+        value.quality === 'high' ||
+        value.quality === 'xhigh' ||
+        value.quality === 'max' ||
+        value.quality === 'auto'
             ? value.quality
             : 'auto';
+    const complexity: ImageComplexity | undefined =
+        value.complexity === 'low' || value.complexity === 'medium' || value.complexity === 'high'
+            ? value.complexity
+            : undefined;
     const outputFormat = value.output_format === 'jpeg' || value.output_format === 'webp' ? value.output_format : 'png';
     const background =
         value.background === 'transparent' || value.background === 'opaque' || value.background === 'auto'
@@ -199,6 +211,7 @@ function normalizeFormSnapshot(value: unknown): BatchPlanFormSnapshot | undefine
         customWidth,
         customHeight,
         quality,
+        ...(complexity ? { complexity } : {}),
         output_format: outputFormat,
         background,
         moderation,

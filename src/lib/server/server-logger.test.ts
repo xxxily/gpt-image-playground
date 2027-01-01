@@ -85,4 +85,33 @@ describe('server logger redaction', () => {
             }
         });
     });
+
+    it('redacts container and server absolute paths (/root/, /srv/, /app/)', () => {
+        const redacted = redactLogString(
+            'failed reading /app/data/app.sqlite, /root/.ssh/config, and /srv/deployments/app.env'
+        );
+        expect(redacted).toBe('failed reading [redacted-path], [redacted-path], and [redacted-path]');
+        expect(redacted).not.toContain('/app/data');
+        expect(redacted).not.toContain('/root/');
+        expect(redacted).not.toContain('/srv/');
+    });
+
+    it('guards against circular object and array references without stack overflow while preserving sibling reuse', () => {
+        const shared = { status: 'ok', path: '/app/data/app.sqlite' };
+        const circularObj: Record<string, unknown> = {
+            first: shared,
+            second: shared
+        };
+        circularObj.self = circularObj;
+
+        const circularArr: unknown[] = ['safe'];
+        circularArr.push(circularArr);
+
+        expect(redactLogValue(circularObj)).toEqual({
+            first: { status: 'ok', path: '[redacted-path]' },
+            second: { status: 'ok', path: '[redacted-path]' },
+            self: '[circular]'
+        });
+        expect(redactLogValue(circularArr)).toEqual(['safe', '[circular]']);
+    });
 });

@@ -155,4 +155,20 @@ describe('share crypto', () => {
         expect(() => generateRandomSharePassword(0)).toThrow('随机密码长度配置无效。');
         expect(() => generateRandomSharePassword(1.5)).toThrow('随机密码长度配置无效。');
     });
+
+    it('rejects PBKDF2 iteration counts above MAX_PBKDF2_ITERATIONS during encrypt and decrypt (M4)', async () => {
+        const { MAX_PBKDF2_ITERATIONS } = await import('./share-crypto');
+        await expect(
+            encryptShareParams({ prompt: 'too slow' }, PASSWORD, { iterations: MAX_PBKDF2_ITERATIONS + 1 })
+        ).rejects.toThrow('加密迭代次数配置无效');
+
+        // Craft a header with iterations = 10_000_000 (> MAX_PBKDF2_ITERATIONS) and ensure immediate rejection.
+        const forged = new Uint8Array(1 + 4 + 16 + 12 + 16);
+        const view = new DataView(forged.buffer);
+        view.setUint8(0, 1);
+        view.setUint32(1, 10_000_000, false);
+        const payload = Buffer.from(forged).toString('base64url');
+
+        await expect(decryptShareParams(payload, PASSWORD)).rejects.toThrow('加密分享链接格式无效');
+    });
 });

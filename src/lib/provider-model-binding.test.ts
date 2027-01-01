@@ -103,7 +103,7 @@ describe('provider model binding helpers', () => {
             {
                 providerEndpoints: [providerEndpoint],
                 modelCatalog: [catalogEntry],
-                modelTaskDefaultCatalogEntryIds: {}
+                taskDefaults: {}
             },
             {
                 catalogEntryId: catalogEntry.id,
@@ -115,7 +115,7 @@ describe('provider model binding helpers', () => {
         expect(config.modelCatalog[0].capabilities.tasks).toContain('prompt.polish');
         expect(config.modelCatalog[0].capabilities.inputModalities).toContain('text');
         expect(config.modelCatalog[0].capabilities.outputModalities).toContain('text');
-        expect(config.modelTaskDefaultCatalogEntryIds['prompt.polish']).toBe(catalogEntry.id);
+        expect(config.taskDefaults['prompt.polish']).toBe(catalogEntry.id);
     });
 
     it('keeps unrestricted image endpoint models available when binding a batch planning model', () => {
@@ -132,7 +132,7 @@ describe('provider model binding helpers', () => {
             {
                 providerEndpoints: [providerEndpoint],
                 modelCatalog: [imageEntry, batchEntry],
-                modelTaskDefaultCatalogEntryIds: {
+                taskDefaults: {
                     'image.generate': imageEntry.id,
                     'image.edit': imageEntry.id
                 }
@@ -148,22 +148,10 @@ describe('provider model binding helpers', () => {
             'prompt.batchPlan'
         );
 
-        const normalized = normalizeUnifiedProviderModelConfig(config, {
-            providerInstances: [
-                {
-                    id: providerEndpoint.id,
-                    type: 'openai',
-                    name: providerEndpoint.name,
-                    apiKey: providerEndpoint.apiKey,
-                    apiBaseUrl: providerEndpoint.apiBaseUrl,
-                    models: [],
-                    isDefault: true
-                }
-            ]
-        });
-        expect(normalized.modelTaskDefaultCatalogEntryIds['image.generate']).toBe(imageEntry.id);
-        expect(normalized.modelTaskDefaultCatalogEntryIds['image.edit']).toBe(imageEntry.id);
-        expect(normalized.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBe(batchEntry.id);
+        const normalized = normalizeUnifiedProviderModelConfig(config);
+        expect(normalized.taskDefaults['image.generate']).toBe(imageEntry.id);
+        expect(normalized.taskDefaults['image.edit']).toBe(imageEntry.id);
+        expect(normalized.taskDefaults['prompt.batchPlan']).toBe(batchEntry.id);
         expect(
             getModelCatalogEntriesForTask(normalized, 'image.generate', {
                 providerEndpointId: providerEndpoint.id
@@ -182,7 +170,7 @@ describe('provider model binding helpers', () => {
             {
                 providerEndpoints: [providerEndpoint],
                 modelCatalog: [catalogEntry],
-                modelTaskDefaultCatalogEntryIds: {}
+                taskDefaults: {}
             },
             {
                 catalogEntryId: catalogEntry.id,
@@ -194,7 +182,7 @@ describe('provider model binding helpers', () => {
         expect(config.modelCatalog[0].capabilities.tasks).toContain('vision.text');
         expect(config.modelCatalog[0].capabilities.inputModalities).toEqual(expect.arrayContaining(['text', 'image']));
         expect(config.modelCatalog[0].capabilities.outputModalities).toEqual(['text']);
-        expect(config.modelTaskDefaultCatalogEntryIds['vision.text']).toBe(catalogEntry.id);
+        expect(config.taskDefaults['vision.text']).toBe(catalogEntry.id);
     });
 
     it('preserves text task defaults after rebinding and normalizing an unrestricted endpoint config', () => {
@@ -222,20 +210,20 @@ describe('provider model binding helpers', () => {
             {
                 providerEndpoints: [providerEndpoint],
                 modelCatalog: entries,
-                modelTaskDefaultCatalogEntryIds: {}
+                taskDefaults: {}
             }
         );
 
-        const normalized = normalizeUnifiedProviderModelConfig(boundConfig, {});
+        const normalized = normalizeUnifiedProviderModelConfig(boundConfig);
 
         expect(normalized.providerEndpoints[0].modelIds).toEqual([]);
-        expect(normalized.modelTaskDefaultCatalogEntryIds['prompt.polish']).toBe(
+        expect(normalized.taskDefaults['prompt.polish']).toBe(
             getCatalogEntryId(providerEndpoint.id, 'polish-model')
         );
-        expect(normalized.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBe(
+        expect(normalized.taskDefaults['prompt.batchPlan']).toBe(
             getCatalogEntryId(providerEndpoint.id, 'batch-model')
         );
-        expect(normalized.modelTaskDefaultCatalogEntryIds['vision.text']).toBe(
+        expect(normalized.taskDefaults['vision.text']).toBe(
             getCatalogEntryId(providerEndpoint.id, 'vision-model')
         );
         expect(resolvePromptPolishCatalogSelection(normalized).modelId).toBe('polish-model');
@@ -268,7 +256,7 @@ describe('provider model binding helpers', () => {
             {
                 providerEndpoints: [providerEndpoint],
                 modelCatalog: entries,
-                modelTaskDefaultCatalogEntryIds: {}
+                taskDefaults: {}
             }
         );
         const addedEndpoint = endpoint({
@@ -278,25 +266,22 @@ describe('provider model binding helpers', () => {
             apiBaseUrl: 'https://new-relay.example.com/v1'
         });
 
-        const normalized = normalizeUnifiedProviderModelConfig(
-            {
-                providerEndpoints: [...boundConfig.providerEndpoints, addedEndpoint],
-                modelCatalog: boundConfig.modelCatalog,
-                modelTaskDefaultCatalogEntryIds: boundConfig.modelTaskDefaultCatalogEntryIds
-            },
-            {}
-        );
+        const normalized = normalizeUnifiedProviderModelConfig({
+            providerEndpoints: [...boundConfig.providerEndpoints, addedEndpoint],
+            modelCatalog: boundConfig.modelCatalog,
+            taskDefaults: boundConfig.taskDefaults
+        });
 
         expect(normalized.providerEndpoints.map((item) => item.id)).toEqual(
             expect.arrayContaining(['openai:text', 'openai:new-relay'])
         );
-        expect(normalized.modelTaskDefaultCatalogEntryIds['prompt.polish']).toBe(
+        expect(normalized.taskDefaults['prompt.polish']).toBe(
             getCatalogEntryId(providerEndpoint.id, 'polish-model')
         );
-        expect(normalized.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBe(
+        expect(normalized.taskDefaults['prompt.batchPlan']).toBe(
             getCatalogEntryId(providerEndpoint.id, 'batch-model')
         );
-        expect(normalized.modelTaskDefaultCatalogEntryIds['vision.text']).toBe(
+        expect(normalized.taskDefaults['vision.text']).toBe(
             getCatalogEntryId(providerEndpoint.id, 'vision-model')
         );
         expect(resolvePromptPolishCatalogSelection(normalized).modelId).toBe('polish-model');

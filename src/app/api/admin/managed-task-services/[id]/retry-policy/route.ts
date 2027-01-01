@@ -24,7 +24,7 @@ function toManagedTaskActor(
 export async function GET(request: NextRequest, { params }: Params) {
     try {
         const { id } = await params;
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const retryPolicy = await getManagedTaskServiceRetryPolicyAdmin(id);
         return NextResponse.json({ retryPolicy });
     } catch (error) {

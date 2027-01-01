@@ -13,7 +13,6 @@ import { accountFetch } from '@/lib/account-client';
 type PendingStatusRequest = {
     taskServiceId: string;
     managedTaskId: string;
-    passwordHash?: string;
     resolve: (value: ManagedTaskQueryResponse) => void;
     reject: (reason?: unknown) => void;
 };
@@ -108,7 +107,7 @@ function flushPendingStatusRequests(): void {
 
     const byService = new Map<string, PendingStatusRequest[]>();
     pending.forEach((request) => {
-        const groupKey = `${request.taskServiceId}\u0000${request.passwordHash ?? ''}`;
+        const groupKey = request.taskServiceId;
         const group = byService.get(groupKey) ?? [];
         group.push(request);
         byService.set(groupKey, group);
@@ -119,8 +118,7 @@ function flushPendingStatusRequests(): void {
         if (!first) return;
         const taskIds = Array.from(new Set(group.map((request) => request.managedTaskId)));
         queryManagedTaskStatuses({
-            tasks: taskIds.map((managedTaskId) => ({ taskServiceId: first.taskServiceId, managedTaskId })),
-            ...(first.passwordHash ? { passwordHash: first.passwordHash } : {})
+            tasks: taskIds.map((managedTaskId) => ({ taskServiceId: first.taskServiceId, managedTaskId }))
         })
             .then((response) => {
                 group.forEach((request) => request.resolve(response));
@@ -134,13 +132,12 @@ function flushPendingStatusRequests(): void {
 export function queryManagedTaskStatusBatched(
     taskServiceId: string,
     managedTaskId: string,
-    signal?: AbortSignal,
-    passwordHash?: string
+    signal?: AbortSignal
 ): Promise<ManagedTaskQueryResponse> {
     if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
 
     return new Promise((resolve, reject) => {
-        const request: PendingStatusRequest = { taskServiceId, managedTaskId, passwordHash, resolve, reject };
+        const request: PendingStatusRequest = { taskServiceId, managedTaskId, resolve, reject };
         pendingStatusRequests.push(request);
         const abort = () => {
             pendingStatusRequests = pendingStatusRequests.filter((item) => item !== request);

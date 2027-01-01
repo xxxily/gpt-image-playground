@@ -9,13 +9,16 @@ const dryRun = args.has('--dry-run');
 
 const baseTargets = [
     '.next',
+    '.next-desktop-stage',
+    '.next-desktop-out-tmp',
     '.desktop-build-api-backup',
     'out',
     'test-results',
     'tmp-qa',
     'playwright-report',
     'coverage',
-    'tsconfig.tsbuildinfo'
+    'tsconfig.tsbuildinfo',
+    'tsconfig.typecheck.tsbuildinfo'
 ];
 
 const deepTargets = [

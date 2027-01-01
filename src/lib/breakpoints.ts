@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
 export const BREAKPOINTS = {
     sm: 640,
@@ -23,16 +23,20 @@ export function isAboveOrAtBreakpoint(bp: Breakpoint): boolean {
 export const isMobileViewport = () => isBelowBreakpoint('lg');
 
 export function useMediaQueryAtLeast(bp: Breakpoint): boolean {
-    const [matches, setMatches] = useState<boolean>(() => isAboveOrAtBreakpoint(bp));
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        const mql = window.matchMedia(`(min-width: ${BREAKPOINTS[bp]}px)`);
-        const handler = (event: MediaQueryListEvent) => setMatches(event.matches);
-        setMatches(mql.matches);
-        mql.addEventListener('change', handler);
-        return () => mql.removeEventListener('change', handler);
-    }, [bp]);
-    return matches;
+    const subscribe = useCallback(
+        (onStoreChange: () => void) => {
+            if (typeof window === 'undefined') return () => undefined;
+            const mql = window.matchMedia(`(min-width: ${BREAKPOINTS[bp]}px)`);
+            mql.addEventListener('change', onStoreChange);
+            return () => mql.removeEventListener('change', onStoreChange);
+        },
+        [bp]
+    );
+    return useSyncExternalStore(
+        subscribe,
+        () => isAboveOrAtBreakpoint(bp),
+        () => false
+    );
 }
 
 export function useIsMobileViewport(): boolean {

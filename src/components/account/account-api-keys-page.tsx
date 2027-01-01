@@ -35,7 +35,6 @@ import {
     Loader2,
     Pencil,
     Plus,
-    RefreshCw,
     RotateCcw,
     Star,
     Trash2
@@ -90,15 +89,13 @@ function tokenDraft(token: AccountToken | null): TokenDraft {
     };
 }
 
-function TokenFormDialog({
-    open,
+function TokenFormDialogBody({
     token,
     submitting,
     error,
     onOpenChange,
     onSubmit
 }: {
-    open: boolean;
     token: AccountToken | null;
     submitting: boolean;
     error: string;
@@ -107,10 +104,6 @@ function TokenFormDialog({
 }) {
     const { t } = useAppLanguage();
     const [draft, setDraft] = React.useState<TokenDraft>(() => tokenDraft(token));
-
-    React.useEffect(() => {
-        if (open) setDraft(tokenDraft(token));
-    }, [open, token]);
 
     const update = <K extends keyof TokenDraft>(key: K, value: TokenDraft[K]) => {
         setDraft((current) => ({ ...current, [key]: value }));
@@ -123,8 +116,7 @@ function TokenFormDialog({
     );
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className='max-w-xl'>
+        <DialogContent className='max-w-xl'>
                 <DialogHeader>
                     <DialogTitle>{t(token ? 'account.apiKeys.edit' : 'account.apiKeys.createTitle')}</DialogTitle>
                     <DialogDescription>{t('account.apiKeys.createDescription')}</DialogDescription>
@@ -264,13 +256,41 @@ function TokenFormDialog({
                     </Button>
                 </DialogFooter>
             </DialogContent>
+    );
+}
+
+function TokenFormDialog({
+    open,
+    token,
+    submitting,
+    error,
+    onOpenChange,
+    onSubmit
+}: {
+    open: boolean;
+    token: AccountToken | null;
+    submitting: boolean;
+    error: string;
+    onOpenChange: (open: boolean) => void;
+    onSubmit: (draft: TokenDraft) => void;
+}) {
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            {open ? (
+                <TokenFormDialogBody
+                    key={token?.id ?? 'create'}
+                    token={token}
+                    submitting={submitting}
+                    error={error}
+                    onOpenChange={onOpenChange}
+                    onSubmit={onSubmit}
+                />
+            ) : null}
         </Dialog>
     );
 }
 
-function StepUpDialog({
-    open,
-    token,
+function StepUpDialogBody({
     action,
     submitting,
     error,
@@ -278,8 +298,6 @@ function StepUpDialog({
     onOpenChange,
     onSubmit
 }: {
-    open: boolean;
-    token: AccountToken | null;
     action: StepUpAction;
     submitting: boolean;
     error: string;
@@ -292,18 +310,8 @@ function StepUpDialog({
     const [password, setPassword] = React.useState('');
     const [twoFactorCode, setTwoFactorCode] = React.useState('');
     const [turnstileToken, setTurnstileToken] = React.useState('');
-    const [turnstileKey, setTurnstileKey] = React.useState(0);
     const [copied, setCopied] = React.useState(false);
     const turnstileRequired = Boolean(capabilities?.turnstileEnabled && capabilities.turnstileSiteKey);
-
-    React.useEffect(() => {
-        if (!open) return;
-        setPassword('');
-        setTwoFactorCode('');
-        setTurnstileToken('');
-        setTurnstileKey((current) => current + 1);
-        setCopied(false);
-    }, [open, token?.id]);
 
     const copyKey = async () => {
         if (!revealedKey) return;
@@ -311,8 +319,7 @@ function StepUpDialog({
     };
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+        <DialogContent>
                 <DialogHeader>
                     <DialogTitle>
                         {t(action === 'reveal' ? 'account.apiKeys.revealTitle' : 'account.apiKeys.setDefault')}
@@ -364,7 +371,6 @@ function StepUpDialog({
                         </div>
                         {turnstileRequired ? (
                             <TurnstileWidget
-                                key={turnstileKey}
                                 siteKey={capabilities?.turnstileSiteKey || ''}
                                 onTokenChange={setTurnstileToken}
                             />
@@ -398,6 +404,41 @@ function StepUpDialog({
                     ) : null}
                 </DialogFooter>
             </DialogContent>
+    );
+}
+
+function StepUpDialog({
+    open,
+    token,
+    action,
+    submitting,
+    error,
+    revealedKey,
+    onOpenChange,
+    onSubmit
+}: {
+    open: boolean;
+    token: AccountToken | null;
+    action: StepUpAction;
+    submitting: boolean;
+    error: string;
+    revealedKey: string;
+    onOpenChange: (open: boolean) => void;
+    onSubmit: (input: { password: string; twoFactorCode: string; turnstileToken: string }) => void;
+}) {
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            {open ? (
+                <StepUpDialogBody
+                    key={`${token?.id ?? 'token'}:${action}`}
+                    action={action}
+                    submitting={submitting}
+                    error={error}
+                    revealedKey={revealedKey}
+                    onOpenChange={onOpenChange}
+                    onSubmit={onSubmit}
+                />
+            ) : null}
         </Dialog>
     );
 }
@@ -434,8 +475,24 @@ export function AccountApiKeysPage() {
     }, [errorMessage]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void accountFetch<AccountPage<AccountToken>>('/api/account/tokens?pageSize=100')
+            .then((result) => {
+                if (!cancelled) {
+                    setTokens(result.items);
+                    setError('');
+                }
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(errorMessage(nextError));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [errorMessage]);
 
     const openCreate = () => {
         setFormToken(null);

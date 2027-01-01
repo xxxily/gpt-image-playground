@@ -43,9 +43,9 @@ describe('managed task API client', () => {
         );
     });
 
-    it('keeps status lookups with different password hashes in separate requests', async () => {
-        const first = queryManagedTaskStatusBatched('svc_1', 'mgt_1', undefined, 'hash-a');
-        const second = queryManagedTaskStatusBatched('svc_1', 'mgt_2', undefined, 'hash-b');
+    it('keeps status lookups for different task services in separate query requests', async () => {
+        const first = queryManagedTaskStatusBatched('svc_1', 'mgt_1');
+        const second = queryManagedTaskStatusBatched('svc_2', 'mgt_2');
 
         await vi.advanceTimersByTimeAsync(30);
         await Promise.all([first, second]);
@@ -53,11 +53,13 @@ describe('managed task API client', () => {
         expect(globalThis.fetch).toHaveBeenCalledTimes(2);
         const bodies = vi
             .mocked(globalThis.fetch)
-            .mock.calls.map((call) => JSON.parse(String(call[1]?.body)) as { passwordHash?: string });
+            .mock.calls.map(
+                (call) => JSON.parse(String(call[1]?.body)) as { tasks: Array<{ taskServiceId: string; managedTaskId: string }> }
+            );
         expect(bodies).toEqual(
             expect.arrayContaining([
-                expect.objectContaining({ passwordHash: 'hash-a' }),
-                expect.objectContaining({ passwordHash: 'hash-b' })
+                { tasks: [{ taskServiceId: 'svc_1', managedTaskId: 'mgt_1' }] },
+                { tasks: [{ taskServiceId: 'svc_2', managedTaskId: 'mgt_2' }] }
             ])
         );
     });

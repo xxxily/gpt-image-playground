@@ -8,11 +8,13 @@
  * All functions are SSR-safe and catch errors without throwing.
  */
 
+import { STORAGE_KEYS as REGISTRY_STORAGE_KEYS } from '@/lib/storage-registry';
+
 const DRAFT_THRESHOLD = 8;
 
 const STORAGE_KEYS = {
-    generate: 'gpt_image_playground.prompt_draft.generate.v1',
-    edit: 'gpt_image_playground.prompt_draft.edit.v1'
+    generate: REGISTRY_STORAGE_KEYS.promptDraftGenerate,
+    edit: REGISTRY_STORAGE_KEYS.promptDraftEdit
 } as const;
 
 type DraftMode = 'generate' | 'edit';

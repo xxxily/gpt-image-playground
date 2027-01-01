@@ -1,8 +1,5 @@
 import type { AppConfig } from '@/lib/config';
-import {
-    isPendingVideoPlaceholderEntry,
-    resolveDefaultModelCatalogEntry
-} from '@/lib/provider-model-catalog';
+import { resolveDefaultModelCatalogEntry } from '@/lib/provider-model-catalog';
 import { normalizeVideoGenerationParameters, type VideoSourceAssetRef } from '@/lib/video-types';
 
 export function buildVideoSourceRole(
@@ -29,8 +26,7 @@ export function pickVideoDefaultCatalogEntry(
               (entry) =>
                   entry.providerEndpointId === providerEndpointId &&
                   entry.enabled !== false &&
-                  entry.capabilities.tasks.includes(preferredTask) &&
-                  !isPendingVideoPlaceholderEntry(entry)
+                  entry.capabilities.tasks.includes(preferredTask)
           )
         : null;
     return (
@@ -46,7 +42,7 @@ export function buildVideoGenerationParametersFromDefaults(
     cfg: AppConfig,
     taskMode: 'text-to-video' | 'image-to-video'
 ): ReturnType<typeof normalizeVideoGenerationParameters> {
-    const defaults = cfg.videoTaskDefaults;
+    const defaults = cfg.video.taskDefaults;
     return normalizeVideoGenerationParameters({
         durationSeconds: defaults.defaultDurationSeconds,
         aspectRatio: defaults.defaultAspectRatio,

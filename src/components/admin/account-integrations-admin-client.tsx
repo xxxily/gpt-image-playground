@@ -184,7 +184,22 @@ function IntegrationList({
     );
 }
 
-function IntegrationDrawer({
+const subscribeOrigin = () => () => {};
+const getClientOrigin = () => (typeof window === 'undefined' ? '' : window.location.origin);
+
+function IntegrationDrawer(props: {
+    integration: AccountIntegrationAdmin | null;
+    actorRole: AdminConsoleRole;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onSaved: (integration: AccountIntegrationAdmin, noticeKey: string) => void;
+    onDeleted: (integrationId: string) => void;
+}) {
+    if (!props.open) return null;
+    return <IntegrationDrawerBody key={props.integration?.id ?? 'create'} {...props} />;
+}
+
+function IntegrationDrawerBody({
     integration,
     actorRole,
     open,
@@ -206,18 +221,10 @@ function IntegrationDrawer({
     const [lifecycleAction, setLifecycleAction] = React.useState<LifecycleAction | null>(null);
     const [confirmName, setConfirmName] = React.useState('');
     const [reason, setReason] = React.useState('');
-    const [runtimeOrigin, setRuntimeOrigin] = React.useState('');
+    const runtimeOrigin = React.useSyncExternalStore(subscribeOrigin, getClientOrigin, () => '');
     const isCreate = !integration;
     const canEdit = actorRole !== 'viewer';
     const isOwner = actorRole === 'owner';
-
-    React.useEffect(() => {
-        if (!open) return;
-        setDraft(draftFromIntegration(integration));
-        setError('');
-        setBusy('');
-        setRuntimeOrigin(window.location.origin);
-    }, [integration, open]);
 
     const requestError = (nextError: unknown) => {
         setError(adminAccountErrorMessage(nextError, t));
@@ -706,8 +713,27 @@ export function AccountIntegrationsAdminClient() {
     }, [t]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void requestAdminAccountJson<{
+            integrations: AccountIntegrationAdmin[];
+            actorRole: AdminConsoleRole;
+        }>('/api/admin/account-integrations')
+            .then((result) => {
+                if (cancelled) return;
+                setIntegrations(result.integrations);
+                setActorRole(result.actorRole);
+                setError('');
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(adminAccountErrorMessage(nextError, t));
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [t]);
 
     const selected = selectedId ? integrations.find((integration) => integration.id === selectedId) || null : null;
     const metrics = {

@@ -1,10 +1,24 @@
 import {
+    buildDesktopProviderApiKeySecretKey,
+    buildDesktopS3SecretKey,
     checkDesktopUpdate,
+    convertDesktopFileSrc,
+    DESKTOP_PROVIDER_API_KEY_PREFIX,
+    desktopSecretStoreClearPrefix,
+    desktopSecretStoreDelete,
+    desktopSecretStoreGet,
+    desktopSecretStoreSet,
+    getAuthorizedImageStorageDir,
+    getDefaultImageStorageDir,
     installDesktopUpdate,
-    isTauriDesktop,
     invokeDesktopCommand,
     invokeDesktopStreamingCommand,
+    isTauriDesktop,
+    openExternalUrl,
     relaunchDesktopApp,
+    setAuthorizedImageStorageDir,
+    toDesktopSecretKeySuffix,
+    validateExternalHttpUrl,
     type DesktopUpdate,
     type DesktopUpdateDownloadEvent
 } from './desktop-runtime';
@@ -16,6 +30,7 @@ type MockChannel = {
 
 const tauriMocks = vi.hoisted(() => ({
     invoke: vi.fn(),
+    convertFileSrc: vi.fn((filePath: string, protocol = 'asset') => `${protocol}://localhost/${encodeURIComponent(filePath)}`),
     checkUpdate: vi.fn(),
     relaunch: vi.fn(),
     channels: [] as MockChannel[]
@@ -23,6 +38,7 @@ const tauriMocks = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({
     invoke: tauriMocks.invoke,
+    convertFileSrc: tauriMocks.convertFileSrc,
     Channel: class {
         onmessage: ((value: unknown) => void) | null = null;
 
@@ -55,6 +71,7 @@ function getChannel(value: unknown): MockChannel | null {
 
 afterEach(() => {
     tauriMocks.invoke.mockReset();
+    tauriMocks.convertFileSrc.mockClear();
     tauriMocks.checkUpdate.mockReset();
     tauriMocks.relaunch.mockReset();
     tauriMocks.channels.length = 0;
@@ -76,6 +93,139 @@ describe('isTauriDesktop', () => {
     it('returns true when Tauri internals are present on window', () => {
         stubTauriWindow();
         expect(isTauriDesktop()).toBe(true);
+    });
+});
+
+describe('convertDesktopFileSrc', () => {
+    it('returns the original path unchanged on Web', () => {
+        expect(convertDesktopFileSrc('/tmp/image.png')).toBe('/tmp/image.png');
+        expect(tauriMocks.convertFileSrc).not.toHaveBeenCalled();
+    });
+
+    it('delegates to @tauri-apps/api/core convertFileSrc on Tauri desktop', () => {
+        stubTauriWindow();
+        expect(convertDesktopFileSrc('/tmp/image.png')).toBe('asset://localhost/%2Ftmp%2Fimage.png');
+        expect(tauriMocks.convertFileSrc).toHaveBeenCalledWith('/tmp/image.png', 'asset');
+    });
+});
+
+describe('validateExternalHttpUrl & openExternalUrl', () => {
+    it('accepts valid http and https URLs and rejects unsafe schemes or credentials', () => {
+        expect(validateExternalHttpUrl('https://example.com/docs?a=1#top')).toBe('https://example.com/docs?a=1#top');
+        expect(validateExternalHttpUrl('http://example.com:8080/path')).toBe('http://example.com:8080/path');
+
+        for (const badUrl of [
+            '',
+            '  https://example.com',
+            'file:///etc/passwd',
+            'javascript:alert(1)',
+            'ftp://example.com/file',
+            'tauri://localhost/index.html',
+            'https://user:pass@example.com/',
+            'https://example.com/has space'
+        ]) {
+            expect(() => validateExternalHttpUrl(badUrl)).toThrow();
+        }
+    });
+
+    it('opens validated http(s) URLs with window.open on Web', async () => {
+        const openSpy = vi.fn();
+        vi.stubGlobal('window', { open: openSpy });
+
+        await openExternalUrl('https://example.com/release');
+        expect(openSpy).toHaveBeenCalledWith('https://example.com/release', '_blank', 'noopener,noreferrer');
+        expect(tauriMocks.invoke).not.toHaveBeenCalled();
+
+        await expect(openExternalUrl('file:///etc/passwd')).rejects.toThrow('open_external_url_disallowed_scheme');
+        expect(openSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('invokes Rust open_external_url command on Tauri desktop', async () => {
+        stubTauriWindow();
+        tauriMocks.invoke.mockResolvedValueOnce(undefined);
+
+        await openExternalUrl('https://github.com/xxxily/gpt-image-playground');
+        expect(tauriMocks.invoke).toHaveBeenCalledWith('open_external_url', {
+            url: 'https://github.com/xxxily/gpt-image-playground'
+        });
+
+        await expect(openExternalUrl('javascript:alert(1)')).rejects.toThrow('open_external_url_disallowed_scheme');
+        expect(tauriMocks.invoke).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('OS Keyring secret store IPC helpers', () => {
+    it('sanitizes key suffixes safely and constructs namespace keys', () => {
+        expect(toDesktopSecretKeySuffix('openai:default')).toBe('openai:default');
+        expect(toDesktopSecretKeySuffix('bad/../path with spaces')).toBe('bad_path_with_spaces');
+        expect(buildDesktopProviderApiKeySecretKey('openai:relay')).toBe('provider_api_key:openai:relay');
+        expect(buildDesktopS3SecretKey('work-profile')).toBe('s3_secret:work-profile');
+    });
+
+    it('no-ops cleanly on Web without invoking Tauri IPC', async () => {
+        expect(await desktopSecretStoreGet('provider_api_key:openai:default')).toBeNull();
+        await desktopSecretStoreSet('provider_api_key:openai:default', 'sk-1');
+        await desktopSecretStoreDelete('provider_api_key:openai:default');
+        await desktopSecretStoreClearPrefix(DESKTOP_PROVIDER_API_KEY_PREFIX);
+        expect(tauriMocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it('delegates secret store operations to Rust commands on Tauri desktop', async () => {
+        stubTauriWindow();
+        tauriMocks.invoke
+            .mockResolvedValueOnce(undefined)
+            .mockResolvedValueOnce('sk-secret')
+            .mockResolvedValueOnce(undefined)
+            .mockResolvedValueOnce(undefined);
+
+        await desktopSecretStoreSet('provider_api_key:openai:default', 'sk-secret');
+        expect(await desktopSecretStoreGet('provider_api_key:openai:default')).toBe('sk-secret');
+        await desktopSecretStoreDelete('provider_api_key:openai:default');
+        await desktopSecretStoreClearPrefix(DESKTOP_PROVIDER_API_KEY_PREFIX);
+
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(1, 'secret_store_set', {
+            key: 'provider_api_key:openai:default',
+            value: 'sk-secret'
+        });
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(2, 'secret_store_get', {
+            key: 'provider_api_key:openai:default'
+        });
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(3, 'secret_store_delete', {
+            key: 'provider_api_key:openai:default'
+        });
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(4, 'secret_store_clear_prefix', {
+            prefix: 'provider_api_key:'
+        });
+    });
+});
+
+describe('authorized desktop image storage directory IPC helpers', () => {
+    it('returns null on Web for getAuthorizedImageStorageDir', async () => {
+        expect(await getAuthorizedImageStorageDir()).toBeNull();
+        expect(tauriMocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it('invokes Rust default/get/set authorized image storage dir commands on Tauri desktop', async () => {
+        stubTauriWindow();
+        tauriMocks.invoke
+            .mockResolvedValueOnce('/Users/demo/Library/Application Support/app/generated-images')
+            .mockResolvedValueOnce('/Users/demo/Pictures/gen')
+            .mockResolvedValueOnce('/Users/demo/Pictures/custom')
+            .mockResolvedValueOnce(null);
+
+        expect(await getDefaultImageStorageDir()).toBe('/Users/demo/Library/Application Support/app/generated-images');
+        expect(await getAuthorizedImageStorageDir()).toBe('/Users/demo/Pictures/gen');
+        expect(await setAuthorizedImageStorageDir('  /Users/demo/Pictures/custom  ')).toBe('/Users/demo/Pictures/custom');
+        expect(await setAuthorizedImageStorageDir('   ')).toBeNull();
+
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(1, 'get_default_image_storage_dir', undefined);
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(2, 'get_authorized_image_storage_dir', undefined);
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(3, 'set_authorized_image_storage_dir', {
+            path: '/Users/demo/Pictures/custom'
+        });
+        expect(tauriMocks.invoke).toHaveBeenNthCalledWith(4, 'set_authorized_image_storage_dir', {
+            path: null
+        });
     });
 });
 

@@ -322,28 +322,33 @@ describe('executeTask web proxy provider credentials', () => {
 
     it('passes the selected Seedream provider instance credentials to the Web proxy', async () => {
         configState.config = {
-            connectionMode: 'proxy',
-            imageStorageMode: 'indexeddb',
-            providerInstances: [
+            providerEndpoints: [
                 {
                     id: 'seedream:default',
-                    type: 'seedream',
+                    provider: 'volcengine-ark',
                     name: 'Default Seedream',
                     apiKey: 'default-key',
                     apiBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-                    models: [],
+                    protocol: 'ark-openai-compatible',
+                    enabled: true,
                     isDefault: true
                 },
                 {
                     id: 'seedream:coding-plan',
-                    type: 'seedream',
+                    provider: 'volcengine-ark',
                     name: 'Coding Plan Seedream',
                     apiKey: 'instance-key',
                     apiBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-                    models: ['doubao-seedream-5-0-260128']
+                    protocol: 'ark-openai-compatible',
+                    modelIds: ['doubao-seedream-5-0-260128'],
+                    enabled: true
                 }
             ],
-            customImageModels: []
+            modelCatalog: [],
+            runtime: {
+                connectionMode: 'proxy',
+                desktopStorageMode: 'indexeddb'
+            }
         };
 
         const result = await executeTask(
@@ -351,9 +356,7 @@ describe('executeTask web proxy provider credentials', () => {
                 connectionMode: 'proxy',
                 providerInstanceId: 'seedream:coding-plan',
                 model: 'doubao-seedream-5-0-260128',
-                enableStreaming: false,
-                seedreamApiKey: undefined,
-                seedreamApiBaseUrl: undefined
+                enableStreaming: false
             })
         );
 
@@ -369,8 +372,21 @@ describe('executeTask web proxy provider credentials', () => {
         const imageCall = vi.mocked(globalThis.fetch).mock.calls.find((call) => call[0] === '/api/images');
         const body = imageCall?.[1]?.body as FormData;
         expect(body.get('providerInstanceId')).toBe('seedream:coding-plan');
-        expect(body.get('x_config_seedream_api_key')).toBe('instance-key');
-        expect(body.get('x_config_seedream_api_base_url')).toBe('https://ark.cn-beijing.volces.com/api/v3');
+        const endpointRaw = body.get('endpoint');
+        expect(typeof endpointRaw).toBe('string');
+        expect(JSON.parse(String(endpointRaw))).toMatchObject({
+            id: 'seedream:coding-plan',
+            endpointId: 'seedream:coding-plan',
+            provider: 'volcengine-ark',
+            protocol: 'ark-images',
+            apiKey: 'instance-key',
+            apiBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+            rawModelId: 'doubao-seedream-5-0-260128',
+            capability: 'image.generate'
+        });
+        expect(body.get('x_config_seedream_api_key')).toBeNull();
+        expect(body.get('x_config_seedream_api_base_url')).toBeNull();
+        expect(body.get('x_config_api_key')).toBeNull();
         expect(body.get('x_config_custom_image_models')).toBeNull();
     });
 
@@ -486,6 +502,13 @@ describe('executeTask desktop proxy source image order', () => {
             'proxy_images',
             expect.objectContaining({
                 request: expect.objectContaining({
+                    protocol: 'openai-images',
+                    provider: 'openai',
+                    endpoint: expect.objectContaining({
+                        protocol: 'openai-images',
+                        rawModelId: 'gpt-image-2',
+                        capability: 'image.edit'
+                    }),
                     editImages: [
                         expect.objectContaining({ name: 'second.png' }),
                         expect.objectContaining({ name: 'first.png' }),

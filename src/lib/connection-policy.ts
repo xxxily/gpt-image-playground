@@ -1,5 +1,5 @@
 import { appendDesktopAppGuidance } from '@/lib/desktop-guidance';
-import type { ProviderInstance } from '@/lib/provider-instances';
+import { getImageProviderForEndpoint, type ProviderEndpoint } from '@/lib/provider-model-catalog';
 
 export type ApiProviderId = 'openai' | 'google' | 'sensenova' | 'seedream';
 type DirectLinkProviderId = ApiProviderId | 'anthropic';
@@ -27,7 +27,7 @@ type ClientDirectLinkOptions = {
     additionalOpenaiCompatibleBaseUrl?: string;
     envAdditionalOpenaiCompatibleBaseUrl?: string;
     providers?: DirectLinkProviderId[];
-    providerInstances?: readonly ProviderInstance[];
+    providerEndpoints?: readonly ProviderEndpoint[];
 };
 
 function normalizeUrl(value?: string): string {
@@ -110,13 +110,28 @@ export function getClientDirectLinkRestriction(options: ClientDirectLinkOptions)
     const providers = options.providers ?? ['openai', 'google', 'sensenova', 'seedream'];
     const credentialProviders = providers.filter((provider): provider is ApiProviderId => provider !== 'anthropic');
 
-    const restrictedInstance = options.providerInstances?.find((instance) =>
-        credentialProviders.includes(instance.type) &&
-        normalizeUrl(instance.apiBaseUrl) &&
-        !isOfficialProviderBaseUrl(instance.type, instance.apiBaseUrl)
-    );
-    if (restrictedInstance) {
-        return { provider: restrictedInstance.type, source: 'UI', url: restrictedInstance.apiBaseUrl, serviceLabel: restrictedInstance.name };
+    const restrictedEndpoint = options.providerEndpoints?.find((endpoint) => {
+        if (!normalizeUrl(endpoint.apiBaseUrl)) return false;
+        const imageProvider = getImageProviderForEndpoint(endpoint);
+        if (imageProvider && credentialProviders.includes(imageProvider)) {
+            return !isOfficialProviderBaseUrl(imageProvider, endpoint.apiBaseUrl);
+        }
+        if (
+            providers.includes('anthropic') &&
+            (endpoint.provider === 'anthropic' || endpoint.provider === 'anthropic-compatible')
+        ) {
+            return !isOfficialAnthropicBaseUrl(endpoint.apiBaseUrl);
+        }
+        return false;
+    });
+    if (restrictedEndpoint) {
+        const provider = getImageProviderForEndpoint(restrictedEndpoint) ?? 'openai';
+        return {
+            provider,
+            source: 'UI',
+            url: restrictedEndpoint.apiBaseUrl,
+            serviceLabel: restrictedEndpoint.name
+        };
     }
 
     if (providers.includes('openai')) {

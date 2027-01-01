@@ -3,7 +3,6 @@ import { AssetLibraryDrawer } from '@/components/asset-library-drawer';
 import { BatchPlanningDialog } from '@/components/batch-planning-dialog';
 import { ClearHistoryDialog } from '@/components/clear-history-dialog';
 import { CreativeWorkspacesDrawer } from '@/components/workspaces/creative-workspaces-drawer';
-import { PasswordDialog } from '@/components/password-dialog';
 import { SecureShareUnlockDialog } from '@/components/secure-share-unlock-dialog';
 import { SharedConfigChoiceDialog } from '@/components/shared-config-choice-dialog';
 import { SharedSyncConfigChoiceDialog } from '@/components/shared-sync-config-choice-dialog';
@@ -20,6 +19,7 @@ import {
 import type { SharedSyncConfig } from '@/lib/sync';
 import { BatchDeleteDialogs } from '@/features/workbench/batch-delete-dialogs';
 import { SyncConfirmationDialog } from '@/features/workbench/sync-confirmation-dialog';
+import { Download, Trash2 } from 'lucide-react';
 import * as React from 'react';
 
 type SharedConfigChoiceState = {
@@ -43,8 +43,20 @@ type LargeBatchConfirmationProps = {
     onConfirm: () => void;
 };
 
+type LegacyConfigBackupDialogProps = {
+    open: boolean;
+    title: string;
+    description: string;
+    exportLabel: string;
+    clearLabel: string;
+    dismissLabel: string;
+    onExport: () => void;
+    onClear: () => void;
+    onDismiss: () => void;
+};
+
 type WorkbenchDialogsProps = {
-    password: React.ComponentProps<typeof PasswordDialog>;
+    legacyBackup: LegacyConfigBackupDialogProps;
     secureShare: Omit<React.ComponentProps<typeof SecureShareUnlockDialog>, 'onOpenChange'> & {
         setDismissed: (dismissed: boolean) => void;
         setErrorMessage: (message: string) => void;
@@ -69,7 +81,7 @@ type WorkbenchDialogsProps = {
 };
 
 export function WorkbenchDialogs({
-    password,
+    legacyBackup,
     secureShare,
     sharedConfigChoice,
     onUseSharedConfigTemporarily,
@@ -93,7 +105,31 @@ export function WorkbenchDialogs({
 
     return (
         <>
-            <PasswordDialog {...password} />
+            <Dialog
+                open={legacyBackup.open}
+                onOpenChange={(open) => {
+                    if (!open) legacyBackup.onDismiss();
+                }}>
+                <DialogContent className='border-border bg-background text-foreground sm:max-w-lg'>
+                    <DialogHeader>
+                        <DialogTitle>{legacyBackup.title}</DialogTitle>
+                        <DialogDescription className='pt-2 leading-6'>{legacyBackup.description}</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className='flex-col gap-2 sm:flex-row sm:justify-end'>
+                        <Button type='button' variant='ghost' onClick={legacyBackup.onDismiss}>
+                            {legacyBackup.dismissLabel}
+                        </Button>
+                        <Button type='button' variant='outline' onClick={legacyBackup.onClear}>
+                            <Trash2 className='h-4 w-4' />
+                            {legacyBackup.clearLabel}
+                        </Button>
+                        <Button type='button' onClick={legacyBackup.onExport}>
+                            <Download className='h-4 w-4' />
+                            {legacyBackup.exportLabel}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <SecureShareUnlockDialog
                 {...secureShareDialogProps}
                 onOpenChange={(nextOpen) => {

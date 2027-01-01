@@ -1,3 +1,6 @@
+'use client';
+
+import { useAppLanguage } from '@/components/app-language-provider';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -41,6 +44,7 @@ type SyncConfirmationDialogProps = {
 };
 
 export function SyncConfirmationDialog({ pending, onPendingChange, onConfirm }: SyncConfirmationDialogProps) {
+    const { language, t } = useAppLanguage();
     return (
         <Dialog
             open={!!pending}
@@ -56,48 +60,56 @@ export function SyncConfirmationDialog({ pending, onPendingChange, onConfirm }: 
                         </DialogHeader>
                         <div className='border-border bg-muted/40 space-y-3 rounded-lg border p-3 text-sm'>
                             <div className='flex items-center justify-between gap-3'>
-                                <span className='text-muted-foreground'>范围</span>
+                                <span className='text-muted-foreground'>{t('sync.dialog.scope')}</span>
                                 <span className='text-foreground font-medium'>
                                     {pending.target === 'all'
-                                        ? formatFullHistorySyncScopeLabel(pending.preview.since)
+                                        ? formatFullHistorySyncScopeLabel(pending.preview.since, t)
                                         : pending.target === 'vision-text'
-                                          ? formatVisionTextSyncScopeLabel(pending.preview.since)
-                                          : formatImageSyncScopeLabel(pending.preview.since)}
+                                          ? formatVisionTextSyncScopeLabel(pending.preview.since, t)
+                                          : formatImageSyncScopeLabel(pending.preview.since, t)}
                                 </span>
                             </div>
                             <div className='flex items-center justify-between gap-3'>
                                 <span className='text-muted-foreground'>
                                     {pending.target === 'all'
-                                        ? '候选图片/源图'
+                                        ? t('sync.dialog.candidateAll')
                                         : pending.target === 'vision-text'
-                                          ? '候选源图'
-                                          : '候选图片'}
+                                          ? t('sync.dialog.candidateVisionText')
+                                          : t('sync.dialog.candidateImages')}
                                 </span>
                                 <span className='text-foreground font-medium tabular-nums'>
-                                    {pending.preview.totalImages.toLocaleString()} 张
+                                    {t('sync.dialog.imageCount', {
+                                        count: pending.preview.totalImages.toLocaleString()
+                                    })}
                                 </span>
                             </div>
                             <div className='flex items-center justify-between gap-3'>
                                 <span className='text-muted-foreground'>
-                                    {pending.operation === 'upload' ? '需要上传' : '需要下载'}
+                                    {pending.operation === 'upload'
+                                        ? t('sync.dialog.needUpload')
+                                        : t('sync.dialog.needDownload')}
                                 </span>
                                 <span className='text-foreground font-medium tabular-nums'>
-                                    {pending.preview.pendingImages.toLocaleString()} 张
+                                    {t('sync.dialog.imageCount', {
+                                        count: pending.preview.pendingImages.toLocaleString()
+                                    })}
                                 </span>
                             </div>
                             {!pending.preview.force && (
                                 <div className='flex items-center justify-between gap-3'>
-                                    <span className='text-muted-foreground'>可跳过</span>
+                                    <span className='text-muted-foreground'>{t('sync.dialog.skippable')}</span>
                                     <span className='text-foreground font-medium tabular-nums'>
-                                        {pending.preview.skippedImages.toLocaleString()} 张
+                                        {t('sync.dialog.imageCount', {
+                                            count: pending.preview.skippedImages.toLocaleString()
+                                        })}
                                     </span>
                                 </div>
                             )}
                             {pending.preview.manifestCreatedAt && (
                                 <div className='flex items-center justify-between gap-3'>
-                                    <span className='text-muted-foreground'>快照时间</span>
+                                    <span className='text-muted-foreground'>{t('sync.dialog.snapshotTime')}</span>
                                     <span className='text-foreground font-medium'>
-                                        {new Intl.DateTimeFormat('zh-CN', {
+                                        {new Intl.DateTimeFormat(language, {
                                             dateStyle: 'medium',
                                             timeStyle: 'short'
                                         }).format(new Date(pending.preview.manifestCreatedAt))}
@@ -108,7 +120,7 @@ export function SyncConfirmationDialog({ pending, onPendingChange, onConfirm }: 
                         <DialogFooter className='gap-2 sm:justify-end'>
                             <DialogClose asChild>
                                 <Button variant='outline' onClick={() => onPendingChange(null)}>
-                                    取消
+                                    {t('common.cancel')}
                                 </Button>
                             </DialogClose>
                             <Button onClick={onConfirm}>{pending.confirmLabel}</Button>

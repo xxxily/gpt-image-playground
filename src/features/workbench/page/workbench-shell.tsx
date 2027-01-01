@@ -220,7 +220,7 @@ function WorkbenchOutputPanel({
                 <Alert
                     variant='destructive'
                     className='relative mb-4 border-red-200 bg-red-50 pr-11 text-red-700 dark:border-red-500/50 dark:bg-red-900/20 dark:text-red-300'>
-                    <AlertTitle className='text-red-800 dark:text-red-200'>错误</AlertTitle>
+                    <AlertTitle className='text-red-800 dark:text-red-200'>{t('workbench.error.title')}</AlertTitle>
                     <AlertDescription className='flex flex-wrap items-center gap-x-2 gap-y-1 text-red-700 dark:text-red-300'>
                         {errorState.guidanceTarget ? (
                             <ConfigurationRequiredActions
@@ -324,8 +324,8 @@ export function WorkbenchShell({
                                 />
                             </svg>
                         </div>
-                        <p className='text-foreground text-2xl font-semibold'>释放以添加图片</p>
-                        <p className='text-muted-foreground text-sm'>添加源图片后将自动执行编辑任务</p>
+                        <p className='text-foreground text-2xl font-semibold'>{t('workbench.dragOverlay.title')}</p>
+                        <p className='text-muted-foreground text-sm'>{t('workbench.dragOverlay.description')}</p>
                     </div>
                 </div>
             )}

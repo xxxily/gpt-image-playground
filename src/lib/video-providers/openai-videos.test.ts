@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ModelCatalogEntry, ProviderEndpoint } from '../provider-model-catalog';
-import { soraVideoAdapter } from './openai-videos';
 import { VideoAdapterError } from './adapter';
+import { openAIVideosAdapter } from './openai-videos';
 
 function endpoint(overrides: Partial<ProviderEndpoint> = {}): ProviderEndpoint {
     return {
-        id: 'sora-endpoint',
-        provider: 'openai',
-        name: 'Sora',
-        apiKey: 'sk-test',
-        apiBaseUrl: 'https://api.openai.com/v1',
+        id: 'openai-videos-endpoint',
+        provider: 'openai-compatible',
+        name: 'OpenAI-Compatible Videos',
+        apiKey: 'test-video-gateway-key',
+        apiBaseUrl: 'https://gateway.example.com/v1',
         protocol: 'openai-videos',
         enabled: true,
         ...overrides
@@ -19,11 +19,11 @@ function endpoint(overrides: Partial<ProviderEndpoint> = {}): ProviderEndpoint {
 
 function catalogEntry(): ModelCatalogEntry {
     return {
-        id: 'sora-endpoint::sora-2',
-        rawModelId: 'sora-2',
-        providerEndpointId: 'sora-endpoint',
-        provider: 'openai',
-        label: 'Sora 2',
+        id: 'openai-videos-endpoint::video-gen-v1',
+        rawModelId: 'video-gen-v1',
+        providerEndpointId: 'openai-videos-endpoint',
+        provider: 'openai-compatible',
+        label: 'Video Gen v1',
         source: 'remote',
         enabled: true,
         capabilities: {
@@ -42,12 +42,12 @@ function jsonResponse(body: unknown, status = 200): Response {
     });
 }
 
-describe('soraVideoAdapter.submit', () => {
+describe('openAIVideosAdapter.submit', () => {
     it('posts the expected create body for text-to-video', async () => {
         const fetcher = vi.fn().mockResolvedValueOnce(
             jsonResponse({ id: 'vid_abc', status: 'queued', progress: 0 })
         );
-        const result = await soraVideoAdapter.submit(
+        const result = await openAIVideosAdapter.submit(
             {
                 endpoint: endpoint(),
                 catalogEntry: catalogEntry(),
@@ -67,10 +67,10 @@ describe('soraVideoAdapter.submit', () => {
 
         expect(fetcher).toHaveBeenCalledTimes(1);
         const [url, init] = fetcher.mock.calls[0] ?? [];
-        expect(url).toBe('https://api.openai.com/v1/videos');
+        expect(url).toBe('https://gateway.example.com/v1/videos');
         expect(init?.method).toBe('POST');
         const sentBody = JSON.parse(String(init?.body ?? '{}'));
-        expect(sentBody.model).toBe('sora-2');
+        expect(sentBody.model).toBe('video-gen-v1');
         expect(sentBody.prompt).toBe('A skater on Mars');
         expect(sentBody.seconds).toBe(6);
         expect(sentBody.size).toBe('1024x1792');
@@ -85,7 +85,7 @@ describe('soraVideoAdapter.submit', () => {
         const fetcher = vi.fn().mockResolvedValueOnce(
             jsonResponse({ id: 'vid_xyz', status: 'queued' })
         );
-        await soraVideoAdapter.submit(
+        await openAIVideosAdapter.submit(
             {
                 endpoint: endpoint(),
                 catalogEntry: catalogEntry(),
@@ -112,7 +112,7 @@ describe('soraVideoAdapter.submit', () => {
     it('throws when image-to-video has no source image', async () => {
         const fetcher = vi.fn();
         await expect(
-            soraVideoAdapter.submit(
+            openAIVideosAdapter.submit(
                 {
                     endpoint: endpoint(),
                     catalogEntry: catalogEntry(),
@@ -132,7 +132,7 @@ describe('soraVideoAdapter.submit', () => {
             jsonResponse({ error: { message: 'rate limited' } }, 429)
         );
         await expect(
-            soraVideoAdapter.submit(
+            openAIVideosAdapter.submit(
                 {
                     endpoint: endpoint(),
                     catalogEntry: catalogEntry(),
@@ -147,7 +147,7 @@ describe('soraVideoAdapter.submit', () => {
     });
 });
 
-describe('soraVideoAdapter.poll', () => {
+describe('openAIVideosAdapter.poll', () => {
     it('returns succeeded with result URL when output is present', async () => {
         const fetcher = vi.fn().mockResolvedValueOnce(
             jsonResponse({
@@ -155,24 +155,24 @@ describe('soraVideoAdapter.poll', () => {
                 status: 'completed',
                 progress: 1,
                 output: {
-                    url: 'https://cdn.openai.com/sora/x.mp4',
-                    thumbnail_url: 'https://cdn.openai.com/sora/x.jpg',
+                    url: 'https://cdn.videos.example/out/x.mp4',
+                    thumbnail_url: 'https://cdn.videos.example/out/x.jpg',
                     expires_at: 1_700_000_000
                 }
             })
         );
 
-        const result = await soraVideoAdapter.poll(
+        const result = await openAIVideosAdapter.poll(
             {
                 endpoint: endpoint(),
                 providerJobId: 'vid_abc'
             },
             fetcher
         );
-        expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/videos/vid_abc');
+        expect(fetcher.mock.calls[0]?.[0]).toBe('https://gateway.example.com/v1/videos/vid_abc');
         expect(result.status).toBe('succeeded');
-        expect(result.resultRemoteUrl).toBe('https://cdn.openai.com/sora/x.mp4');
-        expect(result.thumbnailRemoteUrl).toBe('https://cdn.openai.com/sora/x.jpg');
+        expect(result.resultRemoteUrl).toBe('https://cdn.videos.example/out/x.mp4');
+        expect(result.thumbnailRemoteUrl).toBe('https://cdn.videos.example/out/x.jpg');
         expect(result.resultRemoteUrlExpiresAt).toBe(1_700_000_000_000);
     });
 
@@ -184,7 +184,7 @@ describe('soraVideoAdapter.poll', () => {
                 error: { code: 'safety_blocked', message: 'Rejected' }
             })
         );
-        const result = await soraVideoAdapter.poll(
+        const result = await openAIVideosAdapter.poll(
             { endpoint: endpoint(), providerJobId: 'vid_abc' },
             fetcher
         );
@@ -197,7 +197,7 @@ describe('soraVideoAdapter.poll', () => {
         const fetcher = vi.fn().mockResolvedValueOnce(
             jsonResponse({ status: 'in_progress', progress: 0.4 })
         );
-        const result = await soraVideoAdapter.poll(
+        const result = await openAIVideosAdapter.poll(
             { endpoint: endpoint(), providerJobId: 'vid' },
             fetcher
         );
@@ -206,41 +206,41 @@ describe('soraVideoAdapter.poll', () => {
     });
 });
 
-describe('soraVideoAdapter.download', () => {
+describe('openAIVideosAdapter.download', () => {
     it('prefers resultRemoteUrl when provided', async () => {
         const blobResponse = new Response('bytes', { status: 200 });
         const fetcher = vi.fn().mockResolvedValueOnce(blobResponse);
-        const response = await soraVideoAdapter.download(
-            { endpoint: endpoint(), resultRemoteUrl: 'https://cdn.openai.com/sora/x.mp4' },
+        const response = await openAIVideosAdapter.download(
+            { endpoint: endpoint(), resultRemoteUrl: 'https://cdn.videos.example/out/x.mp4' },
             fetcher
         );
         expect(response).toBe(blobResponse);
-        expect(fetcher.mock.calls[0]?.[0]).toBe('https://cdn.openai.com/sora/x.mp4');
+        expect(fetcher.mock.calls[0]?.[0]).toBe('https://cdn.videos.example/out/x.mp4');
     });
 
     it('falls back to /content endpoint with providerJobId', async () => {
         const blobResponse = new Response('bytes', { status: 200 });
         const fetcher = vi.fn().mockResolvedValueOnce(blobResponse);
-        await soraVideoAdapter.download(
+        await openAIVideosAdapter.download(
             { endpoint: endpoint(), providerJobId: 'vid_abc' },
             fetcher
         );
-        expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/videos/vid_abc/content');
+        expect(fetcher.mock.calls[0]?.[0]).toBe('https://gateway.example.com/v1/videos/vid_abc/content');
     });
 
     it('throws when neither url nor id is provided', async () => {
         const fetcher = vi.fn();
         await expect(
-            soraVideoAdapter.download({ endpoint: endpoint() }, fetcher)
+            openAIVideosAdapter.download({ endpoint: endpoint() }, fetcher)
         ).rejects.toBeInstanceOf(VideoAdapterError);
     });
 });
 
-describe('soraVideoAdapter.cancel', () => {
+describe('openAIVideosAdapter.cancel', () => {
     it('treats 404 as a no-op (already finished)', async () => {
         const fetcher = vi.fn().mockResolvedValueOnce(new Response('', { status: 404 }));
         await expect(
-            soraVideoAdapter.cancel?.(
+            openAIVideosAdapter.cancel?.(
                 { endpoint: endpoint(), providerJobId: 'vid_abc' },
                 fetcher
             )
@@ -250,7 +250,7 @@ describe('soraVideoAdapter.cancel', () => {
     it('throws on other failure codes', async () => {
         const fetcher = vi.fn().mockResolvedValueOnce(new Response('boom', { status: 500 }));
         await expect(
-            soraVideoAdapter.cancel?.(
+            openAIVideosAdapter.cancel?.(
                 { endpoint: endpoint(), providerJobId: 'vid_abc' },
                 fetcher
             )

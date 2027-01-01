@@ -1,7 +1,6 @@
 import './globals.css';
 import { AppLanguageProvider } from '@/components/app-language-provider';
 import { AccountSessionProvider } from '@/components/account/account-session-provider';
-import { DisableDevtoolBootstrap } from '@/components/disable-devtool-bootstrap';
 import { DocumentLanguageMetaSync } from '@/components/document-language-meta-sync';
 import { KeyboardInsetWatcher } from '@/components/keyboard-inset-watcher';
 import { LocalizedMessage } from '@/components/localized-message';
@@ -10,8 +9,10 @@ import { NoticeProvider } from '@/components/notice-provider';
 import { PreventPageZoom } from '@/components/prevent-page-zoom';
 import { PublicRuntimeConfigProvider } from '@/components/public-runtime-config-provider';
 import { ThemeProvider } from '@/components/theme-provider';
+import { UmamiAnalytics } from '@/components/umami-analytics';
 import { buildLanguageInitializerScript } from '@/lib/i18n/initializer';
 import { appThemeProviderConfig, buildThemeInitializerScript } from '@/lib/theme-config';
+import { resolveUmamiConfig } from '@/lib/umami-config';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 
@@ -29,9 +30,7 @@ export const metadata: Metadata = {
     }
 };
 
-const umamiScriptUrl = process.env.UMAMI_SCRIPT_URL?.trim();
-const umamiWebsiteId = process.env.UMAMI_WEBSITE_ID?.trim();
-const isUmamiAnalyticsEnabled = Boolean(umamiScriptUrl && umamiWebsiteId);
+const umamiConfig = resolveUmamiConfig();
 
 export default function RootLayout({
     children
@@ -78,15 +77,9 @@ export default function RootLayout({
                         `
                     }}
                 />
-                {isUmamiAnalyticsEnabled ? (
-                    <Script
-                        id='umami-analytics'
-                        src={umamiScriptUrl}
-                        strategy='afterInteractive'
-                        data-website-id={umamiWebsiteId}
-                    />
+                {umamiConfig ? (
+                    <UmamiAnalytics scriptUrl={umamiConfig.scriptUrl} websiteId={umamiConfig.websiteId} />
                 ) : null}
-                <DisableDevtoolBootstrap />
                 <div className='pointer-events-none fixed inset-0' aria-hidden='true'>
                     <div className='app-grid-pattern absolute inset-0' />
                 </div>

@@ -57,8 +57,11 @@ export function AccountPasswordResetPage({ mode }: { mode: PasswordResetMode }) 
     React.useEffect(() => {
         if (mode !== 'confirm' || typeof window === 'undefined') return;
         const stateParam = new URLSearchParams(window.location.search).get('state');
-        if (stateParam === 'invalid' || stateParam === 'unavailable') setInvalidLink(true);
         if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname);
+        if (stateParam === 'invalid' || stateParam === 'unavailable') {
+            const frameId = window.requestAnimationFrame(() => setInvalidLink(true));
+            return () => window.cancelAnimationFrame(frameId);
+        }
     }, [mode]);
 
     const turnstileRequired = Boolean(capabilities?.turnstileEnabled && capabilities.turnstileSiteKey);
@@ -190,7 +193,7 @@ export function AccountPasswordResetPage({ mode }: { mode: PasswordResetMode }) 
                     <Link
                         href='/'
                         className='focus-visible:ring-ring/50 flex min-w-0 items-center gap-2.5 rounded-md focus-visible:ring-2 focus-visible:outline-none'>
-                        <span className='ring-border flex size-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 dark:bg-white/95'>
+                        <span className='ring-border bg-card flex size-9 shrink-0 items-center justify-center rounded-lg shadow-sm ring-1'>
                             <Image src='/favicon.svg' alt='' aria-hidden='true' width={24} height={24} />
                         </span>
                         <span className='truncate text-sm font-semibold' data-i18n-skip>

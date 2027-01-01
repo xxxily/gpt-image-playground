@@ -60,7 +60,7 @@ export function ProviderEndpointModelBindingPicker({
     t
 }: ProviderEndpointModelBindingPickerProps) {
     const config = React.useMemo(
-        () => ({ providerEndpoints, modelCatalog, modelTaskDefaultCatalogEntryIds }),
+        () => ({ providerEndpoints, modelCatalog, taskDefaults: modelTaskDefaultCatalogEntryIds }),
         [modelCatalog, modelTaskDefaultCatalogEntryIds, providerEndpoints]
     );
     const endpoints = React.useMemo(

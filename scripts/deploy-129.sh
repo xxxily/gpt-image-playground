@@ -31,7 +31,7 @@ REMOTE_BUILD_HOST="${REMOTE_BUILD_HOST:-root@192.168.0.161}"
 REMOTE_BUILD_PORT="${REMOTE_BUILD_PORT:-22}"
 REMOTE_BUILD_ROOT="${REMOTE_BUILD_ROOT:-/root/work/gpt-image-playground-build}"
 BUILD_BACKEND="${BUILD_BACKEND:-auto}"
-NODE_RUNTIME_VERSION="${DEPLOY_NODE_VERSION:-20.20.2}"
+NODE_RUNTIME_VERSION="${DEPLOY_NODE_VERSION:-22.24.0}"
 NODE_DIST_BASE="${NODE_DIST_BASE:-https://nodejs.org/dist}"
 BUILD_NATIVE_MODE="mac-host-fallback"
 BUILD_SUMMARY_FILE=""
@@ -390,7 +390,7 @@ include_build_source_file() {
         package.json|package-lock.json|next.config.*|tsconfig.json|postcss.config.*|components.json|Dockerfile|docker-compose.yml|.dockerignore)
             return 0
             ;;
-        src/*|public/*)
+        src/*|public/*|shared/*)
             return 0
             ;;
         *)
@@ -478,7 +478,7 @@ remote_secret_env_assignment() {
 export_secret_env_values() {
     local key value
 
-    for key in BETTER_AUTH_SECRET ADMIN_BOOTSTRAP_SECRET; do
+    for key in BETTER_AUTH_SECRET ADMIN_BOOTSTRAP_SECRET APP_ENCRYPTION_MASTER_KEY; do
         value="$(secret_env_value "$key")"
         if [ -n "$value" ]; then
             export "$key=$value"
@@ -539,7 +539,7 @@ build_remote_env_file() {
     cp "$LOCAL_ENV_FILE" "$DEPLOY_ENV_FILE"
 
     local key value remote_assignment
-    for key in BETTER_AUTH_SECRET ADMIN_BOOTSTRAP_SECRET; do
+    for key in BETTER_AUTH_SECRET ADMIN_BOOTSTRAP_SECRET APP_ENCRYPTION_MASTER_KEY; do
         if [ "$include_local_secrets" = true ]; then
             value="$(secret_env_value "$key")"
         else
@@ -1384,7 +1384,7 @@ fi
 
 if $CHECK_BUILD_ENV_ONLY; then
     build_remote_env_file false false
-    for forbidden_key in BETTER_AUTH_SECRET ADMIN_BOOTSTRAP_SECRET; do
+    for forbidden_key in BETTER_AUTH_SECRET ADMIN_BOOTSTRAP_SECRET APP_ENCRYPTION_MASTER_KEY; do
         if grep -q -E "^${forbidden_key}[[:space:]]*=" "$DEPLOY_ENV_FILE"; then
             rm -f "$DEPLOY_ENV_FILE"
             err "Resolved build environment contains forbidden production key: $forbidden_key"

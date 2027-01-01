@@ -192,8 +192,11 @@ describe('desktop promo service config', () => {
         expect(
             desktopPromoServiceConfigFromAppConfig({
                 ...DEFAULT_CONFIG,
-                desktopPromoServiceMode: 'origin',
-                desktopPromoServiceUrl: 'ads.example.com'
+                runtime: {
+                    ...DEFAULT_CONFIG.runtime,
+                    desktopPublicServiceMode: 'origin',
+                    desktopPublicServiceUrl: 'ads.example.com'
+                }
             })
         ).toEqual({
             mode: 'origin',
@@ -204,8 +207,11 @@ describe('desktop promo service config', () => {
         expect(
             desktopPromoServiceConfigFromAppConfig({
                 ...DEFAULT_CONFIG,
-                desktopPromoServiceMode: 'disabled',
-                desktopPromoServiceUrl: 'https://ads.example.com'
+                runtime: {
+                    ...DEFAULT_CONFIG.runtime,
+                    desktopPublicServiceMode: 'disabled',
+                    desktopPublicServiceUrl: 'https://ads.example.com'
+                }
             })
         ).toEqual({
             mode: 'disabled',
@@ -222,8 +228,11 @@ describe('desktop promo service config', () => {
         expect(
             desktopPublicRuntimeConfigFromAppConfig({
                 ...DEFAULT_CONFIG,
-                desktopPromoServiceMode: 'origin',
-                desktopPromoServiceUrl: 'ads.example.com'
+                runtime: {
+                    ...DEFAULT_CONFIG.runtime,
+                    desktopPublicServiceMode: 'origin',
+                    desktopPublicServiceUrl: 'ads.example.com'
+                }
             })
         ).toEqual({
             mode: 'origin',
@@ -234,8 +243,11 @@ describe('desktop promo service config', () => {
         expect(
             desktopPublicRuntimeConfigFromAppConfig({
                 ...DEFAULT_CONFIG,
-                desktopPromoServiceMode: 'disabled',
-                desktopPromoServiceUrl: 'https://ads.example.com'
+                runtime: {
+                    ...DEFAULT_CONFIG.runtime,
+                    desktopPublicServiceMode: 'disabled',
+                    desktopPublicServiceUrl: 'https://ads.example.com'
+                }
             })
         ).toEqual({
             mode: 'disabled',
@@ -243,7 +255,7 @@ describe('desktop promo service config', () => {
         });
     });
 
-    it('builds showcase config while preserving legacy desktop promo settings', () => {
+    it('builds showcase config from desktop public service settings', () => {
         expect(desktopShowcaseServiceConfigFromAppConfig(DEFAULT_CONFIG)).toEqual({
             mode: 'current',
             catalogUrl: '/api/showcases'
@@ -252,8 +264,11 @@ describe('desktop promo service config', () => {
         expect(
             desktopShowcaseServiceConfigFromAppConfig({
                 ...DEFAULT_CONFIG,
-                desktopPromoServiceMode: 'origin',
-                desktopPromoServiceUrl: 'content.example.com'
+                runtime: {
+                    ...DEFAULT_CONFIG.runtime,
+                    desktopPublicServiceMode: 'origin',
+                    desktopPublicServiceUrl: 'content.example.com'
+                }
             })
         ).toEqual({
             mode: 'origin',
@@ -264,7 +279,10 @@ describe('desktop promo service config', () => {
         expect(
             desktopShowcaseServiceConfigFromAppConfig({
                 ...DEFAULT_CONFIG,
-                desktopPromoServiceMode: 'disabled'
+                runtime: {
+                    ...DEFAULT_CONFIG.runtime,
+                    desktopPublicServiceMode: 'disabled'
+                }
             })
         ).toEqual({ mode: 'disabled', catalogUrl: null });
     });
@@ -324,8 +342,11 @@ describe('desktopProxyConfigFromAppConfig', () => {
     it('builds manual config when fields are set', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            desktopProxyMode: 'manual' as const,
-            desktopProxyUrl: 'http://127.0.0.1:7890'
+            runtime: {
+                ...DEFAULT_CONFIG.runtime,
+                desktopProxyMode: 'manual' as const,
+                desktopProxyUrl: 'http://127.0.0.1:7890'
+            }
         };
         expect(desktopProxyConfigFromAppConfig(config)).toEqual({ mode: 'manual', url: 'http://127.0.0.1:7890' });
     });
@@ -333,8 +354,11 @@ describe('desktopProxyConfigFromAppConfig', () => {
     it('normalizes bare manual proxy URL from persisted config', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            desktopProxyMode: 'manual' as const,
-            desktopProxyUrl: '127.0.0.1:7890'
+            runtime: {
+                ...DEFAULT_CONFIG.runtime,
+                desktopProxyMode: 'manual' as const,
+                desktopProxyUrl: '127.0.0.1:7890'
+            }
         };
         expect(desktopProxyConfigFromAppConfig(config)).toEqual({ mode: 'manual', url: 'http://127.0.0.1:7890' });
     });
@@ -342,8 +366,11 @@ describe('desktopProxyConfigFromAppConfig', () => {
     it('falls back to disabled for missing URL in manual mode', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            desktopProxyMode: 'manual' as const,
-            desktopProxyUrl: ''
+            runtime: {
+                ...DEFAULT_CONFIG.runtime,
+                desktopProxyMode: 'manual' as const,
+                desktopProxyUrl: ''
+            }
         };
         expect(desktopProxyConfigFromAppConfig(config)).toEqual({ mode: 'disabled' });
     });
@@ -351,8 +378,11 @@ describe('desktopProxyConfigFromAppConfig', () => {
     it('builds system config', () => {
         const config = {
             ...DEFAULT_CONFIG,
-            desktopProxyMode: 'system' as const,
-            desktopProxyUrl: ''
+            runtime: {
+                ...DEFAULT_CONFIG.runtime,
+                desktopProxyMode: 'system' as const,
+                desktopProxyUrl: ''
+            }
         };
         expect(desktopProxyConfigFromAppConfig(config)).toEqual({ mode: 'system' });
     });

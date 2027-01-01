@@ -53,8 +53,8 @@ export function TextOutput({
     onAppendPrompt
 }: TextOutputProps) {
     const { formatDateTime, formatNumber, t } = useAppLanguage();
-    const initialElapsed = taskStartedAt ? Date.now() - taskStartedAt : 0;
-    const [elapsedMs, setElapsedMs] = React.useState(isLoading ? initialElapsed : 0);
+    const elapsedSessionKey = isLoading ? `${taskStartedAt ?? 'active'}` : '';
+    const [elapsedState, setElapsedState] = React.useState<{ key: string; ms: number }>({ key: '', ms: 0 });
     const [copied, setCopied] = React.useState(false);
     const reusablePrompt = getReusablePrompt(text, structured);
     const hasText = text.trim().length > 0;
@@ -68,19 +68,21 @@ export function TextOutput({
         .reduce((sum, value) => sum + value, 0);
 
     React.useEffect(() => {
-        if (!isLoading) {
-            setElapsedMs(0);
-            return;
-        }
+        if (!isLoading) return;
 
+        const start = taskStartedAt || Date.now();
         const tick = () => {
-            const start = taskStartedAt || Date.now();
-            setElapsedMs(Date.now() - start);
+            setElapsedState({ key: elapsedSessionKey, ms: Math.max(0, Date.now() - start) });
         };
-        tick();
+        const frame = window.requestAnimationFrame(tick);
         const interval = window.setInterval(tick, 250);
-        return () => window.clearInterval(interval);
-    }, [isLoading, taskStartedAt]);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearInterval(interval);
+        };
+    }, [elapsedSessionKey, isLoading, taskStartedAt]);
+
+    const elapsedMs = isLoading && elapsedState.key === elapsedSessionKey ? elapsedState.ms : 0;
 
     const copyText = React.useCallback(async () => {
         if (!hasText) return;
@@ -99,7 +101,7 @@ export function TextOutput({
                             aria-hidden='true'
                         />
                         <span className='text-foreground/80 truncate text-sm font-medium'>
-                            <LocalizedMessage id='phase4b.imageToTextResult' />
+                            <LocalizedMessage id='workbench.output.imageToTextResult' />
                         </span>
                     </div>
                     <div className='text-muted-foreground flex shrink-0 items-center gap-2 text-xs'>
@@ -140,13 +142,13 @@ export function TextOutput({
                         <div className='text-muted-foreground flex h-full min-h-[220px] flex-col items-center justify-center gap-2'>
                             <Spinner size='xl' />
                             <p>
-                                <LocalizedMessage id='phase4b.generatingText' />
+                                <LocalizedMessage id='workbench.output.generatingText' />
                             </p>
                         </div>
                     ) : (
                         <EmptyState
                             icon={<FileText />}
-                            description={t('phase4b.imageToTextResultsWillAppearHere')}
+                            description={t('common.imageToTextResultsWillAppearHere')}
                             className='min-h-[220px]'
                         />
                     )}
@@ -157,7 +159,7 @@ export function TextOutput({
                         {structured.summary && (
                             <div className='border-border bg-background/60 dark:border-panel-divider dark:bg-panel-soft rounded-xl border p-3'>
                                 <p className='text-foreground/75 mb-1 font-medium'>
-                                    <LocalizedMessage id='phase4b.summary' />
+                                    <LocalizedMessage id='workbench.output.summary' />
                                 </p>
                                 <p className='text-muted-foreground line-clamp-3' data-i18n-skip='true'>
                                     {structured.summary}
@@ -187,7 +189,7 @@ export function TextOutput({
                     disabled={!hasText}
                     className='text-muted-foreground hover:bg-accent hover:text-foreground dark:border-panel-divider dark:text-on-panel-muted dark:hover:bg-accent dark:hover:text-foreground rounded-xl px-3 disabled:pointer-events-none disabled:opacity-30'>
                     {copied ? <Check className='mr-2 h-4 w-4' /> : <Clipboard className='mr-2 h-4 w-4' />}
-                    {copied ? t('share.shortLink.copied') : t('phase4b.copy')}
+                    {copied ? t('share.shortLink.copied') : t('common.copy')}
                 </Button>
                 <Button
                     type='button'
@@ -197,7 +199,7 @@ export function TextOutput({
                     disabled={!reusablePrompt}
                     className='text-muted-foreground hover:bg-accent hover:text-foreground dark:border-panel-divider dark:text-on-panel-muted dark:hover:bg-accent dark:hover:text-foreground rounded-xl px-3 disabled:pointer-events-none disabled:opacity-30'>
                     <Replace className='mr-2 h-4 w-4' />
-                    <LocalizedMessage id='phase4b.replace' />
+                    <LocalizedMessage id='workbench.output.replace' />
                 </Button>
                 <Button
                     type='button'
@@ -207,7 +209,7 @@ export function TextOutput({
                     disabled={!reusablePrompt}
                     className='text-muted-foreground hover:bg-accent hover:text-foreground dark:border-panel-divider dark:text-on-panel-muted dark:hover:bg-accent dark:hover:text-foreground rounded-xl px-3 disabled:pointer-events-none disabled:opacity-30'>
                     <Plus className='mr-2 h-4 w-4' />
-                    <LocalizedMessage id='phase4b.append' />
+                    <LocalizedMessage id='workbench.output.append' />
                 </Button>
                 <Button
                     type='button'
@@ -215,10 +217,10 @@ export function TextOutput({
                     onClick={() => onSendToGenerator(reusablePrompt)}
                     disabled={!reusablePrompt}
                     className={cn(
-                        'rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 text-white shadow-violet-600/20 hover:brightness-110 disabled:pointer-events-none disabled:opacity-30'
+                        'rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-3 text-violet-50 shadow-violet-600/20 hover:brightness-110 disabled:pointer-events-none disabled:opacity-30'
                     )}>
                     <Send className='mr-2 h-4 w-4' />
-                    <LocalizedMessage id='phase4b.sendToGenerator' />
+                    <LocalizedMessage id='common.sendToGenerator' />
                 </Button>
             </div>
         </WorkbenchCard>

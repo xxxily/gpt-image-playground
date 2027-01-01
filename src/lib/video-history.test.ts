@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { VideoHistoryMetadata } from '@/lib/video-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -77,14 +78,14 @@ describe('loadVideoHistory', () => {
     });
 
     it('preserves stored value when stored value is not an array', async () => {
-        localStorage.setItem('gpt-image-playground-video-history', JSON.stringify({ notAnArray: true }));
+        localStorage.setItem(STORAGE_KEYS.videoHistory, JSON.stringify({ notAnArray: true }));
         const { loadVideoHistory } = await loadModule();
         expect(loadVideoHistory()).toEqual({ history: [], shouldPreserveStoredValue: true });
     });
 
     it('returns parsed history for valid JSON array', async () => {
         const valid = [makeEntry()];
-        localStorage.setItem('gpt-image-playground-video-history', JSON.stringify(valid));
+        localStorage.setItem(STORAGE_KEYS.videoHistory, JSON.stringify(valid));
         const { loadVideoHistory } = await loadModule();
         const result = loadVideoHistory();
         expect(result.history).toHaveLength(1);
@@ -95,7 +96,7 @@ describe('loadVideoHistory', () => {
     it('filters invalid array entries and sets shouldPreserveStoredValue when entries dropped', async () => {
         const valid = makeEntry({ id: 'vid_2_b', timestamp: 2 });
         localStorage.setItem(
-            'gpt-image-playground-video-history',
+            STORAGE_KEYS.videoHistory,
             JSON.stringify([valid, { id: 'bad', timestamp: 3 }, { notAnEntry: true }])
         );
         const { loadVideoHistory } = await loadModule();
@@ -111,7 +112,7 @@ describe('loadVideoHistory', () => {
             makeEntry({ id: 'v2', timestamp: 1 }),
             makeEntry({ id: 'v3', timestamp: 2 })
         ];
-        localStorage.setItem('gpt-image-playground-video-history', JSON.stringify(entries));
+        localStorage.setItem(STORAGE_KEYS.videoHistory, JSON.stringify(entries));
         const { loadVideoHistory } = await loadModule();
         const result = loadVideoHistory();
         expect(result.history.map((e) => e.id)).toEqual(['v1', 'v3', 'v2']);
@@ -124,7 +125,7 @@ describe('saveVideoHistory', () => {
         const { saveVideoHistory } = await loadModule();
         expect(saveVideoHistory(entries)).toBe(true);
 
-        const saved = JSON.parse(localStorage.getItem('gpt-image-playground-video-history') as string) as VideoHistoryMetadata[];
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.videoHistory) as string) as VideoHistoryMetadata[];
         expect(saved).toHaveLength(1);
         expect(saved[0]?.id).toBe('vid_s1');
     });
@@ -136,7 +137,7 @@ describe('saveVideoHistory', () => {
         const { saveVideoHistory } = await loadModule();
         expect(saveVideoHistory(entries, 5)).toBe(true);
 
-        const saved = JSON.parse(localStorage.getItem('gpt-image-playground-video-history') as string) as VideoHistoryMetadata[];
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.videoHistory) as string) as VideoHistoryMetadata[];
         expect(saved).toHaveLength(50);
         expect(saved[0]?.timestamp).toBe(60);
         expect(saved[49]?.timestamp).toBe(11);
@@ -144,14 +145,14 @@ describe('saveVideoHistory', () => {
 
     it('drops null-normalized entries', async () => {
         const badEntry: VideoHistoryMetadata = { id: '', timestamp: 1, prompt: '', providerEndpointId: '', providerKind: 'openai', providerProtocol: 'openai-images', rawModelId: 'x', sourceAssets: [], resultAssets: [], job: { id: '', status: 'queued', createdAt: 1, updatedAt: 1 }, parameters: {}, type: 'text-to-video' };
-        localStorage.setItem('gpt-image-playground-video-history', JSON.stringify([badEntry]));
+        localStorage.setItem(STORAGE_KEYS.videoHistory, JSON.stringify([badEntry]));
         const { loadVideoHistory, saveVideoHistory } = await loadModule();
         const { history } = loadVideoHistory();
         expect(history).toHaveLength(0);
 
         const valid = makeEntry({ id: 'vid_ok', timestamp: 100 });
         expect(saveVideoHistory([valid, badEntry])).toBe(true);
-        const saved = JSON.parse(localStorage.getItem('gpt-image-playground-video-history') as string) as VideoHistoryMetadata[];
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.videoHistory) as string) as VideoHistoryMetadata[];
         expect(saved).toHaveLength(1);
         expect(saved[0]?.id).toBe('vid_ok');
     });
@@ -159,10 +160,10 @@ describe('saveVideoHistory', () => {
 
 describe('clearVideoHistoryLocalStorage', () => {
     it('removes the key from localStorage', async () => {
-        localStorage.setItem('gpt-image-playground-video-history', JSON.stringify([makeEntry()]));
+        localStorage.setItem(STORAGE_KEYS.videoHistory, JSON.stringify([makeEntry()]));
         const { clearVideoHistoryLocalStorage } = await loadModule();
         expect(clearVideoHistoryLocalStorage()).toBe(true);
-        expect(localStorage.getItem('gpt-image-playground-video-history')).toBeNull();
+        expect(localStorage.getItem(STORAGE_KEYS.videoHistory)).toBeNull();
     });
 });
 

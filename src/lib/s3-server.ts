@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import { GetObjectCommand, HeadBucketCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { isEnabledEnvFlag } from '@/lib/connection-policy';
@@ -30,9 +29,6 @@ export function formatS3ServerRelayBlockedMessage(): string {
 
 function deriveProfileId(): string {
     if (process.env.S3_PROFILE_ID) return sanitizeSyncProfileId(process.env.S3_PROFILE_ID);
-    if (process.env.APP_PASSWORD) {
-        return crypto.createHash('sha256').update(process.env.APP_PASSWORD).digest('hex').slice(0, 16);
-    }
     return 'default';
 }
 

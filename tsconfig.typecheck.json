@@ -9,6 +9,8 @@
   "exclude": [
     "node_modules",
     ".desktop-build-api-backup",
+    ".next-desktop-stage",
+    ".next-desktop-out-tmp",
     "gpt-image-task-service",
     ".next/dev"
   ]

@@ -70,7 +70,6 @@ export function useAssetPreviewUrls(
 
         if (changed) {
             previewUrlsRef.current = nextUrls;
-            setPreviewUrls(nextUrls);
         }
     }, [previewableAssets]);
 
@@ -83,5 +82,14 @@ export function useAssetPreviewUrls(
         };
     }, []);
 
-    return previewUrls;
+    return React.useMemo(() => {
+        const activeIds = new Set(previewableAssets.map((asset) => asset.id));
+        const filtered: Record<string, string> = {};
+        for (const [assetId, url] of Object.entries(previewUrls)) {
+            if (activeIds.has(assetId)) {
+                filtered[assetId] = url;
+            }
+        }
+        return filtered;
+    }, [previewUrls, previewableAssets]);
 }

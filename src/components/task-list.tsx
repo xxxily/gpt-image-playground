@@ -79,7 +79,7 @@ export function TaskList({
                 <div className='border-panel-divider bg-panel-ghost mb-3 rounded-xl border border-dashed p-3'>
                     <div className='mb-2 flex items-center justify-between'>
                         <span className='text-on-panel-muted text-xs'>
-                            <LocalizedMessage id='phase4b.historyPreview' />
+                            <LocalizedMessage id='tasks.historyPreview' />
                         </span>
                         <Button
                             variant='ghost'
@@ -98,7 +98,7 @@ export function TaskList({
                                 onClick={() => onImageClick?.(img.path)}>
                                 <Image
                                     src={img.path}
-                                    alt={t('phase4b.historyImageAlt', { index: i + 1 })}
+                                    alt={t('tasks.historyImageAlt', { index: i + 1 })}
                                     fill
                                     style={{ objectFit: 'contain' }}
                                     unoptimized
@@ -138,10 +138,10 @@ export function TaskList({
                 <div className='border-panel-divider mt-3 flex shrink-0 items-center justify-between gap-3 border-t pt-3'>
                     <span className='text-on-panel-faint text-xs'>
                         {activeCount > 0
-                            ? t('phase4b.activeTasksRunning', { count: activeCount })
-                            : t('phase4b.allDone')}{' '}
-                        <LocalizedMessage id='phase4b.total.0e9fac' /> {tasks.length}{' '}
-                        <LocalizedMessage id='phase4b.items' />
+                            ? t('tasks.activeTasksRunning', { count: activeCount })
+                            : t('tasks.allDone')}{' '}
+                        <LocalizedMessage id='tasks.list.totalPrefix' /> {tasks.length}{' '}
+                        <LocalizedMessage id='tasks.items' />
                     </span>
                     <Button
                         variant='ghost'
@@ -149,7 +149,7 @@ export function TaskList({
                         className='text-on-panel-faint hover:text-foreground hover:bg-accent h-7 px-3 text-xs'
                         onClick={onClearCompleted}>
                         <Trash2 className='mr-1 h-3 w-3' />
-                        <LocalizedMessage id='phase4b.clearCompleted' />
+                        <LocalizedMessage id='tasks.clearCompleted' />
                     </Button>
                 </div>
             )}

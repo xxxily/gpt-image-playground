@@ -1,4 +1,4 @@
-import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, loadConfig, saveConfig } from './config';
+import { CONFIG_STORAGE_KEY, DEFAULT_CONFIG, invalidateConfigCache, loadConfig, saveConfig } from './config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     DEFAULT_VIDEO_SYNC_OPTIONS,
@@ -22,54 +22,58 @@ function createLocalStorageMock() {
 }
 
 afterEach(() => {
+    invalidateConfigCache();
     vi.unstubAllGlobals();
 });
 
-describe('config video fields', () => {
-    it('loadConfig returns videoTaskDefaults and videoSyncOptions of correct shape for missing input', () => {
+describe('config video fields (v3)', () => {
+    it('loadConfig returns video.taskDefaults and video.syncOptions of correct shape for missing input', () => {
         const localStorage = createLocalStorageMock();
-        vi.stubGlobal('window', { localStorage, dispatchEvent: vi.fn() });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent: vi.fn() });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+        invalidateConfigCache();
 
         const configDefaults = loadConfig();
 
-        expect(configDefaults.videoTaskDefaults).toEqual(DEFAULT_VIDEO_TASK_DEFAULTS);
-        expect(configDefaults.videoSyncOptions).toEqual(DEFAULT_VIDEO_SYNC_OPTIONS);
+        expect(configDefaults.video.taskDefaults).toEqual(DEFAULT_VIDEO_TASK_DEFAULTS);
+        expect(configDefaults.video.syncOptions).toEqual(DEFAULT_VIDEO_SYNC_OPTIONS);
 
-        localStorage.setItem(
-            CONFIG_STORAGE_KEY,
-            JSON.stringify({ appLanguage: 'en-US' })
-        );
+        localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({ schemaVersion: 3, appLanguage: 'en-US' }));
         const configPartial = loadConfig();
-        expect(configPartial.videoTaskDefaults).toEqual(DEFAULT_VIDEO_TASK_DEFAULTS);
-        expect(configPartial.videoSyncOptions).toEqual(DEFAULT_VIDEO_SYNC_OPTIONS);
+        expect(configPartial.video.taskDefaults).toEqual(DEFAULT_VIDEO_TASK_DEFAULTS);
+        expect(configPartial.video.syncOptions).toEqual(DEFAULT_VIDEO_SYNC_OPTIONS);
     });
 
-    it('loadConfig clamps invalid videoTaskDefaults.pollingIntervalSeconds to 1', () => {
+    it('loadConfig clamps invalid video.taskDefaults.pollingIntervalSeconds to 1', () => {
         const localStorage = createLocalStorageMock();
-        vi.stubGlobal('window', { localStorage, dispatchEvent: vi.fn() });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent: vi.fn() });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+        invalidateConfigCache();
 
         localStorage.setItem(
             CONFIG_STORAGE_KEY,
             JSON.stringify({
+                schemaVersion: 3,
                 appLanguage: 'en-US',
-                videoTaskDefaults: { pollingIntervalSeconds: -5 }
+                video: {
+                    taskDefaults: { pollingIntervalSeconds: -5 }
+                }
             })
         );
 
         const config = loadConfig();
-        expect(config.videoTaskDefaults.pollingIntervalSeconds).toBe(1);
+        expect(config.video.taskDefaults.pollingIntervalSeconds).toBe(1);
     });
 
-    it('persists unified task defaults for vision, polish, and video tasks', () => {
+    it('persists unified taskDefaults for vision, polish, and video tasks', () => {
         const localStorage = createLocalStorageMock();
         const dispatchEvent = vi.fn();
-        vi.stubGlobal('window', { localStorage, dispatchEvent });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+        invalidateConfigCache();
 
         saveConfig({
             ...DEFAULT_CONFIG,
@@ -131,7 +135,7 @@ describe('config video fields', () => {
                     capabilityConfidence: 'high'
                 }
             ],
-            modelTaskDefaultCatalogEntryIds: {
+            taskDefaults: {
                 'vision.text': 'openai:vision::vision-model',
                 'prompt.polish': 'openai:vision::polish-model',
                 'video.generate': 'openai:vision::video-model',
@@ -140,9 +144,9 @@ describe('config video fields', () => {
         });
 
         const stored = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || '{}') as {
-            modelTaskDefaultCatalogEntryIds?: Record<string, string>;
+            taskDefaults?: Record<string, string>;
         };
-        expect(stored.modelTaskDefaultCatalogEntryIds).toMatchObject({
+        expect(stored.taskDefaults).toMatchObject({
             'vision.text': 'openai:vision::vision-model',
             'prompt.polish': 'openai:vision::polish-model',
             'video.generate': 'openai:vision::video-model',
@@ -150,15 +154,16 @@ describe('config video fields', () => {
         });
 
         const loaded = loadConfig();
-        expect(loaded.modelTaskDefaultCatalogEntryIds).toMatchObject(stored.modelTaskDefaultCatalogEntryIds || {});
+        expect(loaded.taskDefaults).toMatchObject(stored.taskDefaults || {});
     });
 
     it('does not derive batch plan selection from polishing model binding', () => {
         const localStorage = createLocalStorageMock();
         const dispatchEvent = vi.fn();
-        vi.stubGlobal('window', { localStorage, dispatchEvent });
+        vi.stubGlobal('window', { localStorage, addEventListener: vi.fn(), dispatchEvent });
         vi.stubGlobal('localStorage', localStorage);
         vi.stubGlobal('navigator', { languages: ['en-US'], language: 'en-US' });
+        invalidateConfigCache();
 
         saveConfig({
             ...DEFAULT_CONFIG,
@@ -190,15 +195,15 @@ describe('config video fields', () => {
                     capabilityConfidence: 'high'
                 }
             ],
-            modelTaskDefaultCatalogEntryIds: {
+            taskDefaults: {
                 'prompt.polish': 'openai:text::batch-model'
             }
         });
 
         const loaded = loadConfig();
-        expect(loaded.modelTaskDefaultCatalogEntryIds).toMatchObject({
+        expect(loaded.taskDefaults).toMatchObject({
             'prompt.polish': 'openai:text::batch-model'
         });
-        expect(loaded.modelTaskDefaultCatalogEntryIds['prompt.batchPlan']).toBeUndefined();
+        expect(loaded.taskDefaults['prompt.batchPlan']).toBeUndefined();
     });
 });

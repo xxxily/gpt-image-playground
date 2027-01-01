@@ -1,27 +1,57 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { SUPPORTED_APP_LANGUAGES } from './language';
+import { APP_MESSAGES } from './messages';
 
 const PROJECT_ROOT = process.cwd();
 const CJK_PATTERN = /[\u4e00-\u9fff]/u;
 const IGNORED_TEXT_PATTERN = /^(?:[\s:：,，.。;；!！?？/|()（）[\]{}·•+\-*#]+|[0-9]+|[A-Z0-9_./:-]+)$/u;
 const VISIBLE_ATTRIBUTE_NAMES = new Set(['aria-label', 'title', 'placeholder', 'alt', 'label', 'description']);
+const PHASE4B_REFERENCE_PATTERN = /\bphase4b\./u;
 
 function getJsxAttributeName(name: ts.JsxAttributeName): string | null {
     return ts.isIdentifier(name) ? name.text : null;
 }
 
-function listTrackedTsxFiles(): string[] {
-    return execFileSync('git', ['ls-files', 'src/**/*.tsx'], {
-        cwd: PROJECT_ROOT,
-        encoding: 'utf8'
-    })
-        .split('\n')
-        .filter(Boolean)
-        .filter((file) => file.startsWith('src/app/') || file.startsWith('src/components/'))
-        .filter((file) => !file.startsWith('src/app/api/') && !file.endsWith('.test.tsx'));
+function walkUiFiles(relativeRoot: string, extensions: readonly string[], out: string[] = []): string[] {
+    const absRoot = path.join(PROJECT_ROOT, relativeRoot);
+    if (!existsSync(absRoot)) return out;
+
+    for (const entry of readdirSync(absRoot, { withFileTypes: true })) {
+        const relPath = path.posix.join(relativeRoot, entry.name);
+        if (entry.isDirectory()) {
+            if (relPath === 'src/app/api') continue;
+            walkUiFiles(relPath, extensions, out);
+        } else if (
+            extensions.some((ext) => entry.name.endsWith(ext)) &&
+            !entry.name.endsWith('.test.ts') &&
+            !entry.name.endsWith('.test.tsx') &&
+            !entry.name.endsWith('.spec.ts') &&
+            !entry.name.endsWith('.spec.tsx')
+        ) {
+            out.push(relPath);
+        }
+    }
+
+    return out;
+}
+
+function listAuditedUiFiles(): string[] {
+    return [
+        ...walkUiFiles('src/app', ['.tsx']),
+        ...walkUiFiles('src/components', ['.tsx']),
+        ...walkUiFiles('src/features', ['.tsx', '.ts'])
+    ].sort();
+}
+
+function listPhase4bCheckedFiles(): string[] {
+    return [
+        ...walkUiFiles('src/app', ['.ts', '.tsx']),
+        ...walkUiFiles('src/components', ['.ts', '.tsx']),
+        ...walkUiFiles('src/features', ['.ts', '.tsx'])
+    ].sort();
 }
 
 function hasI18nSkipAttribute(attributes: ts.JsxAttributes | undefined): boolean {
@@ -53,7 +83,8 @@ function collectHardCodedJsxCopy(file: string): string[] {
     if (!existsSync(absolutePath)) return [];
 
     const source = readFileSync(absolutePath, 'utf8');
-    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const scriptKind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind);
     const findings: string[] = [];
 
     const visit = (node: ts.Node) => {
@@ -115,8 +146,24 @@ describe('i18n static audit', () => {
         expect(existsSync(path.join(PROJECT_ROOT, 'src/components/i18n-text-bridge.tsx'))).toBe(false);
     });
 
-    it('keeps audited UI files out of hard-coded Chinese text', () => {
-        const findings = listTrackedTsxFiles().flatMap(collectHardCodedJsxCopy);
+    it('keeps audited UI files across app, components, and features out of hard-coded Chinese text', () => {
+        const files = listAuditedUiFiles();
+        expect(files.some((file) => file.startsWith('src/features/'))).toBe(true);
+        const findings = files.flatMap(collectHardCodedJsxCopy);
         expect(findings).toEqual([]);
+    });
+
+    it('forbids legacy phase4b.* prefix keys in message dictionaries', () => {
+        for (const language of SUPPORTED_APP_LANGUAGES) {
+            const phase4bKeys = Object.keys(APP_MESSAGES[language]).filter((key) => key.startsWith('phase4b.'));
+            expect(phase4bKeys).toEqual([]);
+        }
+    });
+
+    it('forbids legacy phase4b.* references in UI source files', () => {
+        const offendingFiles = listPhase4bCheckedFiles().filter((file) =>
+            PHASE4B_REFERENCE_PATTERN.test(readFileSync(path.join(PROJECT_ROOT, file), 'utf8'))
+        );
+        expect(offendingFiles).toEqual([]);
     });
 });

@@ -57,21 +57,28 @@ function formatTaskDuration(durationMs: number): string {
 }
 
 function ElapsedTimer({ startedAt, completedAt }: { startedAt?: number; completedAt?: number }) {
-    const [elapsed, setElapsed] = React.useState(0);
+    const [liveElapsedState, setLiveElapsedState] = React.useState<{ startedAt: number; ms: number } | null>(null);
 
     React.useEffect(() => {
-        if (!startedAt) return;
-        if (completedAt) {
-            setElapsed(completedAt - startedAt);
-            return;
-        }
+        if (!startedAt || completedAt) return;
         const tick = () => {
-            setElapsed(Date.now() - startedAt);
+            setLiveElapsedState({ startedAt, ms: Math.max(0, Date.now() - startedAt) });
         };
-        tick();
+        const frame = window.requestAnimationFrame(tick);
         const interval = window.setInterval(tick, 250);
-        return () => window.clearInterval(interval);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearInterval(interval);
+        };
     }, [startedAt, completedAt]);
+
+    const elapsed = !startedAt
+        ? 0
+        : completedAt
+          ? Math.max(0, completedAt - startedAt)
+          : liveElapsedState?.startedAt === startedAt
+            ? liveElapsedState.ms
+            : 0;
 
     const seconds = elapsed / 1000;
     const display =
@@ -143,35 +150,22 @@ export function TaskTracker({
     );
     const [expandedTaskIds, setExpandedTaskIds] = React.useState<Set<string>>(() => new Set());
 
-    React.useEffect(() => {
-        const visibleIds = new Set(
-            tasks
-                .filter(
-                    (task) =>
-                        task.status === 'queued' ||
-                        task.status === 'running' ||
-                        task.status === 'streaming' ||
-                        task.status === 'error'
-                )
-                .map((task) => task.id)
-        );
-        setExpandedTaskIds((current) => {
-            const next = new Set(Array.from(current).filter((id) => visibleIds.has(id)));
-            return next.size === current.size ? current : next;
-        });
-    }, [tasks]);
+    const activeTaskIdSet = React.useMemo(() => new Set(activeTasks.map((task) => task.id)), [activeTasks]);
 
-    const toggleTaskDetails = React.useCallback((taskId: string) => {
-        setExpandedTaskIds((current) => {
-            const next = new Set(current);
-            if (next.has(taskId)) {
-                next.delete(taskId);
-            } else {
-                next.add(taskId);
-            }
-            return next;
-        });
-    }, []);
+    const toggleTaskDetails = React.useCallback(
+        (taskId: string) => {
+            setExpandedTaskIds((current) => {
+                const next = new Set(Array.from(current).filter((id) => activeTaskIdSet.has(id)));
+                if (next.has(taskId)) {
+                    next.delete(taskId);
+                } else {
+                    next.add(taskId);
+                }
+                return next;
+            });
+        },
+        [activeTaskIdSet]
+    );
 
     if (activeTasks.length === 0) return null;
 

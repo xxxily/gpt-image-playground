@@ -1,8 +1,8 @@
 import OpenAI from 'openai';
 import { formatApiError, hasApiErrorPayload } from '@/lib/api-error';
+import { resolveModelSpec, type ImageOutputFormatOption } from '@/lib/models';
 import type { ProviderConfig, ProviderEditParams, ProviderGenerateParams, ProviderImageResult } from '@/lib/provider-types';
 import { mergeRequestParams, type ProviderOptions } from '@/lib/provider-options';
-import type { ImageOutputFormat } from '@/types/history';
 
 export type OpenAICompatibleProviderDefaults = {
     providerLabel: string;
@@ -11,7 +11,7 @@ export type OpenAICompatibleProviderDefaults = {
     defaultGenerateParams?: ProviderOptions;
     defaultEditParams?: ProviderOptions;
     editRequestMode?: 'edits-multipart' | 'generations-json';
-    defaultOutputFormat?: ImageOutputFormat;
+    defaultOutputFormat?: ImageOutputFormatOption;
     maxImages?: number;
 };
 
@@ -33,7 +33,8 @@ function createClient(config: ProviderConfig, defaults: OpenAICompatibleProvider
     return new OpenAI({
         apiKey: config.apiKey,
         baseURL: config.baseUrl || defaults.defaultBaseUrl,
-        dangerouslyAllowBrowser: true
+        dangerouslyAllowBrowser: true,
+        ...(config.fetch ? { fetch: config.fetch } : {})
     });
 }
 
@@ -41,7 +42,10 @@ function clampImageCount(n: number, maxImages = 10): number {
     return Math.max(1, Math.min(n || 1, maxImages));
 }
 
-function normalizeImages(data: OpenAIImageData[], outputFormat: ImageOutputFormat): ProviderImageResult['images'] {
+function normalizeImages(
+    data: OpenAIImageData[],
+    outputFormat: ImageOutputFormatOption
+): ProviderImageResult['images'] {
     return data
         .map((image): ProviderImageResult['images'][number] | null => {
             if (image.b64_json) {
@@ -55,9 +59,48 @@ function normalizeImages(data: OpenAIImageData[], outputFormat: ImageOutputForma
         .filter((image): image is ProviderImageResult['images'][number] => image !== null);
 }
 
-function providerOutputFormat(options: ProviderOptions | undefined, fallback: ImageOutputFormat): ImageOutputFormat {
-    const outputFormat = options?.output_format;
-    return outputFormat === 'png' || outputFormat === 'jpeg' || outputFormat === 'webp' ? outputFormat : fallback;
+function normalizeOutputFormat(value: unknown, fallback: ImageOutputFormatOption): ImageOutputFormatOption {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    const mapped = normalized === 'jpg' ? 'jpeg' : normalized;
+    if (mapped === 'png' || mapped === 'jpeg' || mapped === 'webp' || mapped === 'svg' || mapped === 'gif') {
+        return mapped;
+    }
+    return fallback;
+}
+
+function applySeedreamProtocolRules(
+    requestParams: Record<string, unknown>,
+    model: string,
+    explicitBackground?: string
+): Record<string, unknown> {
+    const spec = resolveModelSpec(model);
+    if (!spec || spec.vendor !== 'volcengine' || !spec.image) {
+        return requestParams;
+    }
+
+    const next = { ...requestParams };
+
+    if (spec.image.supportsBackground) {
+        const bgCandidate =
+            (typeof explicitBackground === 'string' && explicitBackground.trim()
+                ? explicitBackground.trim()
+                : undefined) ??
+            (typeof next.background === 'string' && next.background.trim() ? next.background.trim() : undefined);
+        if (bgCandidate) {
+            next.background = bgCandidate;
+            if (bgCandidate.toLowerCase() === 'transparent' && spec.image.transparentRequiresFormat) {
+                next.output_format = spec.image.transparentRequiresFormat;
+            }
+        }
+    }
+
+    // Never emit `sequential_image_generation*` on models that forbid it (e.g. Seedream 5.5 -> HTTP 400).
+    if (spec.image.providerExtensions?.seedreamSequentialGeneration !== true) {
+        delete next.sequential_image_generation;
+        delete next.sequential_image_generation_options;
+    }
+
+    return next;
 }
 
 function isFileLike(value: unknown): value is File {
@@ -136,19 +179,31 @@ export async function generateOpenAICompatibleImage(
     defaults: OpenAICompatibleProviderDefaults
 ): Promise<ProviderImageResult> {
     const client = createClient(config, defaults);
-    const outputFormat = providerOutputFormat(params.providerOptions, defaults.defaultOutputFormat ?? params.output_format ?? 'png');
-    const requestParams = mergeRequestParams(
+    const spec = resolveModelSpec(String(params.model));
+    const maxImages = spec?.image?.maxOutputCount ?? defaults.maxImages ?? 10;
+    const mergedParams = mergeRequestParams(
         defaults.defaultGenerateParams,
         {
             model: params.model,
             prompt: params.prompt,
-            n: clampImageCount(params.n, defaults.maxImages),
+            n: clampImageCount(params.n, maxImages),
             size: params.size ?? 'auto'
         },
         params.providerOptions
-    ) as unknown as OpenAI.Images.ImageGenerateParamsNonStreaming;
+    );
+    const requestParams = applySeedreamProtocolRules(
+        mergedParams,
+        String(params.model),
+        params.background && params.background !== 'auto' ? params.background : undefined
+    );
+    const fallbackOutputFormat =
+        spec?.image?.defaultOutputFormat ?? defaults.defaultOutputFormat ?? params.output_format ?? 'png';
+    const outputFormat = normalizeOutputFormat(requestParams.output_format, fallbackOutputFormat);
 
-    const response = assertImagesResponse(await client.images.generate(requestParams), defaults.providerLabel);
+    const response = assertImagesResponse(
+        await client.images.generate(requestParams as unknown as OpenAI.Images.ImageGenerateParamsNonStreaming),
+        defaults.providerLabel
+    );
     return {
         images: normalizeImages(response.data, outputFormat),
         usage: response.usage
@@ -165,32 +220,42 @@ export async function editOpenAICompatibleImage(
     }
 
     const client = createClient(config, defaults);
-    const requestParams = mergeRequestParams(
+    const spec = resolveModelSpec(String(params.model));
+    const maxImages = spec?.image?.maxOutputCount ?? defaults.maxImages ?? 10;
+    const mergedParams = mergeRequestParams(
         defaults.defaultEditParams,
         {
             model: params.model,
             prompt: params.prompt,
             image: params.imageFiles,
-            n: clampImageCount(params.n, defaults.maxImages),
+            n: clampImageCount(params.n, maxImages),
             size: params.size === 'auto' ? undefined : params.size,
             ...(params.maskFile ? { mask: params.maskFile } : {})
         },
         params.providerOptions
     );
+    const requestParams = applySeedreamProtocolRules(
+        mergedParams,
+        String(params.model),
+        params.background && params.background !== 'auto' ? params.background : undefined
+    );
+    const fallbackOutputFormat = spec?.image?.defaultOutputFormat ?? defaults.defaultOutputFormat ?? 'png';
+    const outputFormat = normalizeOutputFormat(requestParams.output_format, fallbackOutputFormat);
 
-    const response = defaults.editRequestMode === 'generations-json'
-        ? assertImagesResponse(
-            await client.post<OpenAIImageResponse>('/images/generations', {
-                body: await createJsonGenerationsEditParams(params, requestParams)
-            }),
-            defaults.providerLabel
-        )
-        : assertImagesResponse(
-            await client.images.edit(requestParams as unknown as OpenAI.Images.ImageEditParamsNonStreaming),
-            defaults.providerLabel
-        );
+    const response =
+        defaults.editRequestMode === 'generations-json'
+            ? assertImagesResponse(
+                  await client.post<OpenAIImageResponse>('/images/generations', {
+                      body: await createJsonGenerationsEditParams(params, requestParams)
+                  }),
+                  defaults.providerLabel
+              )
+            : assertImagesResponse(
+                  await client.images.edit(requestParams as unknown as OpenAI.Images.ImageEditParamsNonStreaming),
+                  defaults.providerLabel
+              );
     return {
-        images: normalizeImages(response.data, providerOutputFormat(params.providerOptions, defaults.defaultOutputFormat ?? 'png')),
+        images: normalizeImages(response.data, outputFormat),
         usage: response.usage
     };
 }

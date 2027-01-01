@@ -28,34 +28,31 @@ export function ShowcaseTopicCard({ catalog, topic, compact = false, returnHref 
     const title = getLocalizedShowcaseText(topic.title, language);
     const summary = getLocalizedShowcaseText(topic.summary, language);
     const inputSummary = getShowcaseTopicInputSummary(catalog, topic);
-    const [availability, setAvailability] = React.useState<ReturnType<typeof readShowcaseTopicAvailability> | null>(
-        null
-    );
-    const refreshAvailability = React.useCallback(() => {
-        setAvailability(readShowcaseTopicAvailability(catalog, topic));
-    }, [catalog, topic]);
-
-    React.useEffect(() => {
-        refreshAvailability();
-        if (typeof window === 'undefined') return;
+    const subscribeAvailability = React.useCallback((onStoreChange: () => void) => {
+        if (typeof window === 'undefined') return () => {};
         const refreshOnVisible = () => {
-            if (typeof document === 'undefined' || document.visibilityState === 'visible') refreshAvailability();
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') onStoreChange();
         };
-        window.addEventListener(CONFIG_CHANGED_EVENT, refreshAvailability);
-        window.addEventListener(FORM_PREFERENCES_CHANGED_EVENT, refreshAvailability);
-        window.addEventListener(SYNC_CONFIG_CHANGED_EVENT, refreshAvailability);
+        window.addEventListener(CONFIG_CHANGED_EVENT, onStoreChange);
+        window.addEventListener(FORM_PREFERENCES_CHANGED_EVENT, onStoreChange);
+        window.addEventListener(SYNC_CONFIG_CHANGED_EVENT, onStoreChange);
         window.addEventListener('pageshow', refreshOnVisible);
-        window.addEventListener('storage', refreshAvailability);
+        window.addEventListener('storage', onStoreChange);
         document.addEventListener('visibilitychange', refreshOnVisible);
         return () => {
-            window.removeEventListener(CONFIG_CHANGED_EVENT, refreshAvailability);
-            window.removeEventListener(FORM_PREFERENCES_CHANGED_EVENT, refreshAvailability);
-            window.removeEventListener(SYNC_CONFIG_CHANGED_EVENT, refreshAvailability);
+            window.removeEventListener(CONFIG_CHANGED_EVENT, onStoreChange);
+            window.removeEventListener(FORM_PREFERENCES_CHANGED_EVENT, onStoreChange);
+            window.removeEventListener(SYNC_CONFIG_CHANGED_EVENT, onStoreChange);
             window.removeEventListener('pageshow', refreshOnVisible);
-            window.removeEventListener('storage', refreshAvailability);
+            window.removeEventListener('storage', onStoreChange);
             document.removeEventListener('visibilitychange', refreshOnVisible);
         };
-    }, [refreshAvailability]);
+    }, []);
+    const getAvailabilitySnapshot = React.useCallback(
+        () => readShowcaseTopicAvailability(catalog, topic),
+        [catalog, topic]
+    );
+    const availability = React.useSyncExternalStore(subscribeAvailability, getAvailabilitySnapshot, () => null);
 
     const inputLabel = !inputSummary.inputRequirementsKnown
         ? t('showcase.topic.input.unknown')

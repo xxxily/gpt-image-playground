@@ -14,14 +14,16 @@ const NEXT_THEME: Record<CycleTheme, CycleTheme> = {
     system: 'light'
 };
 
+const emptySubscribe = () => () => undefined;
+
 export function ThemeToggle() {
     const { theme, resolvedTheme, setTheme } = useTheme();
     const { t } = useAppLanguage();
-    const [mounted, setMounted] = React.useState(false);
-
-    React.useEffect(() => {
-        setMounted(true);
-    }, []);
+    const mounted = React.useSyncExternalStore(
+        emptySubscribe,
+        () => true,
+        () => false
+    );
 
     const currentCycle: CycleTheme = mounted
         ? theme === 'system'

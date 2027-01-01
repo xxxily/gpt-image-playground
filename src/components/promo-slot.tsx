@@ -1,18 +1,29 @@
 'use client';
 
 import { PromoCarousel, type PromoViewportDevice } from '@/components/promo-carousel';
-import {
-    buildLegacyPromoPlacement,
-    getPromoSlotImageSizes,
-    getPromoSlotWrapperClassName
-} from '@/components/promo-legacy-adapter';
-import { useAppLanguage } from '@/components/app-language-provider';
 import { loadConfig, CONFIG_CHANGED_EVENT } from '@/lib/config';
 import { BREAKPOINTS, isAboveOrAtBreakpoint } from '@/lib/breakpoints';
 import { desktopPromoServiceConfigFromAppConfig } from '@/lib/desktop-config';
 import { isTauriDesktop } from '@/lib/desktop-runtime';
-import { type PromoPlacement, type PromoSlotKey } from '@/lib/promo';
+import { getPromoSlotCreativeGuidance, type PromoPlacement, type PromoSlotKey } from '@/lib/promo';
+import { cn } from '@/lib/utils';
 import * as React from 'react';
+
+function getPromoSlotWrapperClassName(slotKey: string, className?: string): string {
+    const baseClassName = slotKey === 'generation_form_header' ? 'w-full min-w-0' : 'w-full h-auto';
+    return cn(baseClassName, className);
+}
+
+function getPromoSlotImageSizes(slotKey: string): string {
+    const guidance = getPromoSlotCreativeGuidance(slotKey);
+    if (!guidance) return '100vw';
+
+    if (slotKey === 'generation_form_header') {
+        return '(min-width: 1280px) 248px, (min-width: 768px) 240px, (min-width: 640px) 224px, calc(100vw - 48px)';
+    }
+
+    return '(min-width: 768px) 50vw, 100vw';
+}
 
 type PromoSlotProps = {
     slotKey: PromoSlotKey | string;
@@ -51,45 +62,41 @@ function setPromoPlacementCache(key: string, placement: PromoPlacement | null): 
     });
 }
 
+function subscribePromoViewportDevice(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => undefined;
+    const media = window.matchMedia(`(min-width: ${BREAKPOINTS.md}px)`);
+    if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onStoreChange);
+        return () => media.removeEventListener('change', onStoreChange);
+    }
+    media.addListener(onStoreChange);
+    return () => media.removeListener(onStoreChange);
+}
+
+function getPromoViewportDeviceSnapshot(): PromoViewportDevice {
+    return isAboveOrAtBreakpoint('md') ? 'desktop' : 'mobile';
+}
+
 function usePromoViewportDevice(): PromoViewportDevice {
-    const [device, setDevice] = React.useState<PromoViewportDevice>(() =>
-        isAboveOrAtBreakpoint('md') ? 'desktop' : 'mobile'
+    return React.useSyncExternalStore(
+        subscribePromoViewportDevice,
+        getPromoViewportDeviceSnapshot,
+        () => 'mobile' as PromoViewportDevice
     );
-
-    React.useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-
-        const media = window.matchMedia(`(min-width: ${BREAKPOINTS.md}px)`);
-        const handleChange = () => setDevice(media.matches ? 'desktop' : 'mobile');
-
-        handleChange();
-        if (typeof media.addEventListener === 'function') {
-            media.addEventListener('change', handleChange);
-            return () => media.removeEventListener('change', handleChange);
-        }
-
-        media.addListener(handleChange);
-        return () => media.removeListener(handleChange);
-    }, []);
-
-    return device;
 }
 
 function useIntersectionObserver(node: HTMLElement | null, rootMargin = '200px'): boolean {
-    const [isVisible, setIsVisible] = React.useState(false);
+    const [observedVisible, setObservedVisible] = React.useState(false);
+    const supportsIntersectionObserver = typeof IntersectionObserver !== 'undefined';
 
     React.useEffect(() => {
-        if (!node) return undefined;
-        if (typeof IntersectionObserver === 'undefined') {
-            setIsVisible(true);
-            return undefined;
-        }
+        if (!node || !supportsIntersectionObserver) return undefined;
 
         const observer = new IntersectionObserver(
             (entries) => {
                 for (const entry of entries) {
                     if (entry.isIntersecting) {
-                        setIsVisible(true);
+                        setObservedVisible(true);
                         return;
                     }
                 }
@@ -102,9 +109,9 @@ function useIntersectionObserver(node: HTMLElement | null, rootMargin = '200px')
 
         observer.observe(node);
         return () => observer.disconnect();
-    }, [node, rootMargin]);
+    }, [node, rootMargin, supportsIntersectionObserver]);
 
-    return isVisible;
+    return Boolean(node && !supportsIntersectionObserver) || observedVisible;
 }
 
 function resolvePromoPlacementsEndpoint(): string | null {
@@ -113,17 +120,18 @@ function resolvePromoPlacementsEndpoint(): string | null {
     return desktopPromoServiceConfigFromAppConfig(loadConfig()).placementsUrl;
 }
 
+function subscribeConfigChanges(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined') return () => undefined;
+    window.addEventListener(CONFIG_CHANGED_EVENT, onStoreChange);
+    return () => window.removeEventListener(CONFIG_CHANGED_EVENT, onStoreChange);
+}
+
 function usePromoPlacementsEndpoint(): string | null {
-    const [endpoint, setEndpoint] = React.useState<string | null>(() => resolvePromoPlacementsEndpoint());
-
-    React.useEffect(() => {
-        const update = () => setEndpoint(resolvePromoPlacementsEndpoint());
-        update();
-        window.addEventListener(CONFIG_CHANGED_EVENT, update);
-        return () => window.removeEventListener(CONFIG_CHANGED_EVENT, update);
-    }, []);
-
-    return endpoint;
+    return React.useSyncExternalStore(
+        subscribeConfigChanges,
+        resolvePromoPlacementsEndpoint,
+        () => '/api/promo/placements'
+    );
 }
 
 function buildPromoRequestUrl(endpoint: string, params: URLSearchParams): string {
@@ -184,18 +192,13 @@ async function fetchPromoPlacement(
 }
 
 export function PromoSlot({ slotKey, surface = 'home', promoProfileId, className }: PromoSlotProps) {
-    const { t } = useAppLanguage();
     const device = usePromoViewportDevice();
     const placementsEndpoint = usePromoPlacementsEndpoint();
-    const fallbackPlacement = React.useMemo(
-        () =>
-            isTauriDesktop() && placementsEndpoint === null
-                ? null
-                : buildLegacyPromoPlacement(slotKey, undefined, t('phase4b.bannerContent')),
-        [placementsEndpoint, slotKey, t]
-    );
-    const [placement, setPlacement] = React.useState<PromoPlacement | null>(null);
-    const [loadState, setLoadState] = React.useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+    const [slotState, setSlotState] = React.useState<{
+        queryKey: string;
+        placement: PromoPlacement | null;
+        loadState: 'ready' | 'error';
+    } | null>(null);
     const [slotElement, setSlotElement] = React.useState<HTMLDivElement | null>(null);
     const isVisible = useIntersectionObserver(slotElement);
     const shouldLoadImmediately = slotKey === 'generation_form_header';
@@ -203,12 +206,6 @@ export function PromoSlot({ slotKey, surface = 'home', promoProfileId, className
     const queryKey = `${slotKey}|${surface}|${device}|${promoProfileId?.trim() || ''}|${placementsEndpoint || 'disabled'}`;
     const wrapperClassName = React.useMemo(() => getPromoSlotWrapperClassName(slotKey, className), [className, slotKey]);
     const sizes = React.useMemo(() => getPromoSlotImageSizes(slotKey), [slotKey]);
-
-    React.useEffect(() => {
-        loadedQueryKeyRef.current = '';
-        setPlacement(fallbackPlacement);
-        setLoadState(fallbackPlacement ? 'ready' : 'idle');
-    }, [fallbackPlacement, queryKey]);
 
     React.useEffect(() => {
         if (!shouldLoadImmediately && !isVisible) return undefined;
@@ -219,8 +216,6 @@ export function PromoSlot({ slotKey, surface = 'home', promoProfileId, className
         let cancelled = false;
 
         const run = async () => {
-            setLoadState((current) => (current === 'ready' && placement ? current : 'loading'));
-
             try {
                 const nextPlacement = await fetchPromoPlacement(
                     placementsEndpoint,
@@ -233,14 +228,16 @@ export function PromoSlot({ slotKey, surface = 'home', promoProfileId, className
                 if (cancelled) return;
 
                 loadedQueryKeyRef.current = queryKey;
-                setPlacement(nextPlacement || fallbackPlacement);
-                setLoadState('ready');
+                setSlotState({ queryKey, placement: nextPlacement, loadState: 'ready' });
             } catch {
                 if (cancelled) return;
 
                 loadedQueryKeyRef.current = queryKey;
-                setPlacement((current) => current || fallbackPlacement);
-                setLoadState('error');
+                setSlotState((current) => ({
+                    queryKey,
+                    placement: current?.queryKey === queryKey ? current.placement : null,
+                    loadState: 'error'
+                }));
             } finally {
                 window.clearTimeout(timeout);
             }
@@ -253,7 +250,11 @@ export function PromoSlot({ slotKey, surface = 'home', promoProfileId, className
             controller.abort();
             window.clearTimeout(timeout);
         };
-    }, [device, fallbackPlacement, isVisible, placement, placementsEndpoint, promoProfileId, queryKey, shouldLoadImmediately, slotKey, surface]);
+    }, [device, isVisible, placementsEndpoint, promoProfileId, queryKey, shouldLoadImmediately, slotKey, surface]);
+
+    const placement = slotState?.queryKey === queryKey ? slotState.placement : null;
+    const loadState: 'idle' | 'loading' | 'ready' | 'error' =
+        slotState?.queryKey === queryKey ? slotState.loadState : shouldLoadImmediately || isVisible ? 'loading' : 'idle';
 
     if (!placement) {
         const emptyClassName = slotKey === 'generation_form_header' ? wrapperClassName : 'h-px w-full';

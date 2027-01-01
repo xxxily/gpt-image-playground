@@ -22,9 +22,11 @@ import {
 } from '@/lib/managed-task-config';
 import { validatePublicHttpBaseUrl } from '@/lib/server-url-safety';
 import { recordAuditLog } from '@/lib/server/audit';
+import { deriveDomainKey } from '@/lib/server/crypto-keys';
 import { getServerDatabaseReady, getSqliteClient } from '@/lib/server/db';
+import { resolveTaskServiceAuthorizationHeader } from '@/lib/server/managed-task-auth';
 import { managedTaskPolicies, managedTaskServices } from '@/lib/server/schema';
-import { randomToken, sanitizePlainText } from '@/lib/server/security';
+import { getRateLimitClientIp, randomToken, sanitizePlainText } from '@/lib/server/security';
 import { asc, count, desc, eq } from 'drizzle-orm';
 import crypto from 'node:crypto';
 
@@ -75,7 +77,7 @@ const TOKEN_PREFIX_LENGTH = 8;
 const TOKEN_CIPHER_VERSION = 'v1';
 
 function getRequestIp(request: Request): string | null {
-    return request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
+    return getRateLimitClientIp(request);
 }
 
 function parseJsonObject(value: string | null | undefined): Record<string, unknown> {
@@ -129,19 +131,8 @@ function getUrlHost(value: string): string {
     }
 }
 
-function getEncryptionSecret(): string {
-    const configured =
-        process.env.MANAGED_TASK_CONFIG_SECRET?.trim() ||
-        process.env.BETTER_AUTH_SECRET?.trim() ||
-        process.env.ADMIN_BOOTSTRAP_SECRET?.trim();
-    if (!configured) {
-        throw new Error('缺少 MANAGED_TASK_CONFIG_SECRET 或 BETTER_AUTH_SECRET，无法保存任务服务鉴权 Token。');
-    }
-    return configured;
-}
-
 function getEncryptionKey(): Buffer {
-    return crypto.createHash('sha256').update(getEncryptionSecret()).digest();
+    return deriveDomainKey('managed-task-config', 'service-auth-token');
 }
 
 function encryptAuthToken(token: string): string {
@@ -591,10 +582,11 @@ async function fetchTaskServiceJson(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);
     const url = `${service.baseUrl.replace(/\/+$/u, '')}${pathname}`;
-    const headers = {
+    const taskServiceRole = options.role === 'owner' ? 'owner' : 'admin';
+    const authorization = resolveTaskServiceAuthorizationHeader(taskServiceRole, token);
+    const headers: Record<string, string> = {
         ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-        ...(options.role ? { 'x-managed-task-admin-role': options.role } : {})
+        ...(authorization ? { authorization } : {})
     };
     try {
         const response = await fetch(url, {

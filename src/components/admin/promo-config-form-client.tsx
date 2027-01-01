@@ -173,6 +173,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     );
 }
 
+const subscribeHost = () => () => {};
+const getClientHost = () => (typeof window === 'undefined' ? '' : window.location.host);
+
 export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile }: PromoConfigFormClientProps) {
     const router = useRouter();
     const { t } = useAppLanguage();
@@ -192,18 +195,14 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
     const [error, setError] = React.useState('');
     const [saving, setSaving] = React.useState(false);
     const [profileCopied, setProfileCopied] = React.useState(false);
-    const [currentHost, setCurrentHost] = React.useState('');
+    const currentHost = React.useSyncExternalStore(subscribeHost, getClientHost, () => '');
     const profileCopiedTimerRef = React.useRef<number | null>(null);
 
-    const scopeLabel = scope === 'global' ? t('phase4b.global') : t('phase4b.shareScope');
+    const scopeLabel = scope === 'global' ? t('admin.promo.global') : t('admin.promo.shareScope');
     const title =
         mode === 'create'
-            ? t('phase4b.createDisplayGroupTitle', { scope: scopeLabel })
-            : t('phase4b.editDisplayGroupTitle', { scope: scopeLabel });
-    const selectedSlotKey = React.useMemo(
-        () => slots.find((slot) => slot.id === draft.slotId)?.key || null,
-        [draft.slotId, slots]
-    );
+            ? t('admin.promo.createDisplayGroupTitle', { scope: scopeLabel })
+            : t('admin.promo.editDisplayGroupTitle', { scope: scopeLabel });
     const selectedAspectRatio = React.useMemo(() => {
         if (draft.aspectRatioMode === 'preset') {
             const preset =
@@ -232,28 +231,9 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
     const constraintChips = React.useMemo(() => getPromoConstraintChips(nextConstraintSet), [nextConstraintSet]);
 
     React.useEffect(() => {
-        if (mode !== 'create' || !selectedSlotKey) return;
-        const recommended = getRecommendedPresetForSlot(selectedSlotKey);
-        const presetId = getPresetIdByRatio(recommended.width, recommended.height);
-        setDraft((current) => {
-            if (current.aspectRatioMode !== 'preset') return current;
-            return {
-                ...current,
-                aspectRatioPresetId: presetId || current.aspectRatioPresetId,
-                aspectRatioWidth: String(recommended.width),
-                aspectRatioHeight: String(recommended.height)
-            };
-        });
-    }, [mode, selectedSlotKey]);
-
-    React.useEffect(() => {
         return () => {
             if (profileCopiedTimerRef.current) window.clearTimeout(profileCopiedTimerRef.current);
         };
-    }, []);
-
-    React.useEffect(() => {
-        setCurrentHost(window.location.host);
     }, []);
 
     const addCurrentDomainRule = () => {
@@ -317,7 +297,7 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
             router.push(`/admin/promo?scope=${scope}`);
             router.refresh();
         } catch (err) {
-            setError(err instanceof Error ? err.message : t('phase4b.saveFailed'));
+            setError(err instanceof Error ? err.message : t('admin.promo.saveFailed'));
         } finally {
             setSaving(false);
         }
@@ -334,7 +314,7 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                 profileCopiedTimerRef.current = null;
             }, 2000);
         } catch {
-            setError(t('phase4b.copyProfileIdFailed'));
+            setError(t('admin.promo.copyProfileIdFailed'));
         }
     };
 
@@ -346,8 +326,8 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                 </Heading>
                 <p className='text-muted-foreground mt-1 text-sm'>
                     {scope === 'share'
-                        ? t('phase4b.shareDisplayGroupDescription')
-                        : t('phase4b.globalDisplayGroupDescription')}
+                        ? t('admin.promo.shareDisplayGroupDescription')
+                        : t('admin.promo.globalDisplayGroupDescription')}
                 </p>
             </div>
 
@@ -360,10 +340,10 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
             <Card>
                 <CardHeader>
                     <CardTitle>
-                        <LocalizedMessage id='phase4b.displayGroupInformation' />
+                        <LocalizedMessage id='admin.promo.displayGroupInformation' />
                     </CardTitle>
                     <CardDescription>
-                        <LocalizedMessage id='phase4b.nameAndNotesAreOnlyForAdminsStart' />
+                        <LocalizedMessage id='admin.promo.nameAndNotesAreOnlyForAdminsStart' />
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -379,9 +359,24 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                             <select
                                 className='border-input bg-background h-9 w-full rounded-md border px-3 text-sm'
                                 value={draft.slotId}
-                                onChange={(event) =>
-                                    setDraft((current) => ({ ...current, slotId: event.target.value }))
-                                }>
+                                onChange={(event) => {
+                                    const nextSlotId = event.target.value;
+                                    const nextSlotKey = slots.find((slot) => slot.id === nextSlotId)?.key || null;
+                                    setDraft((current) => {
+                                        if (mode !== 'create' || !nextSlotKey || current.aspectRatioMode !== 'preset') {
+                                            return { ...current, slotId: nextSlotId };
+                                        }
+                                        const recommended = getRecommendedPresetForSlot(nextSlotKey);
+                                        const presetId = getPresetIdByRatio(recommended.width, recommended.height);
+                                        return {
+                                            ...current,
+                                            slotId: nextSlotId,
+                                            aspectRatioPresetId: presetId || current.aspectRatioPresetId,
+                                            aspectRatioWidth: String(recommended.width),
+                                            aspectRatioHeight: String(recommended.height)
+                                        };
+                                    });
+                                }}>
                                 {slots.map((slot) => (
                                     <option key={slot.id} value={slot.id}>
                                         {slot.name} / {slot.key}
@@ -633,11 +628,11 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                     onChange={(event) =>
                                         setDraft((current) => ({ ...current, note: event.target.value }))
                                     }
-                                    placeholder={t('phase4b.campaignPurposeClientAssetSourceOrReviewNotes')}
+                                    placeholder={t('admin.promo.campaignPurposeClientAssetSourceOrReviewNotes')}
                                 />
                             </Field>
                         </div>
-                        <Field label={t('phase4b.intervalMs')}>
+                        <Field label={t('admin.promo.intervalMs')}>
                             <Input
                                 type='number'
                                 min={3000}
@@ -645,10 +640,10 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                 onChange={(event) =>
                                     setDraft((current) => ({ ...current, intervalMs: event.target.value }))
                                 }
-                                placeholder={t('phase4b.inheritPlacementDefault')}
+                                placeholder={t('admin.promo.inheritPlacementDefault')}
                             />
                         </Field>
-                        <Field label={t('phase4b.transition')}>
+                        <Field label={t('admin.promo.transition')}>
                             <select
                                 className='border-input bg-background h-9 w-full rounded-md border px-3 text-sm'
                                 value={draft.transition}
@@ -658,12 +653,12 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                         transition: event.target.value as PromoTransition
                                     }))
                                 }>
-                                <option value='fade'>{t('phase4b.fade')}</option>
-                                <option value='slide'>{t('phase4b.slide')}</option>
-                                <option value='none'>{t('phase4b.none')}</option>
+                                <option value='fade'>{t('admin.promo.fade')}</option>
+                                <option value='slide'>{t('admin.promo.slide')}</option>
+                                <option value='none'>{t('admin.common.none')}</option>
                             </select>
                         </Field>
-                        <Field label={t('phase4b.start')}>
+                        <Field label={t('admin.promo.start')}>
                             <Input
                                 type='datetime-local'
                                 value={draft.startsAt}
@@ -672,7 +667,7 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                 }
                             />
                         </Field>
-                        <Field label={t('phase4b.end')}>
+                        <Field label={t('admin.promo.end')}>
                             <Input
                                 type='datetime-local'
                                 value={draft.endsAt}
@@ -689,12 +684,12 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                     setDraft((current) => ({ ...current, enabled: event.target.checked }))
                                 }
                             />
-                            <LocalizedMessage id='phase4b.enableDisplayGroup' />
+                            <LocalizedMessage id='admin.promo.enableDisplayGroup' />
                         </label>
                         {scope === 'share' && (
                             <div className='bg-muted/30 rounded-md border p-3 text-sm md:col-span-2'>
                                 <div className='font-medium'>
-                                    <LocalizedMessage id='phase4b.promoProfileId' />
+                                    <LocalizedMessage id='common.promoProfileId' />
                                 </div>
                                 {shareProfile ? (
                                     <div className='mt-2 flex flex-wrap items-center gap-2'>
@@ -707,7 +702,7 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                             ) : (
                                                 <Clipboard className='size-4' />
                                             )}
-                                            <LocalizedMessage id='phase4b.copyId' />
+                                            <LocalizedMessage id='admin.promo.copyId' />
                                         </Button>
                                         {profileCopied && (
                                             <span className='rounded-md bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300'>
@@ -717,7 +712,7 @@ export function PromoConfigFormClient({ mode, scope, slots, config, shareProfile
                                     </div>
                                 ) : (
                                     <p className='text-muted-foreground mt-2'>
-                                        <LocalizedMessage id='phase4b.generatedAutomaticallyAfterSavingAdminsCanGiveThis' />
+                                        <LocalizedMessage id='admin.promo.generatedAutomaticallyAfterSavingAdminsCanGiveThis' />
                                     </p>
                                 )}
                             </div>

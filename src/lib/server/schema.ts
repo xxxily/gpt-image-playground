@@ -132,6 +132,11 @@ const nowExpression = sql`(cast((julianday('now') - 2440587.5) * 86400000 as int
 
 const timestampMs = (name: string) => integer(name, { mode: 'timestamp_ms' }).notNull().default(nowExpression);
 
+export const schemaMigrations = sqliteTable('schema_migrations', {
+    id: text('id').primaryKey(),
+    appliedAt: text('applied_at').notNull()
+});
+
 export const authUsers = sqliteTable('user', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
@@ -192,6 +197,7 @@ export const authAccounts = sqliteTable(
 export const authVerifications = sqliteTable(
     'verification',
     {
+        id: text('id').primaryKey(),
         identifier: text('identifier').notNull(),
         value: text('value').notNull(),
         expiresAt: integer('expiresAt', { mode: 'timestamp_ms' }).notNull(),
@@ -837,6 +843,7 @@ export const auditLogs = sqliteTable(
 );
 
 export const serverSchema = {
+    schema_migrations: schemaMigrations,
     user: authUsers,
     session: authSessions,
     account: authAccounts,

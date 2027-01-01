@@ -164,9 +164,7 @@ export function ShowcaseComparison({
     );
 
     const canSlide = inputs.length === 1 && output !== null;
-    React.useEffect(() => {
-        if (!canSlide && mode === 'slider') setMode('side-by-side');
-    }, [canSlide, mode]);
+    const effectiveMode = canSlide ? mode : 'side-by-side';
     const slider = (
         <div className={cn('relative isolate overflow-hidden', mediaHeight)}>
             <ShowcaseMedia asset={output} eager={eager} className='absolute inset-0 h-full w-full' />
@@ -215,11 +213,11 @@ export function ShowcaseComparison({
                 <div className='border-panel-divider bg-panel-subtle flex items-center justify-end gap-1 border-b p-1'>
                     <button
                         type='button'
-                        aria-pressed={mode === 'side-by-side'}
+                        aria-pressed={effectiveMode === 'side-by-side'}
                         onClick={() => setMode('side-by-side')}
                         className={cn(
                             'focus-visible:ring-ring/50 flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs outline-none focus-visible:ring-[3px]',
-                            mode === 'side-by-side'
+                            effectiveMode === 'side-by-side'
                                 ? 'bg-background text-foreground shadow-sm'
                                 : 'text-on-panel-muted hover:bg-panel-ghost'
                         )}>
@@ -228,11 +226,11 @@ export function ShowcaseComparison({
                     </button>
                     <button
                         type='button'
-                        aria-pressed={mode === 'slider'}
+                        aria-pressed={effectiveMode === 'slider'}
                         onClick={() => setMode('slider')}
                         className={cn(
                             'focus-visible:ring-ring/50 flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs outline-none focus-visible:ring-[3px]',
-                            mode === 'slider'
+                            effectiveMode === 'slider'
                                 ? 'bg-background text-foreground shadow-sm'
                                 : 'text-on-panel-muted hover:bg-panel-ghost'
                         )}>
@@ -245,15 +243,15 @@ export function ShowcaseComparison({
                 <div className='border-panel-divider bg-panel-subtle flex items-center justify-end border-b p-1'>
                     <button
                         type='button'
-                        aria-pressed={mode === 'slider'}
+                        aria-pressed={effectiveMode === 'slider'}
                         onClick={() => setMode((current) => (current === 'slider' ? 'side-by-side' : 'slider'))}
                         className='focus-visible:ring-ring/50 text-on-panel-muted flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-xs outline-none focus-visible:ring-[3px]'>
                         <ArrowLeftRight className='size-3.5' aria-hidden='true' />
-                        {mode === 'slider' ? t('showcase.comparison.sideBySide') : t('showcase.comparison.slider')}
+                        {effectiveMode === 'slider' ? t('showcase.comparison.sideBySide') : t('showcase.comparison.slider')}
                     </button>
                 </div>
             ) : null}
-            {mode === 'slider' && canSlide ? slider : sideBySide}
+            {effectiveMode === 'slider' ? slider : sideBySide}
         </div>
     );
 }

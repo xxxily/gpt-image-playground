@@ -1,4 +1,5 @@
-import type { SnapshotManifest } from '@/lib/sync/manifest';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
+import { MANIFEST_VERSION, type SnapshotManifest } from '@/lib/sync/manifest';
 import { emptySyncResult, failedSyncResult } from '@/lib/sync/results';
 import { createSyncStatusDetails } from '@/lib/sync/status-details';
 import {
@@ -88,8 +89,9 @@ describe('buildManifestBackupKey', () => {
 
 describe('createBulkDeletionPlan', () => {
     const previousManifest: SnapshotManifest = {
-        version: 1,
+        version: MANIFEST_VERSION,
         snapshotId: 'previous',
+        deviceId: 'device-alpha',
         createdAt: 1778310000000,
         appConfig: {},
         promptHistory: [],
@@ -297,7 +299,7 @@ describe('restore image identity checks', () => {
         ).resolves.toBe(true);
     });
 
-    it('still hashes legacy image object keys before accepting downloaded blobs', async () => {
+    it('rejects non-content-addressed image object keys in v3', async () => {
         await expect(
             isDownloadedImageBlobCurrent(
                 {
@@ -312,8 +314,9 @@ describe('restore image identity checks', () => {
 
 describe('mergePreviousImageEntriesForMetadata', () => {
     const baseManifest: SnapshotManifest = {
-        version: 1,
+        version: MANIFEST_VERSION,
         snapshotId: 'current',
+        deviceId: 'device-alpha',
         createdAt: 1778310000000,
         appConfig: {},
         promptHistory: [],
@@ -354,8 +357,9 @@ describe('mergePreviousImageEntriesForMetadata', () => {
 
 describe('mergeManifestImageEntries', () => {
     const baseManifest: SnapshotManifest = {
-        version: 1,
+        version: MANIFEST_VERSION,
         snapshotId: 'current',
+        deviceId: 'device-alpha',
         createdAt: 1778310000000,
         appConfig: {},
         promptHistory: [],
@@ -408,8 +412,9 @@ describe('mergeManifestImageEntries', () => {
 describe('filterManifestImagesBySince', () => {
     const now = 1778310000000;
     const manifest: SnapshotManifest = {
-        version: 1,
+        version: MANIFEST_VERSION,
         snapshotId: 'snap',
+        deviceId: 'device-alpha',
         createdAt: now,
         appConfig: {},
         promptHistory: [],
@@ -482,12 +487,31 @@ describe('filterManifestImagesBySince', () => {
 
 describe('applyManifestScope', () => {
     const previous: SnapshotManifest = {
-        version: 1,
+        version: MANIFEST_VERSION,
         snapshotId: 'previous',
+        deviceId: 'device-alpha',
         createdAt: 1778310000000,
         appConfig: {
-            openaiApiBaseUrl: 'https://previous.example.com',
-            polishingPrompt: 'previous polish'
+            providerEndpoints: [
+                {
+                    id: 'openai:default',
+                    provider: 'openai',
+                    name: 'OpenAI',
+                    apiKey: '',
+                    apiBaseUrl: 'https://previous.example.com',
+                    protocol: 'openai-images',
+                    enabled: true
+                }
+            ],
+            promptPolish: {
+                systemPrompt: 'previous polish',
+                presetId: 'balanced',
+                thinkingEnabled: false,
+                thinkingEffort: 'medium',
+                thinkingEffortFormat: 'openai',
+                customPrompts: [],
+                pickerOrder: []
+            }
         },
         promptHistory: [{ prompt: 'previous prompt', timestamp: 1778310000000 }],
         userPromptTemplates: [
@@ -527,8 +551,26 @@ describe('applyManifestScope', () => {
         ...previous,
         snapshotId: 'current',
         appConfig: {
-            openaiApiBaseUrl: 'https://current.example.com',
-            polishingPrompt: 'current polish'
+            providerEndpoints: [
+                {
+                    id: 'openai:default',
+                    provider: 'openai',
+                    name: 'OpenAI',
+                    apiKey: '',
+                    apiBaseUrl: 'https://current.example.com',
+                    protocol: 'openai-images',
+                    enabled: true
+                }
+            ],
+            promptPolish: {
+                systemPrompt: 'current polish',
+                presetId: 'balanced',
+                thinkingEnabled: false,
+                thinkingEffort: 'medium',
+                thinkingEffortFormat: 'openai',
+                customPrompts: [],
+                pickerOrder: []
+            }
         },
         promptHistory: [{ prompt: 'current prompt', timestamp: 1778319999999 }],
         userPromptTemplates: [
@@ -573,8 +615,8 @@ describe('applyManifestScope', () => {
             videoFiles: false
         });
 
-        expect(scoped.appConfig.openaiApiBaseUrl).toBe('https://previous.example.com');
-        expect(scoped.appConfig.polishingPrompt).toBe('current polish');
+        expect(scoped.appConfig.providerEndpoints?.[0]?.apiBaseUrl).toBe('https://previous.example.com');
+        expect(scoped.appConfig.promptPolish?.systemPrompt).toBe('current polish');
         expect(scoped.promptHistory).toEqual(previous.promptHistory);
         expect(scoped.userPromptTemplates).toEqual(current.userPromptTemplates);
         expect(scoped.imageHistory).toEqual(previous.imageHistory);
@@ -584,8 +626,9 @@ describe('applyManifestScope', () => {
 
 describe('getRestorePlan', () => {
     const manifestWithImages: SnapshotManifest = {
-        version: 1,
+        version: MANIFEST_VERSION,
         snapshotId: 'snap-with-images',
+        deviceId: 'device-alpha',
         createdAt: 1778310000000,
         appConfig: {},
         promptHistory: [],
@@ -721,7 +764,7 @@ describe('restore image history display normalization', () => {
 });
 
 describe('restoreFromSnapshot image history safety', () => {
-    const IMAGE_HISTORY_STORAGE_KEY = 'openaiImageHistory';
+    const IMAGE_HISTORY_STORAGE_KEY = STORAGE_KEYS.imageHistory;
     let storage: Record<string, string> = {};
     let originalCustomEvent: typeof CustomEvent | undefined;
 
@@ -800,8 +843,9 @@ describe('restoreFromSnapshot image history safety', () => {
             storageModeUsed: 'indexeddb' as const
         };
         const manifest: SnapshotManifest = {
-            version: 1,
+            version: MANIFEST_VERSION,
             snapshotId: 'remote-snapshot',
+            deviceId: 'device-alpha',
             createdAt: 1778310000000,
             appConfig: {},
             promptHistory: [],

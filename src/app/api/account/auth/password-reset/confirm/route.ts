@@ -13,7 +13,10 @@ import {
     revokeSessionsAfterPasswordReset
 } from '@/lib/server/account-password-reset';
 import { confirmNewApiPasswordReset, NewApiAdapterError } from '@/lib/server/new-api-adapter';
+import { createServerLogger } from '@/lib/server/server-logger';
 import { NextRequest } from 'next/server';
+
+const logger = createServerLogger('api.account.auth.password-reset.confirm');
 
 function resetError(error: unknown): AccountGatewayError {
     if (error instanceof NewApiAdapterError && [400, 401, 404].includes(error.status)) {
@@ -41,9 +44,9 @@ export async function POST(request: NextRequest) {
         let sessionRevocationIncomplete = false;
         try {
             revokedSessionCount = await revokeSessionsAfterPasswordReset(envelope);
-        } catch {
+        } catch (revokeError) {
             sessionRevocationIncomplete = true;
-            console.error('[account] session revocation after password reset failed');
+            logger.error('session revocation after password reset failed', { error: revokeError });
         }
         const response = accountJson(request, { password, revokedSessionCount, sessionRevocationIncomplete });
         appendClearedAccountPasswordResetCookie(response, request);

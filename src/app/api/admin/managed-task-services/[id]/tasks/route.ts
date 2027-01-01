@@ -7,7 +7,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(request: NextRequest, { params }: Params) {
     try {
         const { id } = await params;
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const limit = Number(request.nextUrl.searchParams.get('limit') || 100);
         const payload = await listManagedTaskServiceTasksAdmin(id, limit);
         return NextResponse.json(payload);

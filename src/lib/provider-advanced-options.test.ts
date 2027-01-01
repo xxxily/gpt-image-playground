@@ -1,11 +1,18 @@
-import { SEEDREAM_5_LITE_MODEL, SEEDREAM_5_MODEL } from './model-registry';
+import {
+    GEMINI_NANO_BANANA_2_MODEL,
+    GEMINI_NANO_BANANA_3_MODEL,
+    SEEDREAM_5_5_MODEL,
+    SEEDREAM_5_LITE_MODEL,
+    SEEDREAM_5_MODEL
+} from './model-registry';
 import {
     DEFAULT_SEEDREAM_ADVANCED_OPTIONS,
     GEMINI_SIZE_OPTIONS,
+    SENSENOVA_SIZE_OPTIONS,
     buildSeedreamProviderOptions,
+    getGeminiSizeOptions,
     getSeedreamCapabilityFlags,
-    getSeedreamSizeOptions,
-    SENSENOVA_SIZE_OPTIONS
+    getSeedreamSizeOptions
 } from './provider-advanced-options';
 import { describe, expect, it } from 'vitest';
 
@@ -19,59 +26,92 @@ describe('provider advanced option metadata', () => {
         });
     });
 
-    it('exposes Gemini documented size tiers and aspect ratios', () => {
-        expect(GEMINI_SIZE_OPTIONS).toHaveLength(56);
+    it('exposes Gemini documented size tiers including 8K for Nano Banana 3 and 512 for Nano Banana 2', () => {
+        expect(GEMINI_SIZE_OPTIONS).toHaveLength(70);
         expect(GEMINI_SIZE_OPTIONS.map((option) => option.value)).toEqual(
-            expect.arrayContaining(['512x512', '1024x1024', '1536x12288', '3392x5056', '6336x2688'])
+            expect.arrayContaining(['512x512', '1024x1024', '1536x12288', '3392x5056', '6336x2688', '8192x8192'])
         );
-        expect(GEMINI_SIZE_OPTIONS.find((option) => option.value === '6336x2688')).toMatchObject({
-            tier: '4K',
-            ratio: '21:9'
-        });
-        expect(GEMINI_SIZE_OPTIONS.find((option) => option.value === '512x512')).toMatchObject({
-            tier: '512',
+        expect(GEMINI_SIZE_OPTIONS.find((option) => option.value === '8192x8192')).toMatchObject({
+            tier: '8K',
             ratio: '1:1'
         });
+
+        const nb3Options = getGeminiSizeOptions(GEMINI_NANO_BANANA_3_MODEL);
+        expect(nb3Options.some((opt) => opt.tier === '8K')).toBe(true);
+        expect(nb3Options.some((opt) => opt.tier === '512')).toBe(false);
+
+        const nb2Options = getGeminiSizeOptions(GEMINI_NANO_BANANA_2_MODEL);
+        expect(nb2Options).toHaveLength(56);
+        expect(nb2Options.some((opt) => opt.tier === '512')).toBe(true);
+        expect(nb2Options.some((opt) => opt.tier === '8K')).toBe(false);
     });
 
-    it('returns Seedream size choices matched to model generation rules', () => {
-        expect(getSeedreamSizeOptions(SEEDREAM_5_LITE_MODEL).map((option) => option.value)).toEqual(
-            expect.arrayContaining(['2048x2048', '3072x3072', '4096x4096', '4096x2304'])
-        );
-        expect(getSeedreamSizeOptions(SEEDREAM_5_MODEL).map((option) => option.value)).toEqual(
-            getSeedreamSizeOptions(SEEDREAM_5_LITE_MODEL).map((option) => option.value)
-        );
-        expect(getSeedreamSizeOptions(SEEDREAM_5_LITE_MODEL).map((option) => option.value)).not.toContain('2K');
-        expect(getSeedreamSizeOptions('doubao-seedream-3.0-t2i').map((option) => option.value)).not.toContain('2K');
-        expect(getSeedreamSizeOptions('doubao-seedream-3.0-t2i').find((option) => option.value === '1024x1024'))
-            .toMatchObject({
-                tier: '1K',
-                ratio: '1:1'
-            });
+    it('returns Seedream size choices matched to model spec tiers', () => {
+        const s55Sizes = getSeedreamSizeOptions(SEEDREAM_5_5_MODEL).map((option) => option.value);
+        expect(s55Sizes).toEqual(expect.arrayContaining(['1024x1024', '1536x1536', '2048x2048', '4096x4096']));
+        expect(s55Sizes).not.toContain('3072x3072');
+
+        const s50LiteSizes = getSeedreamSizeOptions(SEEDREAM_5_LITE_MODEL).map((option) => option.value);
+        expect(s50LiteSizes).toEqual(expect.arrayContaining(['2048x2048', '3072x3072', '4096x4096', '4096x2304']));
+        expect(getSeedreamSizeOptions(SEEDREAM_5_MODEL).map((option) => option.value)).toEqual(s50LiteSizes);
     });
 
-    it('models Seedream feature availability by model version', () => {
+    it('models Seedream feature availability accurately from shared/model-specs.json', () => {
+        expect(getSeedreamCapabilityFlags(SEEDREAM_5_5_MODEL)).toMatchObject({
+            supportsResolutionAliases: true,
+            supportsSequentialGeneration: false,
+            supportsOutputFormat: true,
+            supportsBackground: true,
+            supportsLayerDecomposition: true,
+            supportsWebSearch: false,
+            supportsOptimizePrompt: false,
+            supportsSeed: false,
+            supportsGuidanceScale: false
+        });
+        expect(getSeedreamCapabilityFlags(SEEDREAM_5_MODEL)).toMatchObject({
+            supportsSequentialGeneration: false,
+            supportsOutputFormat: true,
+            supportsWebSearch: true,
+            supportsOptimizePrompt: true,
+            supportsSeed: false
+        });
         expect(getSeedreamCapabilityFlags(SEEDREAM_5_LITE_MODEL)).toMatchObject({
             supportsSequentialGeneration: true,
             supportsOutputFormat: true,
             supportsWebSearch: true,
+            supportsOptimizePrompt: true,
             supportsSeed: false
-        });
-        expect(getSeedreamCapabilityFlags(SEEDREAM_5_MODEL)).toMatchObject({
-            supportsSequentialGeneration: true,
-            supportsOutputFormat: true,
-            supportsWebSearch: true,
-            supportsSeed: false
-        });
-        expect(getSeedreamCapabilityFlags('doubao-seedream-3.0-t2i')).toMatchObject({
-            supportsSequentialGeneration: false,
-            supportsOutputFormat: false,
-            supportsSeed: true,
-            supportsGuidanceScale: true
         });
     });
 
-    it('builds common Seedream request params from structured controls', () => {
+    it('omits sequential_image_generation* on Seedream 5.5 and forces output_format=png for transparent background', () => {
+        const built = buildSeedreamProviderOptions(SEEDREAM_5_5_MODEL, {
+            ...DEFAULT_SEEDREAM_ADVANCED_OPTIONS,
+            size: '2K',
+            responseFormat: 'url',
+            watermark: false,
+            sequentialImageGeneration: 'auto',
+            maxImages: 4,
+            outputFormat: 'jpeg',
+            background: 'transparent',
+            seed: 42,
+            guidanceScale: 7.5
+        });
+
+        expect(built).toEqual({
+            size: '2K',
+            response_format: 'url',
+            watermark: false,
+            background: 'transparent',
+            output_format: 'png'
+        });
+        expect(built).not.toHaveProperty('sequential_image_generation');
+        expect(built).not.toHaveProperty('sequential_image_generation_options');
+        expect(built).not.toHaveProperty('seed');
+        expect(built).not.toHaveProperty('guidance_scale');
+    });
+
+    it('builds sequential generation, web search, and optimize prompt params for Seedream 5.0 Lite', () => {
         expect(
             buildSeedreamProviderOptions(SEEDREAM_5_LITE_MODEL, {
                 ...DEFAULT_SEEDREAM_ADVANCED_OPTIONS,
@@ -93,25 +133,6 @@ describe('provider advanced option metadata', () => {
             output_format: 'png',
             optimize_prompt_options: { mode: 'standard' },
             tools: [{ type: 'web_search' }]
-        });
-    });
-
-    it('builds Seedream 3.0 seed and guidance controls only for that model', () => {
-        expect(
-            buildSeedreamProviderOptions('doubao-seedream-3.0-t2i', {
-                ...DEFAULT_SEEDREAM_ADVANCED_OPTIONS,
-                seed: 2_147_483_700,
-                guidanceScale: 20,
-                sequentialImageGeneration: 'auto',
-                maxImages: 8,
-                outputFormat: 'png',
-                webSearch: true
-            })
-        ).toEqual({
-            response_format: 'url',
-            watermark: false,
-            seed: 2_147_483_647,
-            guidance_scale: 10
         });
     });
 });

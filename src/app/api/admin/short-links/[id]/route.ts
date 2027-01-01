@@ -14,7 +14,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(request: NextRequest, { params }: Params) {
     try {
         const { id } = await params;
-        await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const link = await getShortLinkAdmin(id);
         if (!link) return NextResponse.json({ error: '短链不存在。' }, { status: 404 });
         return NextResponse.json({

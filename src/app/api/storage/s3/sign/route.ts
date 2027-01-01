@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAppPasswordHash } from '@/lib/api-password';
-import { createS3Client, formatS3ServerRelayBlockedMessage, generatePresignedGetUrl, generatePresignedPutUrl, getS3ServerConfig, isS3ServerRelayAllowed } from '@/lib/s3-server';
+import {
+    createS3Client,
+    formatS3ServerRelayBlockedMessage,
+    generatePresignedGetUrl,
+    generatePresignedPutUrl,
+    getS3ServerConfig,
+    isS3ServerRelayAllowed
+} from '@/lib/s3-server';
 import { validateObjectKey } from '@/lib/sync/key-validation';
 
 type SignRequestBody = {
@@ -10,20 +16,14 @@ type SignRequestBody = {
         contentType?: string;
     }>;
     basePrefix: string;
-    passwordHash?: string;
 };
 
 export async function POST(request: NextRequest) {
     let body: SignRequestBody;
     try {
-        body = await request.json() as SignRequestBody;
+        body = (await request.json()) as SignRequestBody;
     } catch {
         return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
-    }
-
-    const passwordVerification = verifyAppPasswordHash(body.passwordHash);
-    if (!passwordVerification.ok) {
-        return NextResponse.json({ error: passwordVerification.error }, { status: passwordVerification.status });
     }
 
     if (!isS3ServerRelayAllowed()) {

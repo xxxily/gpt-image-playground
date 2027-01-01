@@ -10,9 +10,8 @@ import { normalizeVideoHistoryMetadata, type VideoHistoryMetadata } from '@/lib/
 import { normalizeVisionTextHistoryMetadata } from '@/lib/vision-text-history';
 import type { CreativeWorkspaceState } from '@/types/creative-workspace';
 
-export const MANIFEST_VERSION = 1;
+export const MANIFEST_VERSION = 3;
 export const DEFAULT_MANIFEST_REVISION = 1;
-export const DEFAULT_MANIFEST_DEVICE_ID = 'legacy-device';
 
 export type ManifestTombstoneReason = 'local-delete';
 
@@ -57,9 +56,9 @@ export type SnapshotManifest = {
     version: typeof MANIFEST_VERSION;
     snapshotId: string;
     createdAt: number;
-    /** Monotonic logical revision for this sync namespace. Legacy manifests normalize to 1. */
+    /** Monotonic logical revision for this sync namespace. */
     revision?: number;
-    /** Browser/device that produced this manifest. Legacy manifests normalize to legacy-device. */
+    /** Browser/device that produced this manifest. */
     deviceId?: string;
     /** Previous manifest snapshot id, when known. */
     parentSnapshotId?: string;
@@ -123,7 +122,7 @@ export function validateManifest(value: unknown): SnapshotManifest | null {
     if (typeof m.snapshotId !== 'string' || !m.snapshotId) return null;
     if (typeof m.createdAt !== 'number' || m.createdAt <= 0) return null;
     if (m.revision !== undefined && !isPositiveInteger(m.revision)) return null;
-    if (m.deviceId !== undefined && (typeof m.deviceId !== 'string' || !m.deviceId)) return null;
+    if (typeof m.deviceId !== 'string' || !m.deviceId.trim()) return null;
     if (!isOptionalString(m.parentSnapshotId)) return null;
     if (!isOptionalString(m.previousManifestBackupKey)) return null;
     if (typeof m.appConfig !== 'object' || m.appConfig === null) return null;
@@ -200,7 +199,7 @@ export function validateManifest(value: unknown): SnapshotManifest | null {
     return {
         ...(value as SnapshotManifest),
         revision: m.revision ?? DEFAULT_MANIFEST_REVISION,
-        deviceId: m.deviceId ?? DEFAULT_MANIFEST_DEVICE_ID,
+        deviceId: m.deviceId.trim(),
         visionTextHistory,
         videoHistory,
         ...(creativeWorkspaceState ? { creativeWorkspaceState } : {}),

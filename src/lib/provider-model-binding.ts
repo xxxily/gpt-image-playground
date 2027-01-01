@@ -16,7 +16,7 @@ type ProviderEndpointCompatibilityInput = {
 };
 
 export type ProviderEndpointModelBindingConfig = Required<
-    Pick<ModelCatalogConfig, 'providerEndpoints' | 'modelCatalog' | 'modelTaskDefaultCatalogEntryIds'>
+    Pick<ModelCatalogConfig, 'providerEndpoints' | 'modelCatalog' | 'taskDefaults'>
 >;
 
 const OPENAI_COMPATIBLE_PROTOCOLS = new Set<ProviderProtocol>([
@@ -66,7 +66,7 @@ export function isProviderEndpointCompatibleWithFamilies(
 export function supportsProviderEndpointModelDiscovery(
     endpoint: ProviderEndpointCompatibilityInput
 ): boolean {
-    return getProviderEndpointCompatibilityFamily(endpoint) !== null || endpoint.protocol === 'tencent-tokenhub-video';
+    return getProviderEndpointCompatibilityFamily(endpoint) !== null;
 }
 
 export function getProviderModelBindingEndpoints(
@@ -172,14 +172,14 @@ export function bindProviderModelToTask(
         item.id === entry.id ? ensureCatalogEntryTaskCapability(item, options.task) : item
     );
     const nextTaskDefaults: ModelTaskDefaultCatalogEntryIds = {
-        ...config.modelTaskDefaultCatalogEntryIds,
+        ...config.taskDefaults,
         [options.task]: entry.id
     };
 
     return {
         providerEndpoints: nextProviderEndpoints,
         modelCatalog: nextModelCatalog,
-        modelTaskDefaultCatalogEntryIds: nextTaskDefaults
+        taskDefaults: nextTaskDefaults
     };
 }
 

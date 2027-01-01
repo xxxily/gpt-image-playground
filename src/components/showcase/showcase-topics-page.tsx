@@ -23,6 +23,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import * as React from 'react';
 
 const SEARCH_QUERY_SYNC_DELAY_MS = 300;
+const subscribeHydrated = () => () => {};
 
 function TopicsHeader() {
     const { t } = useAppLanguage();
@@ -59,10 +60,11 @@ export function ShowcaseTopicsPage() {
     // Keep that first render identical on both sides, then consume the deep
     // link after hydration. This prevents React #418 while preserving direct
     // topic/case links for Web, Tauri, and Android.
-    const [isHydrated, setIsHydrated] = React.useState(false);
-    React.useEffect(() => {
-        setIsHydrated(true);
-    }, []);
+    const isHydrated = React.useSyncExternalStore(
+        subscribeHydrated,
+        () => true,
+        () => false
+    );
 
     const activeSearchParams = isHydrated ? searchParams : null;
     const topicSlug = activeSearchParams?.get('topic') ?? null;
@@ -83,19 +85,10 @@ export function ShowcaseTopicsPage() {
         ? (sortParam as ShowcaseDirectorySort)
         : 'recommended';
     const detailReturnHref = normalizeShowcaseDirectoryReturnHref(activeSearchParams?.get('return'));
-    const [queryDraft, setQueryDraft] = React.useState(queryParam);
+    const [queryEdit, setQueryEdit] = React.useState<{ baseParam: string; value: string } | null>(null);
+    const queryDraft = queryEdit && queryEdit.baseParam === queryParam ? queryEdit.value : queryParam;
     const trackedOpensRef = React.useRef(new Set<string>());
-    const pendingQueryParamRef = React.useRef<string | null>(null);
     const querySyncTimerRef = React.useRef<number | null>(null);
-
-    React.useEffect(() => {
-        const pendingQueryParam = pendingQueryParamRef.current;
-        if (pendingQueryParam !== null) {
-            pendingQueryParamRef.current = null;
-            if (pendingQueryParam === queryParam) return;
-        }
-        setQueryDraft(queryParam);
-    }, [queryParam]);
 
     React.useEffect(() => {
         if (state.isLoading || !topic) return;
@@ -231,7 +224,6 @@ export function ShowcaseTopicsPage() {
                 querySyncTimerRef.current = null;
             }
             const nextQuery = (next.query ?? queryDraft).trim();
-            if (nextQuery !== queryParam) pendingQueryParamRef.current = nextQuery;
             router.replace(
                 buildShowcaseDirectoryHref({
                     query: nextQuery,
@@ -243,7 +235,7 @@ export function ShowcaseTopicsPage() {
                 { scroll: false }
             );
         },
-        [categoryFilter, inputFilter, queryDraft, queryParam, router, sort, tagFilter]
+        [categoryFilter, inputFilter, queryDraft, router, sort, tagFilter]
     );
 
     React.useEffect(() => {
@@ -262,10 +254,10 @@ export function ShowcaseTopicsPage() {
         };
     }, [queryDraft, queryParam, topicSlug, updateFilters]);
 
-    const resetFilters = React.useCallback(() => {
-        setQueryDraft('');
+    const resetFilters = () => {
+        setQueryEdit(null);
         updateFilters({ query: '', input: 'all', tag: '', category: '', sort: 'recommended' });
-    }, [updateFilters]);
+    };
 
     const directoryReturnHref = buildShowcaseDirectoryHref({
         query: queryDraft,
@@ -397,7 +389,9 @@ export function ShowcaseTopicsPage() {
                                     type='search'
                                     autoComplete='off'
                                     value={queryDraft}
-                                    onChange={(event) => setQueryDraft(event.target.value)}
+                                    onChange={(event) =>
+                                        setQueryEdit({ baseParam: queryParam, value: event.target.value })
+                                    }
                                     placeholder={t('showcase.page.searchPlaceholder')}
                                     className='bg-background pl-9'
                                 />

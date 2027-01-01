@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG } from './config';
+import { DEFAULT_CONFIG, type AppConfig } from './config';
 import {
     buildPromptOnlyUrlParams,
     buildSharedConfigUpdates,
@@ -8,6 +8,22 @@ import {
     shouldPromptForConfigPersistence
 } from './shared-config';
 import { describe, expect, it } from 'vitest';
+
+function withDefaultEndpointPatch(
+    endpointId: string,
+    patch: Partial<AppConfig['providerEndpoints'][number]>,
+    extraEndpoints: AppConfig['providerEndpoints'] = [],
+    overrides: Partial<AppConfig> = {}
+): AppConfig {
+    return {
+        ...DEFAULT_CONFIG,
+        ...overrides,
+        providerEndpoints: [
+            ...DEFAULT_CONFIG.providerEndpoints.map((ep) => (ep.id === endpointId ? { ...ep, ...patch } : ep)),
+            ...extraEndpoints
+        ]
+    };
+}
 
 describe('shouldPromptForConfigPersistence', () => {
     it('requires apiKey, baseUrl, and model to all be present', () => {
@@ -71,16 +87,15 @@ describe('hasMatchingStoredSharedConfig', () => {
                     baseUrl: ' https://relay.example.com/v1 ',
                     model: 'gpt-image-2'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    openaiApiKey: 'sk-saved',
-                    openaiApiBaseUrl: 'https://relay.example.com/v1'
-                }
+                withDefaultEndpointPatch('openai:default', {
+                    apiKey: 'sk-saved',
+                    apiBaseUrl: 'https://relay.example.com/v1'
+                })
             )
         ).toBe(true);
     });
 
-    it('matches any stored provider instance with the same shared endpoint and key', () => {
+    it('matches any stored provider endpoint with the same shared endpoint and key', () => {
         expect(
             hasMatchingStoredSharedConfig(
                 {
@@ -88,20 +103,17 @@ describe('hasMatchingStoredSharedConfig', () => {
                     baseUrl: 'https://relay.example.com/v1',
                     model: 'gpt-image-2'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    providerInstances: [
-                        ...DEFAULT_CONFIG.providerInstances,
-                        {
-                            id: 'openai:relay',
-                            type: 'openai',
-                            name: 'relay.example.com',
-                            apiKey: 'relay-key',
-                            apiBaseUrl: 'https://relay.example.com/v1',
-                            models: []
-                        }
-                    ]
-                }
+                withDefaultEndpointPatch('openai:default', {}, [
+                    {
+                        id: 'openai:relay',
+                        provider: 'openai-compatible',
+                        name: 'relay.example.com',
+                        apiKey: 'relay-key',
+                        apiBaseUrl: 'https://relay.example.com/v1',
+                        protocol: 'openai-images',
+                        enabled: true
+                    }
+                ])
             )
         ).toBe(true);
     });
@@ -115,25 +127,42 @@ describe('hasMatchingStoredSharedConfig', () => {
                     model: 'gpt-image-2',
                     providerInstanceId: 'openai:sender-relay'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    providerInstances: [
-                        ...DEFAULT_CONFIG.providerInstances,
-                        {
-                            id: 'openai:local-relay',
-                            type: 'openai',
-                            name: 'relay.example.com',
-                            apiKey: 'relay-key',
-                            apiBaseUrl: 'https://relay.example.com/v1',
-                            models: []
-                        }
-                    ]
-                }
+                withDefaultEndpointPatch('openai:default', {}, [
+                    {
+                        id: 'openai:local-relay',
+                        provider: 'openai-compatible',
+                        name: 'relay.example.com',
+                        apiKey: 'relay-key',
+                        apiBaseUrl: 'https://relay.example.com/v1',
+                        protocol: 'openai-images',
+                        enabled: true
+                    }
+                ])
             )
         ).toBe(true);
     });
 
     it('matches the provider implied by the shared model', () => {
+        const config: AppConfig = {
+            ...DEFAULT_CONFIG,
+            providerEndpoints: DEFAULT_CONFIG.providerEndpoints.map((ep) => {
+                if (ep.id === 'openai:default') {
+                    return {
+                        ...ep,
+                        apiKey: 'different-openai-key',
+                        apiBaseUrl: 'https://different-openai.example.com/v1'
+                    };
+                }
+                if (ep.id === 'google:default') {
+                    return {
+                        ...ep,
+                        apiKey: 'gemini-saved-key',
+                        apiBaseUrl: 'https://gemini-relay.example.com/v1beta'
+                    };
+                }
+                return ep;
+            })
+        };
         expect(
             hasMatchingStoredSharedConfig(
                 {
@@ -141,13 +170,7 @@ describe('hasMatchingStoredSharedConfig', () => {
                     baseUrl: 'https://gemini-relay.example.com/v1beta',
                     model: 'gemini-3.1-flash-image-preview'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    openaiApiKey: 'different-openai-key',
-                    openaiApiBaseUrl: 'https://different-openai.example.com/v1',
-                    geminiApiKey: 'gemini-saved-key',
-                    geminiApiBaseUrl: 'https://gemini-relay.example.com/v1beta'
-                }
+                config
             )
         ).toBe(true);
     });
@@ -160,16 +183,15 @@ describe('hasMatchingStoredSharedConfig', () => {
                     baseUrl: 'https://relay.example.com/v1',
                     model: 'gpt-image-2'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    openaiApiKey: 'sk-saved',
-                    openaiApiBaseUrl: 'https://relay.example.com/v1'
-                }
+                withDefaultEndpointPatch('openai:default', {
+                    apiKey: 'sk-saved',
+                    apiBaseUrl: 'https://relay.example.com/v1'
+                })
             )
         ).toBe(false);
     });
 
-    it('matches saved credentials on the shared provider instance', () => {
+    it('matches saved credentials on the shared provider endpoint', () => {
         expect(
             hasMatchingStoredSharedConfig(
                 {
@@ -178,20 +200,17 @@ describe('hasMatchingStoredSharedConfig', () => {
                     model: 'gpt-image-2',
                     providerInstanceId: 'openai:relay'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    providerInstances: [
-                        ...DEFAULT_CONFIG.providerInstances,
-                        {
-                            id: 'openai:relay',
-                            type: 'openai',
-                            name: 'relay.example.com',
-                            apiKey: 'relay-key',
-                            apiBaseUrl: 'https://relay.example.com/v1',
-                            models: []
-                        }
-                    ]
-                }
+                withDefaultEndpointPatch('openai:default', {}, [
+                    {
+                        id: 'openai:relay',
+                        provider: 'openai-compatible',
+                        name: 'relay.example.com',
+                        apiKey: 'relay-key',
+                        apiBaseUrl: 'https://relay.example.com/v1',
+                        protocol: 'openai-images',
+                        enabled: true
+                    }
+                ])
             )
         ).toBe(true);
     });
@@ -216,11 +235,10 @@ describe('hasMatchingStoredSharedConfig', () => {
                     apiKey: 'sk-saved',
                     baseUrl: 'https://relay.example.com/v1'
                 },
-                {
-                    ...DEFAULT_CONFIG,
-                    openaiApiKey: 'sk-saved',
-                    openaiApiBaseUrl: 'https://relay.example.com/v1'
-                }
+                withDefaultEndpointPatch('openai:default', {
+                    apiKey: 'sk-saved',
+                    apiBaseUrl: 'https://relay.example.com/v1'
+                })
             )
         ).toBe(false);
     });
@@ -236,16 +254,16 @@ describe('buildPromptOnlyUrlParams', () => {
                 baseUrl: 'https://api.example.com',
                 model: 'gpt-image-2',
                 videoTaskMode: 'image-to-video',
-                videoCatalogEntryId: 'openai:relay::grok-imagine-video',
-                videoRawModelId: 'grok-imagine-video',
+                videoCatalogEntryId: 'openai:relay::sora-2',
+                videoRawModelId: 'sora-2',
                 autostart: true
             })
         ).toEqual({
             prompt: 'draw a moonlit cat',
             promoProfileId: 'promo-profile-1',
             videoTaskMode: 'image-to-video',
-            videoCatalogEntryId: 'openai:relay::grok-imagine-video',
-            videoRawModelId: 'grok-imagine-video'
+            videoCatalogEntryId: 'openai:relay::sora-2',
+            videoRawModelId: 'sora-2'
         });
     });
 
@@ -255,7 +273,7 @@ describe('buildPromptOnlyUrlParams', () => {
 });
 
 describe('buildSharedConfigUpdates', () => {
-    it('creates and selects a new provider instance for a shared OpenAI relay endpoint', () => {
+    it('creates a new provider endpoint for a shared OpenAI relay endpoint', () => {
         const updates = buildSharedConfigUpdates(
             {
                 apiKey: 'sk-shared-openai-key',
@@ -266,116 +284,106 @@ describe('buildSharedConfigUpdates', () => {
             { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
         );
 
-        const sharedInstance = updates.providerInstances?.find(
-            (instance) =>
-                instance.type === 'openai' &&
-                instance.apiKey === 'sk-shared-openai-key' &&
-                instance.apiBaseUrl === 'https://relay.example.com/v1'
+        const sharedEndpoint = updates.providerEndpoints?.find(
+            (ep) =>
+                ep.apiKey === 'sk-shared-openai-key' &&
+                ep.apiBaseUrl === 'https://relay.example.com/v1'
         );
 
-        expect(sharedInstance).toMatchObject({
+        expect(sharedEndpoint).toMatchObject({
             name: 'relay.example.com',
-            models: ['gpt-image-2']
+            modelIds: ['gpt-image-2']
         });
-        expect(updates.selectedProviderInstanceId).toBe(sharedInstance?.id);
-        expect(updates).toMatchObject({
+        expect(updates.runtime).toMatchObject({
             connectionMode: 'direct'
         });
-        expect(updates).not.toHaveProperty('openaiApiKey');
-        expect(updates).not.toHaveProperty('openaiApiBaseUrl');
-        expect(updates.providerInstances?.find((instance) => instance.id === 'openai:default')).toMatchObject({
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'openai:default')).toMatchObject({
             apiKey: '',
             apiBaseUrl: ''
         });
     });
 
     it('keeps proxy mode unchanged for official OpenAI URLs', () => {
-        expect(
-            buildSharedConfigUpdates(
-                {
-                    apiKey: 'sk-shared-openai-key',
-                    baseUrl: 'https://api.openai.com/v1',
-                    model: 'gpt-image-2'
-                },
-                DEFAULT_CONFIG,
-                { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
-            )
-        ).toMatchObject({
-            selectedProviderInstanceId: 'openai:default',
-            openaiApiKey: 'sk-shared-openai-key',
-            openaiApiBaseUrl: 'https://api.openai.com/v1'
+        const updates = buildSharedConfigUpdates(
+            {
+                apiKey: 'sk-shared-openai-key',
+                baseUrl: 'https://api.openai.com/v1',
+                model: 'gpt-image-2'
+            },
+            DEFAULT_CONFIG,
+            { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
+        );
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'openai:default')).toMatchObject({
+            apiKey: 'sk-shared-openai-key',
+            apiBaseUrl: 'https://api.openai.com/v1'
         });
+        expect(updates.runtime?.connectionMode).toBeUndefined();
     });
 
-    it('updates the matching provider instance when the shared base URL already exists', () => {
+    it('updates the matching provider endpoint when the shared base URL already exists', () => {
         const updates = buildSharedConfigUpdates(
             {
                 apiKey: 'relay-updated-key',
                 baseUrl: 'https://relay.example.com/v1',
                 model: 'gpt-image-2'
             },
-            {
-                ...DEFAULT_CONFIG,
-                providerInstances: [
-                    ...DEFAULT_CONFIG.providerInstances,
-                    {
-                        id: 'openai:relay',
-                        type: 'openai',
-                        name: 'relay.example.com',
-                        apiKey: 'relay-original-key',
-                        apiBaseUrl: 'https://relay.example.com/v1',
-                        models: ['gpt-image-2']
-                    }
-                ]
-            },
+            withDefaultEndpointPatch('openai:default', {}, [
+                {
+                    id: 'openai:relay',
+                    provider: 'openai-compatible',
+                    name: 'relay.example.com',
+                    apiKey: 'relay-original-key',
+                    apiBaseUrl: 'https://relay.example.com/v1',
+                    protocol: 'openai-images',
+                    modelIds: ['gpt-image-2'],
+                    enabled: true
+                }
+            ]),
             { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
         );
 
-        expect(updates.selectedProviderInstanceId).toBe('openai:relay');
-        expect(updates.providerInstances?.find((instance) => instance.id === 'openai:relay')).toMatchObject({
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'openai:relay')).toMatchObject({
             apiKey: 'relay-updated-key',
             apiBaseUrl: 'https://relay.example.com/v1',
-            models: ['gpt-image-2']
+            modelIds: ['gpt-image-2']
         });
-        expect(updates).not.toHaveProperty('openaiApiKey');
-        expect(updates).not.toHaveProperty('openaiApiBaseUrl');
     });
 
-    it('creates a Gemini provider instance without overwriting OpenAI settings', () => {
+    it('creates a Gemini provider endpoint without overwriting OpenAI settings', () => {
         const updates = buildSharedConfigUpdates(
             {
                 apiKey: 'gemini-shared-key',
                 baseUrl: 'https://gemini-relay.example.com/v1beta',
                 model: 'gemini-3.1-flash-image-preview'
             },
-            {
-                ...DEFAULT_CONFIG,
-                openaiApiKey: 'sk-existing-openai-key',
-                openaiApiBaseUrl: 'https://api.openai.com/v1'
-            },
+            withDefaultEndpointPatch('openai:default', {
+                apiKey: 'sk-existing-openai-key',
+                apiBaseUrl: 'https://api.openai.com/v1'
+            }),
             { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
         );
 
-        const sharedInstance = updates.providerInstances?.find(
-            (instance) =>
-                instance.type === 'google' &&
-                instance.apiKey === 'gemini-shared-key' &&
-                instance.apiBaseUrl === 'https://gemini-relay.example.com/v1beta'
+        const sharedEndpoint = updates.providerEndpoints?.find(
+            (ep) =>
+                ep.provider === 'google-gemini' &&
+                ep.apiKey === 'gemini-shared-key' &&
+                ep.apiBaseUrl === 'https://gemini-relay.example.com/v1beta'
         );
 
-        expect(sharedInstance).toMatchObject({
+        expect(sharedEndpoint).toMatchObject({
             name: 'gemini-relay.example.com',
-            models: ['gemini-3.1-flash-image-preview']
+            modelIds: ['gemini-3.1-flash-image-preview']
         });
-        expect(updates).toMatchObject({
-            selectedProviderInstanceId: sharedInstance?.id,
+        expect(updates.runtime).toMatchObject({
             connectionMode: 'direct'
         });
-        expect(updates).not.toHaveProperty('geminiApiKey');
-        expect(updates).not.toHaveProperty('geminiApiBaseUrl');
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'openai:default')).toMatchObject({
+            apiKey: 'sk-existing-openai-key',
+            apiBaseUrl: 'https://api.openai.com/v1'
+        });
     });
 
-    it('registers unknown shared models without losing provider detection', () => {
+    it('registers unknown shared models in modelCatalog without losing provider detection', () => {
         const updates = buildSharedConfigUpdates(
             {
                 apiKey: 'sk-custom-key',
@@ -386,33 +394,27 @@ describe('buildSharedConfigUpdates', () => {
             { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
         );
 
-        const sharedInstance = updates.providerInstances?.find(
-            (instance) =>
-                instance.type === 'openai' &&
-                instance.apiKey === 'sk-custom-key' &&
-                instance.apiBaseUrl === 'https://custom-openai.example.com/v1'
+        const sharedEndpoint = updates.providerEndpoints?.find(
+            (ep) =>
+                ep.apiKey === 'sk-custom-key' &&
+                ep.apiBaseUrl === 'https://custom-openai.example.com/v1'
         );
 
-        expect(sharedInstance).toMatchObject({
+        expect(sharedEndpoint).toMatchObject({
             name: 'custom-openai.example.com',
-            models: ['my-custom-image-model']
+            modelIds: ['my-custom-image-model']
         });
-        expect(updates).toMatchObject({
-            selectedProviderInstanceId: sharedInstance?.id,
-            customImageModels: [
-                {
-                    id: 'my-custom-image-model',
-                    provider: 'openai',
-                    instanceId: sharedInstance?.id
-                }
-            ],
+        expect(
+            updates.modelCatalog?.find(
+                (entry) => entry.rawModelId === 'my-custom-image-model' && entry.providerEndpointId === sharedEndpoint?.id
+            )
+        ).toBeTruthy();
+        expect(updates.runtime).toMatchObject({
             connectionMode: 'direct'
         });
-        expect(updates).not.toHaveProperty('openaiApiKey');
-        expect(updates).not.toHaveProperty('openaiApiBaseUrl');
     });
 
-    it('selects and updates the shared provider instance when present', () => {
+    it('selects and updates the shared provider endpoint when present', () => {
         const updates = buildSharedConfigUpdates(
             {
                 apiKey: 'relay-key',
@@ -420,109 +422,91 @@ describe('buildSharedConfigUpdates', () => {
                 model: 'gpt-image-2',
                 providerInstanceId: 'openai:relay'
             },
-            {
-                ...DEFAULT_CONFIG,
-                providerInstances: [
-                    ...DEFAULT_CONFIG.providerInstances,
-                    {
-                        id: 'openai:relay',
-                        type: 'openai',
-                        name: 'relay.example.com',
-                        apiKey: '',
-                        apiBaseUrl: '',
-                        models: []
-                    }
-                ]
-            },
+            withDefaultEndpointPatch('openai:default', {}, [
+                {
+                    id: 'openai:relay',
+                    provider: 'openai-compatible',
+                    name: 'relay.example.com',
+                    apiKey: '',
+                    apiBaseUrl: '',
+                    protocol: 'openai-images',
+                    enabled: true
+                }
+            ]),
             { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
         );
 
-        expect(updates).toMatchObject({
-            selectedProviderInstanceId: 'openai:relay',
+        expect(updates.runtime).toMatchObject({
             connectionMode: 'direct'
         });
-        expect(updates).not.toHaveProperty('openaiApiKey');
-        expect(updates).not.toHaveProperty('openaiApiBaseUrl');
-        expect(updates.providerInstances?.find((instance) => instance.id === 'openai:relay')).toMatchObject({
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'openai:relay')).toMatchObject({
             apiKey: 'relay-key',
             apiBaseUrl: 'https://relay.example.com',
-            models: ['gpt-image-2']
-        });
-        expect(updates.providerEndpoints?.find((endpoint) => endpoint.id === 'openai:relay')).toMatchObject({
-            apiKey: 'relay-key',
-            apiBaseUrl: 'https://relay.example.com'
+            modelIds: ['gpt-image-2']
         });
     });
 
-    it('updates the selected provider instance for API-key-only shares', () => {
+    it('updates the targeted provider endpoint for API-key-only shares', () => {
         const updates = buildSharedConfigUpdates(
             {
                 apiKey: 'relay-updated-key',
-                model: 'gpt-image-2'
+                model: 'gpt-image-2',
+                providerInstanceId: 'openai:relay'
             },
-            {
-                ...DEFAULT_CONFIG,
-                selectedProviderInstanceId: 'openai:relay',
-                providerInstances: [
-                    ...DEFAULT_CONFIG.providerInstances,
-                    {
-                        id: 'openai:relay',
-                        type: 'openai',
-                        name: 'relay.example.com',
-                        apiKey: 'relay-original-key',
-                        apiBaseUrl: 'https://relay.example.com/v1',
-                        models: ['gpt-image-2']
-                    }
-                ]
-            },
+            withDefaultEndpointPatch('openai:default', {}, [
+                {
+                    id: 'openai:relay',
+                    provider: 'openai-compatible',
+                    name: 'relay.example.com',
+                    apiKey: 'relay-original-key',
+                    apiBaseUrl: 'https://relay.example.com/v1',
+                    protocol: 'openai-images',
+                    modelIds: ['gpt-image-2'],
+                    enabled: true
+                }
+            ]),
             { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
         );
 
-        expect(updates).toMatchObject({
-            selectedProviderInstanceId: 'openai:relay',
+        expect(updates.runtime).toMatchObject({
             connectionMode: 'direct'
         });
-        expect(updates.providerInstances?.some((instance) => instance.id === 'openai:openai')).toBe(false);
-        expect(updates.providerInstances?.find((instance) => instance.id === 'openai:relay')).toMatchObject({
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'openai:relay')).toMatchObject({
             apiKey: 'relay-updated-key',
             apiBaseUrl: 'https://relay.example.com/v1',
-            models: ['gpt-image-2']
-        });
-        expect(updates).not.toHaveProperty('openaiApiKey');
-        expect(updates).not.toHaveProperty('openaiApiBaseUrl');
-    });
-
-    it('maps SenseNova shared config to SenseNova settings', () => {
-        expect(
-            buildSharedConfigUpdates(
-                {
-                    apiKey: 'sense-key',
-                    baseUrl: 'https://token.sensenova.cn/v1',
-                    model: 'sensenova-u1-fast'
-                },
-                DEFAULT_CONFIG,
-                { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
-            )
-        ).toMatchObject({
-            sensenovaApiKey: 'sense-key',
-            sensenovaApiBaseUrl: 'https://token.sensenova.cn/v1'
+            modelIds: ['gpt-image-2']
         });
     });
 
-    it('maps Seedream shared config to Seedream settings', () => {
-        expect(
-            buildSharedConfigUpdates(
-                {
-                    apiKey: 'seed-key',
-                    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-                    model: 'doubao-seedream-5.0-lite'
-                },
-                DEFAULT_CONFIG,
-                { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
-            )
-        ).toMatchObject({
-            seedreamApiKey: 'seed-key',
-            seedreamApiBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3'
+    it('maps SenseNova shared config to SenseNova endpoint', () => {
+        const updates = buildSharedConfigUpdates(
+            {
+                apiKey: 'sense-key',
+                baseUrl: 'https://token.sensenova.cn/v1',
+                model: 'sensenova-u1-fast'
+            },
+            DEFAULT_CONFIG,
+            { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
+        );
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'sensenova:default')).toMatchObject({
+            apiKey: 'sense-key',
+            apiBaseUrl: 'https://token.sensenova.cn/v1'
+        });
+    });
+
+    it('maps Seedream shared config to Seedream endpoint', () => {
+        const updates = buildSharedConfigUpdates(
+            {
+                apiKey: 'seed-key',
+                baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+                model: 'doubao-seedream-5.0-lite'
+            },
+            DEFAULT_CONFIG,
+            { clientDirectLinkPriority: true, modelFallback: 'gpt-image-2' }
+        );
+        expect(updates.providerEndpoints?.find((ep) => ep.id === 'seedream:default')).toMatchObject({
+            apiKey: 'seed-key',
+            apiBaseUrl: 'https://ark.cn-beijing.volces.com/api/v3'
         });
     });
 });
@@ -531,11 +515,12 @@ describe('resolveClientDirectLinkConnectionMode', () => {
     it('forces direct mode from the effective OpenAI Base URL at submit time', () => {
         expect(
             resolveClientDirectLinkConnectionMode(
-                {
-                    ...DEFAULT_CONFIG,
-                    connectionMode: 'proxy',
-                    openaiApiBaseUrl: 'https://relay.example.com/v1'
-                },
+                withDefaultEndpointPatch(
+                    'openai:default',
+                    { apiBaseUrl: 'https://relay.example.com/v1' },
+                    [],
+                    { runtime: { ...DEFAULT_CONFIG.runtime, connectionMode: 'proxy' } }
+                ),
                 { clientDirectLinkPriority: true, model: 'gpt-image-2' }
             )
         ).toBe('direct');
@@ -544,27 +529,32 @@ describe('resolveClientDirectLinkConnectionMode', () => {
     it('keeps proxy mode for official OpenAI URLs at submit time', () => {
         expect(
             resolveClientDirectLinkConnectionMode(
-                {
-                    ...DEFAULT_CONFIG,
-                    connectionMode: 'proxy',
-                    openaiApiBaseUrl: 'https://api.openai.com/v1'
-                },
+                withDefaultEndpointPatch(
+                    'openai:default',
+                    { apiBaseUrl: 'https://api.openai.com/v1' },
+                    [],
+                    { runtime: { ...DEFAULT_CONFIG.runtime, connectionMode: 'proxy' } }
+                ),
                 { clientDirectLinkPriority: true, model: 'gpt-image-2' }
             )
         ).toBe('proxy');
     });
 
     it('uses the submitted model provider when forcing Gemini direct mode', () => {
+        const config: AppConfig = {
+            ...DEFAULT_CONFIG,
+            runtime: { ...DEFAULT_CONFIG.runtime, connectionMode: 'proxy' },
+            providerEndpoints: DEFAULT_CONFIG.providerEndpoints.map((ep) => {
+                if (ep.id === 'openai:default') return { ...ep, apiBaseUrl: 'https://api.openai.com/v1' };
+                if (ep.id === 'google:default') return { ...ep, apiBaseUrl: 'https://gemini-relay.example.com/v1beta' };
+                return ep;
+            })
+        };
         expect(
-            resolveClientDirectLinkConnectionMode(
-                {
-                    ...DEFAULT_CONFIG,
-                    connectionMode: 'proxy',
-                    openaiApiBaseUrl: 'https://api.openai.com/v1',
-                    geminiApiBaseUrl: 'https://gemini-relay.example.com/v1beta'
-                },
-                { clientDirectLinkPriority: true, model: 'gemini-3.1-flash-image-preview' }
-            )
+            resolveClientDirectLinkConnectionMode(config, {
+                clientDirectLinkPriority: true,
+                model: 'gemini-3.1-flash-image-preview'
+            })
         ).toBe('direct');
     });
 });

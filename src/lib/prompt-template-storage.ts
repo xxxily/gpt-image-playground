@@ -1,6 +1,7 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { PromptTemplate, PromptTemplateWithSource } from '@/types/prompt-template';
 
-const USER_PROMPT_TEMPLATES_STORAGE_KEY = 'gpt-image-playground-user-prompt-templates';
+const USER_PROMPT_TEMPLATES_STORAGE_KEY = STORAGE_KEYS.userPromptTemplates;
 export const USER_PROMPT_TEMPLATES_CHANGED_EVENT = 'gpt-image-playground-user-prompt-templates-changed';
 
 type PromptTemplateExport = {

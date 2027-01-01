@@ -7,7 +7,7 @@ import {
     resetAdminPassword,
     validateAdminBootstrapSecret
 } from '@/lib/server/auth';
-import { checkInMemoryRateLimit } from '@/lib/server/security';
+import { checkInMemoryRateLimit, getRateLimitClientIp } from '@/lib/server/security';
 
 const bootstrapSchema = z.object({
     bootstrapSecret: z.string().min(1),
@@ -18,7 +18,7 @@ const bootstrapSchema = z.object({
 });
 
 function getClientKey(request: Request): string {
-    return request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'local';
+    return getRateLimitClientIp(request);
 }
 
 export async function POST(request: NextRequest) {

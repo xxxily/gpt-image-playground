@@ -75,7 +75,7 @@ export function AccountShell({ children }: { children: React.ReactNode }) {
                     <Link
                         href='/'
                         className='focus-visible:ring-ring/50 flex min-w-0 items-center gap-2.5 rounded-md focus-visible:ring-2 focus-visible:outline-none'>
-                        <span className='ring-border flex size-9 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm ring-1 dark:bg-white/95'>
+                        <span className='ring-border bg-card flex size-9 shrink-0 items-center justify-center rounded-lg shadow-sm ring-1'>
                             <Image src='/favicon.svg' alt='' aria-hidden='true' width={24} height={24} />
                         </span>
                         <span className='hidden min-w-0 sm:block'>

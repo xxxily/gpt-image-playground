@@ -152,14 +152,36 @@ export function PublicActionsAdminClient({ initialConfigs }: PublicActionsAdminC
     const [selectedId, setSelectedId] = React.useState(initialConfigs[0]?.id || '');
     const [isCreating, setIsCreating] = React.useState(initialConfigs.length === 0);
     const selectedConfig = configs.find((config) => config.id === selectedId) || null;
-    const [draft, setDraft] = React.useState(() => buildDraft(selectedConfig, defaultLabel));
+    const draftSourceConfig = isCreating ? null : selectedConfig;
+    const [draftState, setDraftState] = React.useState<{
+        source: AdminPublicActionConfig | null;
+        defaultLabel: string;
+        draft: PublicActionDraft;
+    } | null>(null);
+    const baseDraft = React.useMemo(
+        () => buildDraft(draftSourceConfig, defaultLabel),
+        [defaultLabel, draftSourceConfig]
+    );
+    const draft =
+        draftState && draftState.source === draftSourceConfig && draftState.defaultLabel === defaultLabel
+            ? draftState.draft
+            : baseDraft;
+    const setDraft = React.useCallback(
+        (updater: PublicActionDraft | ((current: PublicActionDraft) => PublicActionDraft)) => {
+            setDraftState((previous) => {
+                const current =
+                    previous && previous.source === draftSourceConfig && previous.defaultLabel === defaultLabel
+                        ? previous.draft
+                        : baseDraft;
+                const next = typeof updater === 'function' ? updater(current) : updater;
+                return { source: draftSourceConfig, defaultLabel, draft: next };
+            });
+        },
+        [baseDraft, defaultLabel, draftSourceConfig]
+    );
     const [searchQuery, setSearchQuery] = React.useState('');
     const [busyKey, setBusyKey] = React.useState('');
     const [deleteTarget, setDeleteTarget] = React.useState<AdminPublicActionConfig | null>(null);
-
-    React.useEffect(() => {
-        setDraft(buildDraft(isCreating ? null : selectedConfig, defaultLabel));
-    }, [defaultLabel, isCreating, selectedConfig]);
 
     const filteredConfigs = React.useMemo(() => {
         const query = searchQuery.trim().toLocaleLowerCase();

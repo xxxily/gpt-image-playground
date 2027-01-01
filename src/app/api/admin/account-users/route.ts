@@ -9,7 +9,7 @@ function boundedInteger(value: string | null, fallback: number, min: number, max
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await requireAdminApi(request, { roles: ['owner', 'admin', 'viewer'] });
+        const session = await requireAdminApi(request, { roles: ['owner', 'admin'] });
         const query = request.nextUrl.searchParams;
         const result = await listAccountAdminUsers({
             integrationId: query.get('integrationId') || undefined,

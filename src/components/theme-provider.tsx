@@ -44,6 +44,53 @@ export function useTheme(): ThemeContextValue {
     };
 }
 
+const themeMemoryFallback = new Map<string, Theme>();
+const themeStoreListeners = new Set<() => void>();
+
+function notifyThemeStoreListeners() {
+    for (const listener of themeStoreListeners) {
+        listener();
+    }
+}
+
+function subscribeThemeStore(storageKey: string, onStoreChange: () => void): () => void {
+    themeStoreListeners.add(onStoreChange);
+    if (typeof window === 'undefined') {
+        return () => {
+            themeStoreListeners.delete(onStoreChange);
+        };
+    }
+    const handleStorage = (event: StorageEvent) => {
+        if (event.key === null || event.key === storageKey) {
+            onStoreChange();
+        }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+        themeStoreListeners.delete(onStoreChange);
+        window.removeEventListener('storage', handleStorage);
+    };
+}
+
+function subscribeSystemTheme(onStoreChange: () => void): () => void {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => undefined;
+    }
+    const media = window.matchMedia(PREFERS_COLOR_SCHEME_DARK_QUERY);
+    if (typeof media.addEventListener === 'function') {
+        media.addEventListener('change', onStoreChange);
+        return () => media.removeEventListener('change', onStoreChange);
+    }
+    media.addListener(onStoreChange);
+    return () => media.removeListener(onStoreChange);
+}
+
+function readNormalizedTheme(storageKey: string, defaultTheme: Theme): Theme {
+    const storedTheme = readStoredTheme(storageKey) ?? themeMemoryFallback.get(storageKey) ?? null;
+    const fallbackTheme = getSystemUnavailableFallbackTheme(storedTheme);
+    return normalizeTheme(storedTheme || fallbackTheme || defaultTheme, defaultTheme);
+}
+
 export function ThemeProvider({
     children,
     storageKey = THEME_STORAGE_KEY,
@@ -54,29 +101,20 @@ export function ThemeProvider({
     attribute = 'class',
     themes = DEFAULT_THEMES
 }: ThemeProviderProps) {
-    const [theme, setThemeState] = React.useState<Theme>(defaultTheme);
-    const [systemTheme, setSystemTheme] = React.useState<ResolvedTheme>('light');
-
-    React.useEffect(() => {
-        const storedTheme = readStoredTheme(storageKey);
-        const fallbackTheme = getSystemUnavailableFallbackTheme(storedTheme);
-        setThemeState(normalizeTheme(storedTheme || fallbackTheme || defaultTheme, defaultTheme));
-    }, [defaultTheme, storageKey]);
-
-    React.useEffect(() => {
-        const updateSystemTheme = () => setSystemTheme(resolveSystemTheme());
-        updateSystemTheme();
-
-        if (typeof window.matchMedia !== 'function') return undefined;
-        const media = window.matchMedia(PREFERS_COLOR_SCHEME_DARK_QUERY);
-        if (typeof media.addEventListener === 'function') {
-            media.addEventListener('change', updateSystemTheme);
-            return () => media.removeEventListener('change', updateSystemTheme);
-        }
-
-        media.addListener(updateSystemTheme);
-        return () => media.removeListener(updateSystemTheme);
-    }, []);
+    const subscribeTheme = React.useCallback(
+        (onStoreChange: () => void) => subscribeThemeStore(storageKey, onStoreChange),
+        [storageKey]
+    );
+    const theme = React.useSyncExternalStore(
+        subscribeTheme,
+        () => readNormalizedTheme(storageKey, defaultTheme),
+        () => defaultTheme
+    );
+    const systemTheme = React.useSyncExternalStore(
+        subscribeSystemTheme,
+        resolveSystemTheme,
+        () => 'light' as ResolvedTheme
+    );
 
     const resolvedTheme = theme === 'system' && enableSystem ? systemTheme : theme === 'dark' ? 'dark' : 'light';
 
@@ -90,15 +128,19 @@ export function ThemeProvider({
         });
     }, [attribute, disableTransitionOnChange, enableColorScheme, resolvedTheme, themes]);
 
-    const setTheme = React.useCallback((nextTheme: Theme) => {
-        const normalizedTheme = normalizeTheme(nextTheme, 'system');
-        setThemeState(normalizedTheme);
-        try {
-            window.localStorage.setItem(storageKey, normalizedTheme);
-        } catch {
-            // localStorage can be unavailable in private or locked-down contexts.
-        }
-    }, [storageKey]);
+    const setTheme = React.useCallback(
+        (nextTheme: Theme) => {
+            const normalizedTheme = normalizeTheme(nextTheme, 'system');
+            themeMemoryFallback.set(storageKey, normalizedTheme);
+            try {
+                window.localStorage.setItem(storageKey, normalizedTheme);
+            } catch {
+                // localStorage can be unavailable in private or locked-down contexts.
+            }
+            notifyThemeStoreListeners();
+        },
+        [storageKey]
+    );
 
     const value = React.useMemo<ThemeContextValue>(
         () => ({

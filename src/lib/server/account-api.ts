@@ -5,29 +5,15 @@ import {
     type AccountLoginResult,
     type AccountRegisterResult
 } from '@/lib/server/account-session';
-import {
-    getConfiguredSiteOrigins,
-    getForwardedRequestOrigin,
-    getRequestPublicOrigin,
-    normalizeOrigin,
-    parseConfiguredOrigins
-} from '@/lib/server/request-origin';
-import { checkInMemoryRateLimit, hashSha256Hex, randomToken } from '@/lib/server/security';
+import { getTrustedMutationOrigins, normalizeOrigin, parseConfiguredOrigins } from '@/lib/server/request-origin';
+import { checkInMemoryRateLimit, getRateLimitClientIp, hashSha256Hex, randomToken } from '@/lib/server/security';
 import { NextRequest, NextResponse } from 'next/server';
 import type { z } from 'zod';
 
 const CLIENT_ORIGINS_ENV = 'ACCOUNT_GATEWAY_CLIENT_ORIGINS';
 
 function allowedOrigins(request: NextRequest): Set<string> {
-    return new Set(
-        [
-            request.nextUrl.origin,
-            getRequestPublicOrigin(request),
-            getForwardedRequestOrigin(request.headers, request.url),
-            ...getConfiguredSiteOrigins(),
-            ...parseConfiguredOrigins([process.env[CLIENT_ORIGINS_ENV]])
-        ].flatMap((origin) => (origin ? [origin] : []))
-    );
+    return getTrustedMutationOrigins(request, parseConfiguredOrigins([process.env[CLIENT_ORIGINS_ENV]]));
 }
 
 function requestOrigin(request: NextRequest): string | null {
@@ -141,10 +127,8 @@ export async function parseAccountJson<TSchema extends z.ZodTypeAny>(
 }
 
 function clientRateLimitKey(request: Request, scope: string, identity = ''): string {
-    const ip =
-        request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || 'unknown';
-    const userAgent = request.headers.get('user-agent')?.slice(0, 160) || '';
-    return `account:${scope}:${hashSha256Hex(`${ip}|${userAgent}|${identity.toLowerCase()}`)}`;
+    const ip = getRateLimitClientIp(request);
+    return `account:${scope}:${hashSha256Hex(`${ip}|${identity.toLowerCase()}`)}`;
 }
 
 export function enforceAccountRateLimit(

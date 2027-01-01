@@ -74,6 +74,21 @@ function logTypeKey(value: string): string {
     );
 }
 
+async function fetchAccountUsageBundle(query: string): Promise<{ data: UsageData; models: string[] }> {
+    const [logs, statsResult, walletResult, modelResult] = await Promise.all([
+        accountFetch<AccountPage<AccountUsageLog>>(`/api/account/usage/logs?${query}`),
+        accountFetch<{ stats: AccountUsageStats }>(`/api/account/usage/stats?${query}`),
+        accountFetch<{ wallet: AccountWallet }>('/api/account/wallet'),
+        accountFetch<{ models: unknown[] }>('/api/account/models')
+    ]);
+    return {
+        data: { logs, stats: statsResult.stats, wallet: walletResult.wallet },
+        models: Array.from(new Set(modelResult.models.map(modelName).filter(Boolean))).sort((left, right) =>
+            left.localeCompare(right)
+        )
+    };
+}
+
 export function AccountUsagePage() {
     const { t, formatDateTime, formatNumber } = useAppLanguage();
     const errorMessage = useAccountErrorMessage();
@@ -82,36 +97,50 @@ export function AccountUsagePage() {
     const [page, setPage] = React.useState(1);
     const [data, setData] = React.useState<UsageData | null>(null);
     const [models, setModels] = React.useState<string[]>([]);
-    const [loading, setLoading] = React.useState(true);
+    const [loadedQuery, setLoadedQuery] = React.useState('');
+    const [manualLoading, setManualLoading] = React.useState(false);
     const [error, setError] = React.useState('');
+    const activeQuery = queryFor(appliedFilters, page);
+    const loading = manualLoading || loadedQuery !== activeQuery;
 
     const load = React.useCallback(async () => {
-        setLoading(true);
+        setManualLoading(true);
         setError('');
         try {
-            const query = queryFor(appliedFilters, page);
-            const [logs, statsResult, walletResult, modelResult] = await Promise.all([
-                accountFetch<AccountPage<AccountUsageLog>>(`/api/account/usage/logs?${query}`),
-                accountFetch<{ stats: AccountUsageStats }>(`/api/account/usage/stats?${query}`),
-                accountFetch<{ wallet: AccountWallet }>('/api/account/wallet'),
-                accountFetch<{ models: unknown[] }>('/api/account/models')
-            ]);
-            setData({ logs, stats: statsResult.stats, wallet: walletResult.wallet });
-            setModels(
-                Array.from(new Set(modelResult.models.map(modelName).filter(Boolean))).sort((left, right) =>
-                    left.localeCompare(right)
-                )
-            );
+            const result = await fetchAccountUsageBundle(activeQuery);
+            setData(result.data);
+            setModels(result.models);
+            setError('');
         } catch (nextError) {
             setError(errorMessage(nextError));
         } finally {
-            setLoading(false);
+            setLoadedQuery(activeQuery);
+            setManualLoading(false);
         }
-    }, [appliedFilters, errorMessage, page]);
+    }, [activeQuery, errorMessage]);
 
     React.useEffect(() => {
-        void load();
-    }, [load]);
+        let cancelled = false;
+        void fetchAccountUsageBundle(activeQuery)
+            .then((result) => {
+                if (cancelled) return;
+                setData(result.data);
+                setModels(result.models);
+                setError('');
+            })
+            .catch((nextError) => {
+                if (!cancelled) setError(errorMessage(nextError));
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    setLoadedQuery(activeQuery);
+                    setManualLoading(false);
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [activeQuery, errorMessage]);
 
     const applyFilters = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();

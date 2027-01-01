@@ -1,3 +1,5 @@
+import { STORAGE_KEYS } from '@/lib/storage-registry';
+
 export type ResolvedTheme = 'light' | 'dark';
 export type ThemeProviderConfig = {
     attribute: 'class';
@@ -8,7 +10,7 @@ export type ThemeProviderConfig = {
     enableColorScheme: boolean;
 };
 
-export const THEME_STORAGE_KEY = 'theme';
+export const THEME_STORAGE_KEY = STORAGE_KEYS.theme;
 export const SYSTEM_THEME_UNAVAILABLE_FALLBACK = 'light';
 
 // Use system preference for normal first-load detection, then fall back to light

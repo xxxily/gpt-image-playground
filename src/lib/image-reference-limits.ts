@@ -1,20 +1,17 @@
 import {
-    GEMINI_NANO_BANANA_2_MODEL,
-    SEEDREAM_5_LITE_MODEL,
     getImageModel,
     type ImageModelId,
     type ImageProviderId,
     type StoredCustomImageModel
 } from '@/lib/model-registry';
+import { getEffectiveImageReferenceLimits } from '@/lib/models';
 
 export const BYTES_PER_MEGABYTE = 1024 * 1024;
 export const DEFAULT_REFERENCE_IMAGE_MAX_COUNT = 10;
 
-const OPENAI_REFERENCE_IMAGE_MAX_COUNT = 10;
-const GPT_IMAGE_2_REFERENCE_IMAGE_MAX_COUNT = 16;
-const SEEDREAM_REFERENCE_IMAGE_MAX_COUNT = 14;
-const GEMINI_REFERENCE_IMAGE_MAX_COUNT = 14;
-const SEEDREAM_5_LITE_TOTAL_IMAGE_LIMIT = 15;
+const OPENAI_FALLBACK_REFERENCE_MAX_COUNT = 10;
+const GEMINI_FALLBACK_REFERENCE_MAX_COUNT = 14;
+const SEEDREAM_FALLBACK_REFERENCE_MAX_COUNT = 10;
 
 const OPENAI_REFERENCE_IMAGE_MAX_BYTES = 50 * BYTES_PER_MEGABYTE;
 const SEEDREAM_REFERENCE_IMAGE_MAX_BYTES = 30 * BYTES_PER_MEGABYTE;
@@ -194,24 +191,34 @@ export function getImageReferenceConstraints(
     const outputCount = normalizePositiveInteger(options.outputCount, 1);
     const modelId = String(modelDefinition.id);
 
-    if (modelId === 'gpt-image-2' || modelId === 'gpt-image-2.5-flare' || modelId === 'gpt-image-2.5-sunburst') {
+    const specLimits = getEffectiveImageReferenceLimits(modelId, outputCount);
+    if (specLimits) {
         return {
             provider: modelDefinition.provider,
             model: modelId,
             modelLabel: modelDefinition.label,
-            maxImages: GPT_IMAGE_2_REFERENCE_IMAGE_MAX_COUNT,
-            maxFileBytes: OPENAI_REFERENCE_IMAGE_MAX_BYTES,
-            allowedMimeTypes: COMMON_REFERENCE_MIME_TYPES,
+            maxImages: specLimits.effectiveMaxCount,
+            maxFileBytes: specLimits.maxFileBytes,
+            allowedMimeTypes: specLimits.allowedMimeTypes,
+            ...(specLimits.maxTotalBytes !== undefined ? { maxTotalBytes: specLimits.maxTotalBytes } : {}),
+            ...(specLimits.maxPixels !== undefined ? { maxPixels: specLimits.maxPixels } : {}),
+            ...(specLimits.minShortSideExclusive !== undefined
+                ? { minShortSideExclusive: specLimits.minShortSideExclusive }
+                : {}),
+            ...(specLimits.maxAspectRatio !== undefined ? { maxAspectRatio: specLimits.maxAspectRatio } : {}),
+            ...(specLimits.combinedOutputLimit !== undefined
+                ? { combinedImageCountLimit: specLimits.combinedOutputLimit }
+                : {}),
             outputCount
         };
     }
 
-    if (modelId === GEMINI_NANO_BANANA_2_MODEL || modelDefinition.provider === 'google') {
+    if (modelDefinition.provider === 'google') {
         return {
             provider: modelDefinition.provider,
             model: modelId,
             modelLabel: modelDefinition.label,
-            maxImages: GEMINI_REFERENCE_IMAGE_MAX_COUNT,
+            maxImages: GEMINI_FALLBACK_REFERENCE_MAX_COUNT,
             maxFileBytes: GEMINI_REFERENCE_IMAGE_TOTAL_BYTES,
             maxTotalBytes: GEMINI_REFERENCE_IMAGE_TOTAL_BYTES,
             allowedMimeTypes: GEMINI_REFERENCE_MIME_TYPES,
@@ -220,29 +227,16 @@ export function getImageReferenceConstraints(
     }
 
     if (modelDefinition.provider === 'seedream') {
-        const dynamicMaxImages =
-            modelId === SEEDREAM_5_LITE_MODEL
-                ? Math.max(
-                      0,
-                      Math.min(SEEDREAM_REFERENCE_IMAGE_MAX_COUNT, SEEDREAM_5_LITE_TOTAL_IMAGE_LIMIT - outputCount)
-                  )
-                : SEEDREAM_REFERENCE_IMAGE_MAX_COUNT;
-
         return {
             provider: modelDefinition.provider,
             model: modelId,
             modelLabel: modelDefinition.label,
-            maxImages: dynamicMaxImages,
+            maxImages: SEEDREAM_FALLBACK_REFERENCE_MAX_COUNT,
             maxFileBytes: SEEDREAM_REFERENCE_IMAGE_MAX_BYTES,
             allowedMimeTypes: SEEDREAM_REFERENCE_MIME_TYPES,
             maxPixels: DEFAULT_REFERENCE_IMAGE_MAX_PIXELS,
             minShortSideExclusive: 14,
             maxAspectRatio: 16,
-            ...(modelId === SEEDREAM_5_LITE_MODEL
-                ? {
-                      combinedImageCountLimit: SEEDREAM_5_LITE_TOTAL_IMAGE_LIMIT
-                  }
-                : {}),
             outputCount
         };
     }
@@ -252,7 +246,7 @@ export function getImageReferenceConstraints(
             provider: modelDefinition.provider,
             model: modelId,
             modelLabel: modelDefinition.label,
-            maxImages: OPENAI_REFERENCE_IMAGE_MAX_COUNT,
+            maxImages: OPENAI_FALLBACK_REFERENCE_MAX_COUNT,
             maxFileBytes: OPENAI_REFERENCE_IMAGE_MAX_BYTES,
             allowedMimeTypes: COMMON_REFERENCE_MIME_TYPES,
             outputCount

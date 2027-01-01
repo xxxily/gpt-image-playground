@@ -1,4 +1,5 @@
 import { generateId } from '@/lib/id';
+import type { ImageQuality } from '@/types/history';
 
 export type BatchPlanningMode =
     | 'auto'
@@ -22,7 +23,7 @@ export type BatchSourceImagePolicy = 'inherit-all' | 'none';
 export type BatchTaskOverrides = {
     n?: number;
     size?: string;
-    quality?: 'low' | 'medium' | 'high' | 'auto';
+    quality?: ImageQuality;
     output_format?: 'png' | 'jpeg' | 'webp';
     output_compression?: number;
     background?: 'transparent' | 'opaque' | 'auto';
@@ -348,7 +349,14 @@ export function normalizeBatchTaskOverrides(value: unknown): BatchTaskOverrides 
 
     if (n !== undefined) overrides.n = n;
     if (size) overrides.size = size;
-    if (quality === 'low' || quality === 'medium' || quality === 'high' || quality === 'auto') {
+    if (
+        quality === 'low' ||
+        quality === 'medium' ||
+        quality === 'high' ||
+        quality === 'xhigh' ||
+        quality === 'max' ||
+        quality === 'auto'
+    ) {
         overrides.quality = quality;
     }
     if (outputFormat === 'png' || outputFormat === 'jpeg' || outputFormat === 'webp') {

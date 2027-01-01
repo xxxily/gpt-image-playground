@@ -1,13 +1,21 @@
 import type { GptImageModel } from '@/lib/cost-utils';
 import { DEFAULT_IMAGE_MODEL, IMAGE_MODEL_IDS, isImageModelId } from '@/lib/model-registry';
+import {
+    IMAGE_COMPLEXITY_OPTIONS,
+    IMAGE_QUALITY_OPTIONS,
+    type ImageComplexityOption,
+    type ImageQualityOption
+} from '@/lib/models';
 import { isScenarioSizeSupportedValue } from '@/lib/scenario-image-sizes';
 import { isSizePresetValue, type SizePreset } from '@/lib/size-utils';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import type { ImageBackground, ImageModeration, ImageOutputFormat, ImageQuality } from '@/types/history';
 
-const FORM_PREFERENCES_STORAGE_KEY = 'gpt-image-playground-form-options';
+const FORM_PREFERENCES_STORAGE_KEY = STORAGE_KEYS.formPreferences;
 export const FORM_PREFERENCES_CHANGED_EVENT = 'gpt-image-playground-form-preferences-changed';
 
-const QUALITY_VALUES = ['low', 'medium', 'high', 'auto'] as const;
+export const EXTENDED_IMAGE_QUALITY_VALUES: readonly ImageQualityOption[] = IMAGE_QUALITY_OPTIONS;
+export const IMAGE_COMPLEXITY_VALUES: readonly ImageComplexityOption[] = IMAGE_COMPLEXITY_OPTIONS;
 const OUTPUT_FORMAT_VALUES = ['png', 'jpeg', 'webp'] as const;
 const BACKGROUND_VALUES = ['transparent', 'opaque', 'auto'] as const;
 const MODERATION_VALUES = ['low', 'auto'] as const;
@@ -21,6 +29,7 @@ export type ImageFormPreferences = {
     customWidth: number;
     customHeight: number;
     quality: ImageQuality;
+    complexity?: ImageComplexityOption;
     outputFormat: ImageOutputFormat;
     compression: number;
     background: ImageBackground;
@@ -39,6 +48,7 @@ export const DEFAULT_IMAGE_FORM_PREFERENCES: ImageFormPreferences = {
     customWidth: 1024,
     customHeight: 1024,
     quality: 'auto',
+    complexity: 'high',
     outputFormat: 'png',
     compression: 100,
     background: 'auto',
@@ -58,7 +68,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
-    return typeof value === 'string' && allowed.includes(value as T) ? value as T : fallback;
+    return typeof value === 'string' && allowed.includes(value as T) ? (value as T) : fallback;
 }
 
 function imageModelValue(value: unknown, fallback: GptImageModel): GptImageModel {
@@ -108,20 +118,27 @@ export function normalizeImageFormPreferences(value: unknown): ImageFormPreferen
     const size = sizePresetValue(value.size, model, DEFAULT_IMAGE_FORM_PREFERENCES.size);
 
     return {
-        providerInstanceId: typeof value.providerInstanceId === 'string' ? value.providerInstanceId.trim() : DEFAULT_IMAGE_FORM_PREFERENCES.providerInstanceId,
+        providerInstanceId:
+            typeof value.providerInstanceId === 'string'
+                ? value.providerInstanceId.trim()
+                : DEFAULT_IMAGE_FORM_PREFERENCES.providerInstanceId,
         model,
         n: intInRange(value.n, DEFAULT_IMAGE_FORM_PREFERENCES.n, 1, 10),
         size,
         scenarioSelectedSize: scenarioSelectedSizeValue(value.scenarioSelectedSize, model, size),
         customWidth: intInRange(value.customWidth, DEFAULT_IMAGE_FORM_PREFERENCES.customWidth, 16, 3840),
         customHeight: intInRange(value.customHeight, DEFAULT_IMAGE_FORM_PREFERENCES.customHeight, 16, 3840),
-        quality: oneOf(value.quality, QUALITY_VALUES, DEFAULT_IMAGE_FORM_PREFERENCES.quality),
+        quality: oneOf(value.quality, EXTENDED_IMAGE_QUALITY_VALUES, DEFAULT_IMAGE_FORM_PREFERENCES.quality),
+        complexity: oneOf(value.complexity, IMAGE_COMPLEXITY_VALUES, DEFAULT_IMAGE_FORM_PREFERENCES.complexity ?? 'high'),
         outputFormat: oneOf(value.outputFormat, OUTPUT_FORMAT_VALUES, DEFAULT_IMAGE_FORM_PREFERENCES.outputFormat),
         compression: intInRange(value.compression, DEFAULT_IMAGE_FORM_PREFERENCES.compression, 0, 100),
         background: oneOf(value.background, BACKGROUND_VALUES, DEFAULT_IMAGE_FORM_PREFERENCES.background),
         moderation: oneOf(value.moderation, MODERATION_VALUES, DEFAULT_IMAGE_FORM_PREFERENCES.moderation),
         brushSize: intInRange(value.brushSize, DEFAULT_IMAGE_FORM_PREFERENCES.brushSize, 5, 100),
-        enableStreaming: typeof value.enableStreaming === 'boolean' ? value.enableStreaming : DEFAULT_IMAGE_FORM_PREFERENCES.enableStreaming,
+        enableStreaming:
+            typeof value.enableStreaming === 'boolean'
+                ? value.enableStreaming
+                : DEFAULT_IMAGE_FORM_PREFERENCES.enableStreaming,
         partialImages: partialImagesValue(value.partialImages, DEFAULT_IMAGE_FORM_PREFERENCES.partialImages)
     };
 }

@@ -8,26 +8,25 @@ import { desktopProxyConfigFromAppConfig } from '@/lib/desktop-config';
 import { appendDesktopAppGuidance, isLikelyWebDirectAccessError } from '@/lib/desktop-guidance';
 import { invokeDesktopCommand, isTauriDesktop } from '@/lib/desktop-runtime';
 import {
-    buildAnthropicMessagesBody,
-    buildAnthropicMessagesUrl,
-    buildChatCompletionsUrl,
     buildPromptPolishMessages,
-    buildPromptPolishThinkingParams,
     DEFAULT_POLISHING_PRESET_ID,
-    extractAnthropicMessageText,
-    extractPromptPolishText,
     isAnthropicProviderProtocol,
+    isGeminiProviderProtocol,
     normalizePromptPolishPresetId,
     resolvePolishSystemPrompt,
     type PromptPolishResolveSystemPromptResult
 } from '@/lib/prompt-polish-core';
+import {
+    executeTextCompletionProtocol,
+    resolveTextExecutionProtocol,
+    type SerializedEndpointPayload
+} from '@/lib/protocols';
 import { resolvePromptPolishCatalogSelection } from '@/lib/provider-model-catalog';
 
 export type PolishPromptParams = {
     prompt: string;
     config?: AppConfig;
     clientDirectLinkPriority?: boolean;
-    passwordHash?: string | null;
     signal?: AbortSignal;
     systemPrompt?: string;
 };
@@ -74,14 +73,14 @@ function resolvePolishSystemPromptForConfig(
 ): PromptPolishResolveSystemPromptResult {
     return resolvePolishSystemPrompt({
         requestSystemPrompt,
-        presetId: cfg.polishingPresetId,
-        configCustomPrompt: cfg.polishingPrompt
+        presetId: cfg.promptPolish.presetId,
+        configCustomPrompt: cfg.promptPolish.systemPrompt
     });
 }
 
 function shouldDeferProxySystemPromptToServer(cfg: AppConfig, requestSystemPrompt?: string): boolean {
     if (requestSystemPrompt?.trim()) return false;
-    const presetId = normalizePromptPolishPresetId(cfg.polishingPresetId);
+    const presetId = normalizePromptPolishPresetId(cfg.promptPolish.presetId);
     return presetId === DEFAULT_POLISHING_PRESET_ID;
 }
 
@@ -91,18 +90,44 @@ function ensurePromptPolishSelection(selection: ReturnType<typeof resolvePromptP
     }
 }
 
+function buildPromptPolishEndpointPayload(
+    selection: ReturnType<typeof resolvePromptPolishCatalogSelection>
+): SerializedEndpointPayload {
+    const protocol = resolveTextExecutionProtocol({
+        provider: selection.endpoint?.provider,
+        protocol: selection.endpoint?.protocol
+    });
+    return {
+        ...(selection.endpoint?.id ? { id: selection.endpoint.id, endpointId: selection.endpoint.id } : {}),
+        ...(selection.endpoint?.source ? { source: selection.endpoint.source } : {}),
+        provider:
+            selection.endpoint?.provider ||
+            (protocol === 'anthropic-messages'
+                ? 'anthropic'
+                : protocol === 'gemini-generate-content'
+                  ? 'google-gemini'
+                  : 'openai-compatible'),
+        protocol,
+        ...(selection.apiBaseUrl ? { apiBaseUrl: selection.apiBaseUrl } : {}),
+        ...(selection.apiKey ? { apiKey: selection.apiKey } : {}),
+        ...(selection.modelId ? { rawModelId: selection.modelId } : {}),
+        capability: 'prompt.polish'
+    };
+}
+
 async function polishPromptViaDesktop(params: PolishPromptParams): Promise<PolishPromptResult> {
     const cfg = params.config ?? loadConfig();
     const selection = resolvePromptPolishCatalogSelection(cfg);
     ensurePromptPolishSelection(selection);
     const proxyConfig = desktopProxyConfigFromAppConfig(cfg);
     const resolved = resolvePolishSystemPromptForConfig(cfg, params.systemPrompt);
+    const endpoint = buildPromptPolishEndpointPayload(selection);
 
-    if (cfg.desktopDebugMode) {
+    if (cfg.runtime.desktopDebugMode) {
         console.info('[Desktop proxy debug] prompt polish request', {
             model: selection.modelId,
             providerEndpointId: selection.endpoint?.id,
-            protocol: selection.endpoint?.protocol,
+            protocol: endpoint.protocol,
             proxyMode: proxyConfig.mode,
             hasApiBaseUrl: Boolean(selection.apiBaseUrl),
             thinkingEnabled: selection.thinkingEnabled
@@ -112,10 +137,11 @@ async function polishPromptViaDesktop(params: PolishPromptParams): Promise<Polis
     const result = await invokeDesktopCommand<{ polishedPrompt: string }>('proxy_prompt_polish', {
         request: {
             prompt: params.prompt,
+            endpoint,
             apiKey: selection.apiKey || undefined,
             apiBaseUrl: selection.apiBaseUrl || undefined,
             modelId: selection.modelId || undefined,
-            protocol: selection.endpoint?.protocol,
+            protocol: endpoint.protocol,
             systemPrompt: shouldDeferProxySystemPromptToServer(cfg, params.systemPrompt)
                 ? undefined
                 : resolved.systemPrompt,
@@ -123,7 +149,7 @@ async function polishPromptViaDesktop(params: PolishPromptParams): Promise<Polis
             thinkingEffort: selection.thinkingEffort,
             thinkingEffortFormat: selection.thinkingEffortFormat,
             proxyConfig,
-            debugMode: cfg.desktopDebugMode
+            debugMode: cfg.runtime.desktopDebugMode
         }
     });
 
@@ -139,8 +165,8 @@ async function polishPromptViaProxy(params: PolishPromptParams): Promise<PolishP
     const selection = resolvePromptPolishCatalogSelection(cfg);
     ensurePromptPolishSelection(selection);
     const resolved = resolvePolishSystemPromptForConfig(cfg, params.systemPrompt);
+    const endpoint = buildPromptPolishEndpointPayload(selection);
     const headers: HeadersInit = { 'Content-Type': 'application/json' };
-    if (params.passwordHash) headers['x-app-password'] = params.passwordHash;
 
     const response = await fetch('/api/prompt-polish', {
         method: 'POST',
@@ -148,11 +174,9 @@ async function polishPromptViaProxy(params: PolishPromptParams): Promise<PolishP
         signal: params.signal,
         body: JSON.stringify({
             prompt: params.prompt,
-            passwordHash: params.passwordHash || undefined,
-            apiKey: selection.apiKey || undefined,
-            apiBaseUrl: selection.apiBaseUrl || undefined,
+            endpoint,
             modelId: selection.modelId || undefined,
-            protocol: selection.endpoint?.protocol,
+            protocol: endpoint.protocol,
             systemPrompt: shouldDeferProxySystemPromptToServer(cfg, params.systemPrompt)
                 ? undefined
                 : resolved.systemPrompt,
@@ -179,78 +203,35 @@ async function polishPromptDirect(params: PolishPromptParams): Promise<PolishPro
     const cfg = params.config ?? loadConfig();
     const selection = resolvePromptPolishCatalogSelection(cfg);
     ensurePromptPolishSelection(selection);
-    const apiKey = selection.apiKey;
-    const baseUrl = selection.apiBaseUrl;
-    const modelId = selection.modelId;
     const resolved = resolvePolishSystemPromptForConfig(cfg, params.systemPrompt);
-    const thinkingParams = buildPromptPolishThinkingParams({
-        enabled: selection.thinkingEnabled,
-        effort: selection.thinkingEffort,
-        effortFormat: selection.thinkingEffortFormat
+    const protocol = resolveTextExecutionProtocol({
+        provider: selection.endpoint?.provider,
+        protocol: selection.endpoint?.protocol
     });
 
-    if (isAnthropicProviderProtocol(selection.endpoint?.protocol)) {
-        const response = await fetch(buildAnthropicMessagesUrl(baseUrl), {
-            method: 'POST',
-            signal: params.signal,
-            headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': apiKey,
-                'anthropic-version': '2023-06-01'
+    const result = await executeTextCompletionProtocol(
+        {
+            target: {
+                protocol,
+                provider: selection.endpoint?.provider,
+                apiBaseUrl: selection.apiBaseUrl || '',
+                apiKey: selection.apiKey,
+                rawModelId: selection.modelId
             },
-            body: JSON.stringify(
-                buildAnthropicMessagesBody({
-                    prompt: params.prompt,
-                    systemPrompt: resolved.systemPrompt,
-                    model: modelId,
-                    temperature: 0.7,
-                    maxTokens: 1200,
-                    thinkingEnabled: selection.thinkingEnabled,
-                    thinkingEffort: selection.thinkingEffort
-                })
-            )
-        });
-
-        const data = await readApiResponseBody(response);
-        if (!response.ok) {
-            throw new Error(formatApiError(data, buildHttpErrorFallback('直连模式润色失败', response)));
-        }
-
-        const polishedPrompt = extractAnthropicMessageText(data);
-        if (!polishedPrompt) {
-            throw new Error('提示词润色失败：模型未返回有效内容。');
-        }
-
-        return { polishedPrompt };
-    }
-
-    const response = await fetch(buildChatCompletionsUrl(baseUrl), {
-        method: 'POST',
-        signal: params.signal,
-        headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-            model: modelId,
+            prompt: params.prompt,
+            systemPrompt: resolved.systemPrompt,
             messages: buildPromptPolishMessages(params.prompt, resolved.systemPrompt),
             temperature: 0.7,
-            max_tokens: 1200,
-            ...thinkingParams
-        })
-    });
+            maxTokens: 1200,
+            thinkingEnabled: selection.thinkingEnabled,
+            thinkingEffort: selection.thinkingEffort,
+            thinkingEffortFormat: selection.thinkingEffortFormat,
+            signal: params.signal
+        },
+        { dangerouslyAllowBrowser: true }
+    );
 
-    const data = await readApiResponseBody(response);
-    if (!response.ok) {
-        throw new Error(formatApiError(data, buildHttpErrorFallback('直连模式润色失败', response)));
-    }
-
-    const polishedPrompt = extractPromptPolishText(data);
-    if (!polishedPrompt) {
-        throw new Error('提示词润色失败：模型未返回有效内容。');
-    }
-
-    return { polishedPrompt };
+    return { polishedPrompt: result.text };
 }
 
 export async function polishPrompt(params: PolishPromptParams): Promise<PolishPromptResult> {
@@ -271,17 +252,17 @@ export async function polishPrompt(params: PolishPromptParams): Promise<PolishPr
         }
     }
 
+    const isAnthropic = isAnthropicProviderProtocol(selection.endpoint?.protocol);
+    const isGemini =
+        isGeminiProviderProtocol(selection.endpoint?.protocol) || selection.endpoint?.provider === 'google-gemini';
     const directLinkRestriction = getClientDirectLinkRestriction({
         enabled: params.clientDirectLinkPriority === true,
-        providers: isAnthropicProviderProtocol(selection.endpoint?.protocol) ? ['anthropic'] : ['openai'],
-        openaiApiBaseUrl: isAnthropicProviderProtocol(selection.endpoint?.protocol)
-            ? undefined
-            : selection.apiBaseUrl || cfg.openaiApiBaseUrl,
-        anthropicApiBaseUrl: isAnthropicProviderProtocol(selection.endpoint?.protocol)
-            ? selection.apiBaseUrl
-            : undefined
+        providers: isAnthropic ? ['anthropic'] : isGemini ? ['google'] : ['openai'],
+        openaiApiBaseUrl: !isAnthropic && !isGemini ? selection.apiBaseUrl : undefined,
+        anthropicApiBaseUrl: isAnthropic ? selection.apiBaseUrl : undefined,
+        geminiApiBaseUrl: isGemini ? selection.apiBaseUrl : undefined
     });
-    const connectionMode = directLinkRestriction ? 'direct' : cfg.connectionMode;
+    const connectionMode = directLinkRestriction ? 'direct' : cfg.runtime.connectionMode;
 
     try {
         return await (connectionMode === 'direct'

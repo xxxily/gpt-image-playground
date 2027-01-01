@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const originalEnv = {
     ACCOUNT_GATEWAY_SECRET: process.env.ACCOUNT_GATEWAY_SECRET,
     ADMIN_DATABASE_PATH: process.env.ADMIN_DATABASE_PATH,
-    APP_PASSWORD: process.env.APP_PASSWORD,
     MANAGED_TASK_CONFIG_SECRET: process.env.MANAGED_TASK_CONFIG_SECRET,
     MANAGED_TASK_EXECUTION_CREDENTIAL_SECRET: process.env.MANAGED_TASK_EXECUTION_CREDENTIAL_SECRET,
     NODE_ENV: process.env.NODE_ENV
@@ -273,8 +272,9 @@ describe('managed task execution facade', () => {
         expect(serializedLogs).not.toContain('draw an icon');
     });
 
-    it('audits result reads without storing manifest download URLs', async () => {
+    it('audits result reads without storing manifest download URLs and requires a signed accessToken (H4)', async () => {
         const { admin, execution, audit } = await loadModules();
+        const { signManagedTaskAccessToken } = await import('@/lib/server/managed-task-auth');
         const service = await admin.createManagedTaskServiceAdmin(
             { name: 'Task service', baseUrl: 'https://tasks.example.test', enabled: true },
             actor()
@@ -309,9 +309,34 @@ describe('managed task execution facade', () => {
                 })
             );
 
-        const result = await execution.importManagedTaskUserResult({
+        // Rejects missing or mismatched accessToken to prevent IDOR.
+        await expect(
+            execution.importManagedTaskUserResult({
+                taskServiceId: service.id,
+                managedTaskId: 'mgt_done'
+            })
+        ).rejects.toThrow(/Unauthorized/u);
+
+        const wrongToken = signManagedTaskAccessToken({
+            taskServiceId: service.id,
+            managedTaskId: 'mgt_other'
+        });
+        await expect(
+            execution.importManagedTaskUserResult({
+                taskServiceId: service.id,
+                managedTaskId: 'mgt_done',
+                accessToken: wrongToken
+            })
+        ).rejects.toThrow(/Unauthorized/u);
+
+        const validToken = signManagedTaskAccessToken({
             taskServiceId: service.id,
             managedTaskId: 'mgt_done'
+        });
+        const result = await execution.importManagedTaskUserResult({
+            taskServiceId: service.id,
+            managedTaskId: 'mgt_done',
+            accessToken: validToken
         });
         expect(result.images[0]?.filename).toBe('result.png');
 
@@ -322,16 +347,17 @@ describe('managed task execution facade', () => {
         expect(serializedLogs).not.toContain('/v1/assets/asset_1/download');
     });
 
-    it('requires the app password hash before querying or importing managed task results', async () => {
+    it('requires a valid HMAC access token (not legacy APP_PASSWORD) before querying or importing managed task results', async () => {
         const { execution } = await loadModules();
-        process.env.APP_PASSWORD = 'phase4-password';
 
-        await expect(execution.queryManagedTaskUserRequest({ tasks: [] })).rejects.toThrow(
-            'Unauthorized: Missing password hash.'
-        );
+        await expect(
+            execution.queryManagedTaskUserRequest({
+                tasks: [{ managedTaskId: 'mgt_1', taskServiceId: 'svc_1' }]
+            })
+        ).rejects.toThrow('Unauthorized: Invalid or missing managed task access token.');
         await expect(
             execution.importManagedTaskUserResult({ managedTaskId: 'mgt_1', taskServiceId: 'svc_1' })
-        ).rejects.toThrow('Unauthorized: Missing password hash.');
+        ).rejects.toThrow('Unauthorized: Invalid or missing managed task access token.');
     });
 
     it('submits account-managed tasks without exposing the vault API key', async () => {

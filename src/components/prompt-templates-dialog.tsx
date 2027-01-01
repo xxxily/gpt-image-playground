@@ -25,6 +25,7 @@ import {
     parsePromptTemplatesImport,
     saveUserPromptTemplates
 } from '@/lib/prompt-template-storage';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import { cn } from '@/lib/utils';
 import type { PromptTemplate, PromptTemplateCategory, PromptTemplateWithSource } from '@/types/prompt-template';
 import {
@@ -54,7 +55,7 @@ type PromptTemplatesDialogProps = {
 type PanelMode = 'browse' | 'edit' | 'manage';
 
 const ALL_CATEGORY_ID = 'all';
-const PINNED_CATEGORIES_STORAGE_KEY = 'gpt-image-playground-pinned-prompt-template-categories';
+const PINNED_CATEGORIES_STORAGE_KEY = STORAGE_KEYS.pinnedPromptTemplateCategories;
 const UNCATEGORIZED_CATEGORY_ID = 'custom';
 
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
@@ -118,7 +119,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
     const [panelMode, setPanelMode] = React.useState<PanelMode>('browse');
     const [searchQuery, setSearchQuery] = React.useState('');
     const [templateName, setTemplateName] = React.useState('');
-    const [templateCategory, setTemplateCategory] = React.useState(t('phase4b.myTemplates'));
+    const [templateCategory, setTemplateCategory] = React.useState(t('common.myTemplates'));
     const [templatePrompt, setTemplatePrompt] = React.useState(currentPrompt);
     const [editingTemplateId, setEditingTemplateId] = React.useState<string | null>(null);
     const [pinnedCategoryIds, setPinnedCategoryIds] = React.useState<string[]>([]);
@@ -127,68 +128,76 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
     const [mobileCategoriesOpen, setMobileCategoriesOpen] = React.useState(false);
     const [mobileDetailTemplate, setMobileDetailTemplate] = React.useState<PromptTemplateWithSource | null>(null);
 
-    React.useEffect(() => {
-        if (!open) return;
-
-        setUserTemplates(loadUserPromptTemplates());
-        setTemplatePrompt(currentPrompt);
-        setTemplateName('');
-        setTemplateCategory(t('phase4b.myTemplates'));
-        setEditingTemplateId(null);
-        setPanelMode('browse');
-        setSearchQuery('');
-        setPinnedCategoryIds(loadPinnedCategoryIds());
-        setStatus(null);
-        setMobileCategoriesOpen(false);
-        setMobileDetailTemplate(null);
-
-        let cancelled = false;
-        const applyDefaultTemplates = (data: { categories: PromptTemplateCategory[]; templates: PromptTemplate[] }) => {
-            if (cancelled) return;
-
-            const categories = Array.isArray(data.categories) ? data.categories : [];
-            const templates = Array.isArray(data.templates) ? data.templates : [];
-            const nextDefaultTemplates = templates.map((template) => ({ ...template, source: 'default' as const }));
-            setDefaultCategories(categories);
+    const applyDefaultTemplatesData = React.useCallback(
+        (data: { categories: PromptTemplateCategory[]; templates: PromptTemplate[] }) => {
+            const nextCategories = Array.isArray(data.categories) ? data.categories : [];
+            const nextTemplates = Array.isArray(data.templates) ? data.templates : [];
+            const nextDefaultTemplates = nextTemplates.map((template) => ({ ...template, source: 'default' as const }));
+            setDefaultCategories(nextCategories);
             setDefaultTemplates(nextDefaultTemplates);
             setActiveCategoryId(ALL_CATEGORY_ID);
             setSelectedTemplateKey(nextDefaultTemplates[0] ? getTemplateKey(nextDefaultTemplates[0]) : null);
-        };
+        },
+        []
+    );
 
-        if (isTauriDesktop()) {
-            applyDefaultTemplates({
-                categories: DEFAULT_PROMPT_TEMPLATE_CATEGORIES,
-                templates: DEFAULT_PROMPT_TEMPLATES
-            });
-            return () => {
-                cancelled = true;
-            };
-        }
+    const handleDialogOpenChange = React.useCallback(
+        (nextOpen: boolean) => {
+            setOpen(nextOpen);
+            if (!nextOpen) return;
 
+            setUserTemplates(loadUserPromptTemplates());
+            setTemplatePrompt(currentPrompt);
+            setTemplateName('');
+            setTemplateCategory(t('common.myTemplates'));
+            setEditingTemplateId(null);
+            setPanelMode('browse');
+            setSearchQuery('');
+            setPinnedCategoryIds(loadPinnedCategoryIds());
+            setStatus(null);
+            setMobileCategoriesOpen(false);
+            setMobileDetailTemplate(null);
+
+            if (isTauriDesktop()) {
+                applyDefaultTemplatesData({
+                    categories: DEFAULT_PROMPT_TEMPLATE_CATEGORIES,
+                    templates: DEFAULT_PROMPT_TEMPLATES
+                });
+            }
+        },
+        [applyDefaultTemplatesData, currentPrompt, t]
+    );
+
+    React.useEffect(() => {
+        if (!open || isTauriDesktop()) return;
+
+        let cancelled = false;
         fetch('/api/prompt-templates')
             .then((response) => {
                 if (!response.ok) {
-                    throw new Error(t('phase4b.defaultTemplatesLoadFailed', { status: response.status }));
+                    throw new Error(t('promptTemplates.defaultTemplatesLoadFailed', { status: response.status }));
                 }
                 return response.json() as Promise<{
                     categories: PromptTemplateCategory[];
                     templates: PromptTemplate[];
                 }>;
             })
-            .then(applyDefaultTemplates)
+            .then((data) => {
+                if (!cancelled) applyDefaultTemplatesData(data);
+            })
             .catch((error) => {
                 if (cancelled) return;
                 console.warn('Failed to fetch default prompt templates:', error);
                 setDefaultCategories([]);
                 setDefaultTemplates([]);
                 setActiveCategoryId(ALL_CATEGORY_ID);
-                setStatus(t('phase4b.defaultTemplatesUnavailable'));
+                setStatus(t('promptTemplates.defaultTemplatesUnavailable'));
             });
 
         return () => {
             cancelled = true;
         };
-    }, [open, currentPrompt, t]);
+    }, [applyDefaultTemplatesData, open, t]);
 
     const allTemplates = React.useMemo(
         () => [...defaultTemplates, ...userTemplates],
@@ -199,21 +208,33 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
         const dynamicCategories = userTemplates.map((template) => ({
             id: template.categoryId,
             name: template.categoryId,
-            description: t('phase4b.userCustomCategory')
+            description: t('promptTemplates.userCustomCategory')
         }));
         return uniqueById([
             ...defaultCategories,
             {
                 id: UNCATEGORIZED_CATEGORY_ID,
-                name: t('phase4b.myTemplates'),
-                description: t('phase4b.personalTemplatesDescription')
+                name: t('common.myTemplates'),
+                description: t('promptTemplates.personalTemplatesDescription')
             },
             ...dynamicCategories
         ]);
     }, [defaultCategories, userTemplates, t]);
 
+    const effectivePinnedCategoryIds = React.useMemo(() => {
+        if (defaultCategories.length === 0 || pinnedCategoryIds.length === 0) return pinnedCategoryIds;
+        const validCategoryIds = new Set(categories.map((category) => category.id));
+        return pinnedCategoryIds.filter((id) => validCategoryIds.has(id));
+    }, [categories, defaultCategories.length, pinnedCategoryIds]);
+
+    React.useEffect(() => {
+        if (!open || defaultCategories.length === 0) return;
+        if (effectivePinnedCategoryIds.length === pinnedCategoryIds.length) return;
+        savePinnedCategoryIds(effectivePinnedCategoryIds);
+    }, [defaultCategories.length, effectivePinnedCategoryIds, open, pinnedCategoryIds.length]);
+
     const categoriesWithCounts = React.useMemo(() => {
-        const pinnedIndex = new Map(pinnedCategoryIds.map((id, index) => [id, index]));
+        const pinnedIndex = new Map(effectivePinnedCategoryIds.map((id, index) => [id, index]));
         const countedCategories = categories.map((category, index) => ({
             ...category,
             count: allTemplates.filter((template) => template.categoryId === category.id).length,
@@ -230,31 +251,20 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
         return [
             {
                 id: ALL_CATEGORY_ID,
-                name: t('phase4b.allTemplates'),
-                description: t('phase4b.searchAcrossCategoriesDescription'),
+                name: t('promptTemplates.allTemplates'),
+                description: t('promptTemplates.searchAcrossCategoriesDescription'),
                 count: allTemplates.length,
                 pinned: false
             },
             ...sortedCategories
         ];
-    }, [allTemplates, categories, pinnedCategoryIds, t]);
+    }, [allTemplates, categories, effectivePinnedCategoryIds, t]);
 
     const categoryNameById = React.useMemo(() => {
         const map = new Map<string, string>();
         categories.forEach((category) => map.set(category.id, category.name));
         return map;
     }, [categories]);
-
-    React.useEffect(() => {
-        if (!open || defaultCategories.length === 0 || pinnedCategoryIds.length === 0) return;
-
-        const validCategoryIds = new Set(categories.map((category) => category.id));
-        const nextPinnedCategoryIds = pinnedCategoryIds.filter((id) => validCategoryIds.has(id));
-        if (nextPinnedCategoryIds.length === pinnedCategoryIds.length) return;
-
-        setPinnedCategoryIds(nextPinnedCategoryIds);
-        savePinnedCategoryIds(nextPinnedCategoryIds);
-    }, [categories, defaultCategories.length, open, pinnedCategoryIds]);
 
     const searchTerm = normalizeSearch(searchQuery);
     const visibleTemplates = React.useMemo(() => {
@@ -279,20 +289,6 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
         );
     }, [selectedTemplateKey, visibleTemplates]);
 
-    React.useEffect(() => {
-        if (visibleTemplates.length === 0) {
-            setSelectedTemplateKey(null);
-            return;
-        }
-
-        if (
-            !selectedTemplateKey ||
-            !visibleTemplates.some((template) => getTemplateKey(template) === selectedTemplateKey)
-        ) {
-            setSelectedTemplateKey(getTemplateKey(visibleTemplates[0]));
-        }
-    }, [selectedTemplateKey, visibleTemplates]);
-
     const resetEditor = React.useCallback(
         (categoryId?: string) => {
             setEditingTemplateId(null);
@@ -300,7 +296,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
             setTemplateCategory(
                 categoryId && categoryId !== ALL_CATEGORY_ID
                     ? categoryNameById.get(categoryId) || categoryId
-                    : t('phase4b.myTemplates')
+                    : t('common.myTemplates')
             );
             setTemplatePrompt(currentPrompt);
         },
@@ -322,12 +318,12 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
             setTemplateName(
                 template.source === 'user'
                     ? template.name
-                    : t('phase4b.customTemplateCopyName', { name: template.name })
+                    : t('promptTemplates.customTemplateCopyName', { name: template.name })
             );
             setTemplateCategory(categoryNameById.get(template.categoryId) || template.categoryId);
             setTemplatePrompt(template.prompt);
             setPanelMode('edit');
-            setStatus(template.source === 'default' ? t('phase4b.defaultTemplateCopiedNotice') : null);
+            setStatus(template.source === 'default' ? t('promptTemplates.defaultTemplateCopiedNotice') : null);
         },
         [categoryNameById, t]
     );
@@ -343,8 +339,8 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
             savePinnedCategoryIds(nextPinnedCategoryIds);
             setStatus(
                 nextPinnedCategoryIds.includes(categoryId)
-                    ? t('phase4b.categoryPinned')
-                    : t('phase4b.categoryUnpinned')
+                    ? t('promptTemplates.categoryPinned')
+                    : t('promptTemplates.categoryUnpinned')
             );
         },
         [pinnedCategoryIds, t]
@@ -371,7 +367,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
         const prompt = templatePrompt.trim();
 
         if (!name || !prompt) {
-            setStatus(t('phase4b.templateNameAndPromptRequired'));
+            setStatus(t('promptTemplates.templateNameAndPromptRequired'));
             return;
         }
 
@@ -383,7 +379,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
             saveUserPromptTemplates(nextTemplates);
             setActiveCategoryId(category);
             setSelectedTemplateKey(`user:${editingTemplateId}`);
-            setStatus(t('phase4b.localTemplateUpdated'));
+            setStatus(t('promptTemplates.localTemplateUpdated'));
             setPanelMode('browse');
             return;
         }
@@ -404,7 +400,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
         setTemplateCategory(matchingCategory?.name || category);
         setEditingTemplateId(null);
         setPanelMode('browse');
-        setStatus(t('phase4b.savedToCurrentBrowser'));
+        setStatus(t('promptTemplates.savedToCurrentBrowser'));
     }, [categories, editingTemplateId, templateCategory, templateName, templatePrompt, userTemplates, t]);
 
     const handleDeleteTemplate = React.useCallback(
@@ -420,7 +416,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                 resetEditor(deletedTemplate?.categoryId);
                 setPanelMode('browse');
             }
-            setStatus(t('phase4b.localTemplateDeleted'));
+            setStatus(t('promptTemplates.localTemplateDeleted'));
         },
         [editingTemplateId, resetEditor, selectedTemplateKey, userTemplates, t]
     );
@@ -434,7 +430,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
         anchor.download = `gpt-image-prompt-templates-${new Date().toISOString().slice(0, 10)}.json`;
         anchor.click();
         URL.revokeObjectURL(url);
-        setStatus(t('phase4b.localTemplatesExported'));
+        setStatus(t('promptTemplates.localTemplatesExported'));
     }, [userTemplates, t]);
 
     const handleImportFile = React.useCallback(
@@ -455,12 +451,12 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                     setUserTemplates(merged);
                     saveUserPromptTemplates(merged);
                     setPanelMode('browse');
-                    setStatus(t('phase4b.importedTemplateCount', { count: imported.length }));
+                    setStatus(t('promptTemplates.importedTemplateCount', { count: imported.length }));
                 } catch (error) {
-                    setStatus(error instanceof Error ? error.message : t('phase4b.importFailedCheckJson'));
+                    setStatus(error instanceof Error ? error.message : t('promptTemplates.importFailedCheckJson'));
                 }
             };
-            reader.onerror = () => setStatus(t('phase4b.importFileReadFailed'));
+            reader.onerror = () => setStatus(t('promptTemplates.importFileReadFailed'));
             reader.readAsText(file);
         },
         [userTemplates, t]
@@ -468,10 +464,10 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
 
     const localCategoryCount = new Set(userTemplates.map((template) => template.categoryId)).size;
     const currentCategoryName =
-        categoriesWithCounts.find((category) => category.id === activeCategoryId)?.name || t('phase4b.allTemplates');
+        categoriesWithCounts.find((category) => category.id === activeCategoryId)?.name || t('promptTemplates.allTemplates');
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={handleDialogOpenChange}>
             <DialogTrigger asChild>
                 <Button
                     type='button'
@@ -482,10 +478,10 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                         triggerClassName
                     )}
                     aria-label={t('promptTemplates.openAria')}
-                    title={t('phase4b.promptTemplates')}>
+                    title={t('promptTemplates.promptTemplates')}>
                     <NotebookText className='h-3 w-3 sm:mr-1.5' aria-hidden='true' />
                     <span className='sr-only sm:not-sr-only sm:inline'>
-                        <LocalizedMessage id='phase4b.promptTemplates' />
+                        <LocalizedMessage id='promptTemplates.promptTemplates' />
                     </span>
                 </Button>
             </DialogTrigger>
@@ -496,7 +492,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                             <span className='rounded-xl border border-violet-400/20 bg-violet-500/10 p-1.5 text-violet-600 dark:text-violet-200'>
                                 <Layers3 className='h-4 w-4 sm:h-5 sm:w-5' />
                             </span>
-                            <LocalizedMessage id='phase4b.promptTemplateLibrary' />
+                            <LocalizedMessage id='promptTemplates.promptTemplateLibrary' />
                         </DialogTitle>
                     </DialogHeader>
                 </div>
@@ -577,7 +573,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                 size='icon'
                                 onClick={() => handleStartAdd(activeCategoryId)}
                                 className='text-on-panel-muted hover:bg-accent hover:text-foreground h-10 w-10 sm:h-8 sm:w-8'
-                                aria-label={t('phase4b.addTemplate')}>
+                                aria-label={t('promptTemplates.addTemplate')}>
                                 <Plus className='h-4 w-4' />
                             </Button>
                         </div>
@@ -625,13 +621,13 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                 className={`-my-1 h-8 w-8 shrink-0 rounded-md transition-opacity sm:h-7 sm:w-7 ${pinVisibilityClass} ${category.pinned ? 'text-amber-600 hover:bg-amber-500/12 hover:text-amber-700 dark:text-amber-200 dark:hover:bg-amber-400/10 dark:hover:text-amber-100' : 'hover:bg-accent dark:text-on-panel-faint dark:hover:text-foreground text-slate-500 hover:text-slate-700'}`}
                                                 aria-label={
                                                     category.pinned
-                                                        ? t('phase4b.unpinCategoryAria', { category: category.name })
-                                                        : t('phase4b.pinCategoryAria', { category: category.name })
+                                                        ? t('promptTemplates.unpinCategoryAria', { category: category.name })
+                                                        : t('promptTemplates.pinCategoryAria', { category: category.name })
                                                 }
                                                 title={
                                                     category.pinned
-                                                        ? t('phase4b.unpinCategory')
-                                                        : t('phase4b.pinCategory')
+                                                        ? t('promptTemplates.unpinCategory')
+                                                        : t('promptTemplates.pinCategory')
                                                 }>
                                                 <Pin className='h-3.5 w-3.5' />
                                             </Button>
@@ -652,16 +648,16 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                     variant={panelMode === 'browse' ? 'default' : 'outline'}
                                     onClick={() => setPanelMode('browse')}
                                     className={`min-h-[44px] sm:min-h-0 ${panelMode === 'browse' ? 'bg-foreground text-background hover:bg-foreground/90' : 'border-panel-divider text-on-panel-muted hover:bg-accent hover:text-foreground'}`}>
-                                    <LocalizedMessage id='phase4b.browseTemplates' />
+                                    <LocalizedMessage id='promptTemplates.browseTemplates' />
                                 </Button>
                                 <Button
                                     type='button'
                                     size='sm'
                                     variant={panelMode === 'edit' ? 'default' : 'outline'}
                                     onClick={() => handleStartAdd(activeCategoryId)}
-                                    className={`min-h-[44px] sm:min-h-0 ${panelMode === 'edit' ? 'bg-violet-600 text-white hover:bg-violet-500' : 'border-panel-divider text-on-panel-muted hover:bg-accent hover:text-foreground'}`}>
+                                    className={`min-h-[44px] sm:min-h-0 ${panelMode === 'edit' ? 'bg-violet-600 text-violet-50 hover:bg-violet-500' : 'border-panel-divider text-on-panel-muted hover:bg-accent hover:text-foreground'}`}>
                                     <FolderPlus className='mr-1.5 h-4 w-4' />
-                                    <LocalizedMessage id='phase4b.addTemplate' />
+                                    <LocalizedMessage id='promptTemplates.addTemplate' />
                                 </Button>
                                 <Button
                                     type='button'
@@ -669,7 +665,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                     variant={panelMode === 'manage' ? 'default' : 'outline'}
                                     onClick={() => setPanelMode('manage')}
                                     className={`min-h-[44px] sm:min-h-0 ${panelMode === 'manage' ? 'bg-foreground text-background hover:bg-foreground/90' : 'border-panel-divider text-on-panel-muted hover:bg-accent hover:text-foreground'}`}>
-                                    <LocalizedMessage id='phase4b.manageLocal' />
+                                    <LocalizedMessage id='promptTemplates.manageLocal' />
                                 </Button>
                             </div>
                         </div>
@@ -682,15 +678,15 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                             <div className='border-panel-divider bg-panel-soft flex h-full min-h-[280px] flex-col items-center justify-center rounded-xl border border-dashed p-4 text-center'>
                                                 <Sparkles className='text-on-panel-faint mb-2 h-7 w-7' />
                                                 <p className='text-on-panel-muted text-sm font-medium'>
-                                                    <LocalizedMessage id='phase4b.noMatchingTemplates' />
+                                                    <LocalizedMessage id='promptTemplates.noMatchingTemplates' />
                                                 </p>
                                                 <Button
                                                     type='button'
                                                     size='sm'
                                                     onClick={() => handleStartAdd(activeCategoryId)}
-                                                    className='mt-3 min-h-[44px] bg-violet-600 text-white hover:bg-violet-500 sm:min-h-0'>
+                                                    className='mt-3 min-h-[44px] bg-violet-600 text-violet-50 hover:bg-violet-500 sm:min-h-0'>
                                                     <Plus className='mr-1.5 h-4 w-4' />
-                                                    <LocalizedMessage id='phase4b.addTemplate' />
+                                                    <LocalizedMessage id='promptTemplates.addTemplate' />
                                                 </Button>
                                             </div>
                                         ) : (
@@ -725,8 +721,8 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                                 <span
                                                                     className={`rounded-full px-1.5 py-0.5 text-[10px] ${template.source === 'default' ? 'bg-violet-500/15 text-violet-700 dark:text-violet-200' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'}`}>
                                                                     {template.source === 'default'
-                                                                        ? t('phase4b.preset')
-                                                                        : t('phase4b.local')}
+                                                                        ? t('promptTemplates.preset')
+                                                                        : t('promptTemplates.local')}
                                                                 </span>
                                                             </div>
                                                             {template.description && (
@@ -757,8 +753,8 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                             <span
                                                                 className={`rounded-full px-2.5 py-1 text-xs ${selectedTemplate.source === 'default' ? 'bg-violet-500/15 text-violet-700 dark:text-violet-200' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'}`}>
                                                                 {selectedTemplate.source === 'default'
-                                                                    ? t('phase4b.preset')
-                                                                    : t('phase4b.local')}
+                                                                    ? t('promptTemplates.preset')
+                                                                    : t('promptTemplates.local')}
                                                             </span>
                                                             <span className='bg-panel-subtle text-on-panel-faint rounded-full px-2.5 py-1 text-xs'>
                                                                 <span data-i18n-skip='true'>
@@ -790,7 +786,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                         }}
                                                         className='bg-foreground text-background hover:bg-foreground/90'>
                                                         <Sparkles className='mr-1.5 h-4 w-4' />
-                                                        <LocalizedMessage id='phase4b.useTemplate' />
+                                                        <LocalizedMessage id='promptTemplates.useTemplate' />
                                                     </Button>
                                                 </div>
 
@@ -817,8 +813,8 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                             <Copy className='mr-1.5 h-4 w-4' />
                                                         )}
                                                         {selectedTemplate.source === 'user'
-                                                            ? t('phase4b.editTemplate')
-                                                            : t('phase4b.copyAsLocalTemplate')}
+                                                            ? t('promptTemplates.editTemplate')
+                                                            : t('promptTemplates.copyAsLocalTemplate')}
                                                     </Button>
                                                     {selectedTemplate.source === 'user' && (
                                                         <Button
@@ -834,7 +830,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                             </div>
                                         ) : (
                                             <div className='border-panel-divider text-on-panel-faint flex h-full min-h-[280px] items-center justify-center rounded-2xl border border-dashed text-sm'>
-                                                <LocalizedMessage id='phase4b.selectATemplateToViewDetails' />
+                                                <LocalizedMessage id='promptTemplates.selectATemplateToViewDetails' />
                                             </div>
                                         )}
                                     </div>
@@ -846,10 +842,10 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                     <div className='mb-4 flex flex-wrap items-center justify-between gap-3'>
                                         <div>
                                             <p className='text-xs font-medium tracking-[0.22em] text-violet-200/70 uppercase'>
-                                                <LocalizedMessage id='phase4b.localTemplates' />
+                                                <LocalizedMessage id='promptTemplates.localTemplates' />
                                             </p>
                                             <h3 className='text-foreground mt-0.5 text-lg font-semibold sm:text-xl'>
-                                                {editingTemplateId ? t('phase4b.editTemplate') : t('phase4b.addTemplate')}
+                                                {editingTemplateId ? t('promptTemplates.editTemplate') : t('promptTemplates.addTemplate')}
                                             </h3>
                                         </div>
                                         <Button
@@ -857,14 +853,14 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                             variant='outline'
                                             onClick={() => setPanelMode('browse')}
                                             className='border-panel-divider text-on-panel-muted hover:bg-accent hover:text-foreground'>
-                                            <LocalizedMessage id='phase4b.backToBrowse' />
+                                            <LocalizedMessage id='promptTemplates.backToBrowse' />
                                         </Button>
                                     </div>
 
                                     <div className='grid gap-3 sm:gap-4 md:grid-cols-2'>
                                         <div className='space-y-1.5'>
                                             <Label htmlFor='template-name' className='text-foreground'>
-                                                <LocalizedMessage id='phase4b.templateName' />
+                                                <LocalizedMessage id='promptTemplates.templateName' />
                                             </Label>
                                             <Input
                                                 id='template-name'
@@ -898,7 +894,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
 
                                     <div className='mt-3 space-y-1.5'>
                                         <Label htmlFor='template-prompt' className='text-foreground'>
-                                            <LocalizedMessage id='phase4b.templatePrompt' />
+                                            <LocalizedMessage id='promptTemplates.templatePrompt' />
                                         </Label>
                                         <MemoTextarea
                                             id='template-prompt'
@@ -915,14 +911,14 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                             variant='outline'
                                             onClick={() => resetEditor(activeCategoryId)}
                                             className='border-panel-divider text-on-panel-muted hover:bg-accent hover:text-foreground'>
-                                            <LocalizedMessage id='phase4b.clearAndRefill' />
+                                            <LocalizedMessage id='promptTemplates.clearAndRefill' />
                                         </Button>
                                         <Button
                                             type='button'
                                             onClick={handleSaveTemplate}
-                                            className='bg-violet-600 text-white hover:bg-violet-500'>
+                                            className='bg-violet-600 text-violet-50 hover:bg-violet-500'>
                                             <Plus className='mr-1.5 h-4 w-4' />
-                                            {editingTemplateId ? t('phase4b.saveChanges') : t('phase4b.saveAsLocalTemplate')}
+                                            {editingTemplateId ? t('promptTemplates.saveChanges') : t('promptTemplates.saveAsLocalTemplate')}
                                         </Button>
                                     </div>
                                 </div>
@@ -932,10 +928,10 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                 <div className='grid gap-3 xl:grid-cols-[0.9fr_1.1fr]'>
                                     <div className='border-panel-divider bg-panel-ghost rounded-2xl border p-3 sm:p-4'>
                                         <p className='text-on-panel-faint text-xs font-medium tracking-[0.22em] uppercase'>
-                                            <LocalizedMessage id='phase4b.migrationAndBackup' />
+                                            <LocalizedMessage id='promptTemplates.migrationAndBackup' />
                                         </p>
                                         <h3 className='text-foreground mt-1 text-lg font-semibold'>
-                                            <LocalizedMessage id='phase4b.manageLocalTemplates' />
+                                            <LocalizedMessage id='promptTemplates.manageLocalTemplates' />
                                         </h3>
                                         <div className='mt-3 grid grid-cols-2 gap-2'>
                                             <Button
@@ -985,7 +981,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                     {defaultTemplates.length}
                                                 </p>
                                                 <p className='text-on-panel-faint mt-0.5 text-xs'>
-                                                    <LocalizedMessage id='phase4b.preset' />
+                                                    <LocalizedMessage id='promptTemplates.preset' />
                                                 </p>
                                             </div>
                                         </div>
@@ -994,20 +990,20 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                     <div className='border-panel-divider bg-panel-ghost rounded-2xl border p-3 sm:p-4'>
                                         <div className='mb-2 flex items-center justify-between gap-3'>
                                             <p className='text-foreground font-medium'>
-                                                <LocalizedMessage id='phase4b.localTemplateList' />
+                                                <LocalizedMessage id='promptTemplates.localTemplateList' />
                                             </p>
                                             <Button
                                                 type='button'
                                                 size='sm'
                                                 onClick={() => handleStartAdd(activeCategoryId)}
-                                                className='min-h-[44px] bg-violet-600 text-white hover:bg-violet-500 sm:min-h-0'>
+                                                className='min-h-[44px] bg-violet-600 text-violet-50 hover:bg-violet-500 sm:min-h-0'>
                                                 <Plus className='mr-1.5 h-4 w-4' />
-                                                <LocalizedMessage id='phase4b.add' />
+                                                <LocalizedMessage id='common.add' />
                                             </Button>
                                         </div>
                                         {userTemplates.length === 0 ? (
                                             <div className='border-panel-divider bg-panel-soft text-on-panel-faint rounded-xl border border-dashed p-4 text-center text-sm'>
-                                                <LocalizedMessage id='phase4b.noLocalTemplatesYet' />
+                                                <LocalizedMessage id='promptTemplates.noLocalTemplatesYet' />
                                             </div>
                                         ) : (
                                             <div className='max-h-[380px] space-y-1.5 overflow-y-auto pr-1'>
@@ -1036,7 +1032,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                                     size='icon'
                                                                     onClick={() => handleStartEdit(template)}
                                                                     className='text-on-panel-muted hover:bg-accent hover:text-foreground h-7 w-7'
-                                                                    aria-label={t('phase4b.editTemplateAria', {
+                                                                    aria-label={t('promptTemplates.editTemplateAria', {
                                                                         name: template.name
                                                                     })}>
                                                                     <Edit3 className='h-3.5 w-3.5' />
@@ -1047,7 +1043,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                                                     size='icon'
                                                                     onClick={() => handleDeleteTemplate(template.id)}
                                                                     className='text-on-panel-faint h-7 w-7 hover:bg-red-500/10 hover:text-red-200'
-                                                                    aria-label={t('phase4b.deleteTemplateAria', {
+                                                                    aria-label={t('promptTemplates.deleteTemplateAria', {
                                                                         name: template.name
                                                                     })}>
                                                                     <Trash2 className='h-3.5 w-3.5' />
@@ -1083,8 +1079,8 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                         <span
                                             className={`rounded-full px-2.5 py-1 text-xs ${mobileDetailTemplate.source === 'default' ? 'bg-violet-500/15 text-violet-700 dark:text-violet-200' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-200'}`}>
                                             {mobileDetailTemplate.source === 'default'
-                                                ? t('phase4b.preset')
-                                                : t('phase4b.local')}
+                                                ? t('promptTemplates.preset')
+                                                : t('promptTemplates.local')}
                                         </span>
                                         <span className='bg-panel-subtle text-on-panel-faint rounded-full px-2.5 py-1 text-xs'>
                                             <span data-i18n-skip='true'>
@@ -1106,7 +1102,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                         </DialogDescription>
                                     ) : (
                                         <DialogDescription className='sr-only'>
-                                            <LocalizedMessage id='phase4b.viewPromptTemplateDetailsAndChooseWhetherTo' />
+                                            <LocalizedMessage id='promptTemplates.viewPromptTemplateDetailsAndChooseWhetherTo' />
                                         </DialogDescription>
                                     )}
                                 </DialogHeader>
@@ -1131,7 +1127,7 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                         }}
                                         className='bg-foreground text-background hover:bg-foreground/90 min-h-[44px]'>
                                         <Sparkles className='mr-1.5 h-4 w-4' />
-                                        <LocalizedMessage id='phase4b.useTemplate' />
+                                        <LocalizedMessage id='promptTemplates.useTemplate' />
                                     </Button>
                                     <Button
                                         type='button'
@@ -1148,8 +1144,8 @@ function PromptTemplatesDialogBase({ currentPrompt, onApplyTemplate, triggerClas
                                             <Copy className='mr-1.5 h-4 w-4' />
                                         )}
                                         {mobileDetailTemplate.source === 'user'
-                                            ? t('phase4b.editTemplate')
-                                            : t('phase4b.copyAsLocalTemplate')}
+                                            ? t('promptTemplates.editTemplate')
+                                            : t('promptTemplates.copyAsLocalTemplate')}
                                     </Button>
                                     {mobileDetailTemplate.source === 'user' && (
                                         <Button

@@ -59,7 +59,7 @@ function releaseUrlForVersion(version: string): string {
 }
 
 function formatError(error: unknown, t: (key: string, params?: Record<string, string | number>) => string): string {
-    return error instanceof Error ? error.message : t('phase4b.networkOperationFailed');
+    return error instanceof Error ? error.message : t('about.networkOperationFailed');
 }
 
 async function fetchLatestGitHubRelease(
@@ -68,14 +68,14 @@ async function fetchLatestGitHubRelease(
     const response = await fetch(GITHUB_RELEASES_API_URL, { signal: AbortSignal.timeout(10_000) });
 
     if (!response.ok) {
-        throw new Error(t('phase4b.githubApiReturnedStatus', { status: response.status }));
+        throw new Error(t('about.githubApiReturnedStatus', { status: response.status }));
     }
 
     const data = await response.json();
     const tag = data.tag_name;
 
     if (typeof tag !== 'string') {
-        throw new Error(t('phase4b.releaseTagNotFound'));
+        throw new Error(t('about.releaseTagNotFound'));
     }
 
     const cleanedTag = tag.replace(/^v/, '');
@@ -95,7 +95,7 @@ function nextInstallProgress(
         progress.total = event.data.contentLength ?? 0;
 
         return {
-            message: progress.total > 0 ? t('phase4b.downloadingUpdate') : t('phase4b.startingUpdateDownload'),
+            message: progress.total > 0 ? t('about.downloadingUpdate') : t('about.startingUpdateDownload'),
             percent: progress.total > 0 ? 0 : null
         };
     }
@@ -104,13 +104,13 @@ function nextInstallProgress(
         progress.downloaded += event.data.chunkLength;
 
         return {
-            message: t('phase4b.downloadingUpdate'),
+            message: t('about.downloadingUpdate'),
             percent: progress.total > 0 ? Math.min(99, Math.round((progress.downloaded / progress.total) * 100)) : null
         };
     }
 
     return {
-        message: t('phase4b.downloadCompleteInstallingUpdate'),
+        message: t('about.downloadCompleteInstallingUpdate'),
         percent: 100
     };
 }
@@ -163,7 +163,7 @@ export function AboutDialog() {
 
             if (isNewerVersion(appInfo.version, release.version)) {
                 if (desktopUpdateError) {
-                    setUpdateError(t('phase4b.autoInstallUnavailable', { error: formatError(desktopUpdateError, t) }));
+                    setUpdateError(t('about.autoInstallUnavailable', { error: formatError(desktopUpdateError, t) }));
                 }
                 setUpdateStatus('available');
             } else {
@@ -173,7 +173,7 @@ export function AboutDialog() {
             console.error('Check update failed:', e);
             setUpdateError(
                 desktopUpdateError
-                    ? t('phase4b.autoAndGithubUpdateChecksFailed', {
+                    ? t('about.autoAndGithubUpdateChecksFailed', {
                           autoError: formatError(desktopUpdateError, t),
                           githubError: formatError(e, t)
                       })
@@ -189,21 +189,21 @@ export function AboutDialog() {
         const progress = { downloaded: 0, total: 0 };
         setUpdateStatus('installing');
         setUpdateError(null);
-        setInstallProgress({ message: t('phase4b.preparingUpdateDownload'), percent: null });
+        setInstallProgress({ message: t('about.preparingUpdateDownload'), percent: null });
 
         try {
             await installDesktopUpdate(desktopUpdate, (event) => {
                 setInstallProgress(nextInstallProgress(event, progress, t));
             });
 
-            setInstallProgress({ message: t('phase4b.installCompleteRestartingApp'), percent: 100 });
+            setInstallProgress({ message: t('about.installCompleteRestartingApp'), percent: 100 });
             setUpdateStatus('installed');
 
             try {
                 await relaunchDesktopApp();
             } catch (error) {
                 console.error('Relaunch after update failed:', error);
-                setUpdateError(t('phase4b.updateInstalledRestartManually', { error: formatError(error, t) }));
+                setUpdateError(t('about.updateInstalledRestartManually', { error: formatError(error, t) }));
             }
         } catch (error) {
             console.error('Install update failed:', error);
@@ -233,7 +233,7 @@ export function AboutDialog() {
                         <span className='rounded-xl border border-violet-400/20 bg-violet-500/10 p-2 text-violet-600 dark:text-violet-200'>
                             <Info className='h-5 w-5' />
                         </span>
-                        <LocalizedMessage id='phase4b.about' />
+                        <LocalizedMessage id='about.about' />
                     </DialogTitle>
                 </DialogHeader>
 
@@ -288,7 +288,7 @@ export function AboutDialog() {
                                 disabled={isChecking || isInstalling}
                                 className='gap-1.5 rounded-xl'>
                                 <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
-                                {isChecking ? t('phase4b.checking') : t('phase4b.checkForUpdates')}
+                                {isChecking ? t('about.checking') : t('about.checkForUpdates')}
                             </Button>
 
                             {updateStatus === 'available' && desktopUpdate && (
@@ -299,7 +299,7 @@ export function AboutDialog() {
                                     disabled={isInstalling}
                                     className='gap-1.5 rounded-xl'>
                                     <Download className='h-3.5 w-3.5' />
-                                    <LocalizedMessage id='phase4b.installNewVersion' />
+                                    <LocalizedMessage id='about.installNewVersion' />
                                 </Button>
                             )}
                         </div>
@@ -307,17 +307,17 @@ export function AboutDialog() {
                         <div className='mt-3 text-xs leading-5' aria-live='polite'>
                             {updateStatus === 'up-to-date' && (
                                 <p className='font-medium text-emerald-600 dark:text-emerald-400'>
-                                    <LocalizedMessage id='phase4b.youAreOnTheLatestVersion' />
+                                    <LocalizedMessage id='about.youAreOnTheLatestVersion' />
                                 </p>
                             )}
 
                             {updateStatus === 'available' && latestVersion && desktopUpdate && (
                                 <div className='space-y-1'>
                                     <p className='font-medium text-violet-600 dark:text-violet-300'>
-                                        <LocalizedMessage id='phase4b.newVersionV' />
-                                        {latestVersion} <LocalizedMessage id='phase4b.isAvailableCurrentV' />
+                                        <LocalizedMessage id='about.newVersionV' />
+                                        {latestVersion} <LocalizedMessage id='about.isAvailableCurrentV' />
                                         {appInfo.version}
-                                        <LocalizedMessage id='phase4b.andItCanBeDownloadedAndInstalledDirectly' />
+                                        <LocalizedMessage id='about.andItCanBeDownloadedAndInstalledDirectly' />
                                     </p>
                                     {updateError && (
                                         <p
@@ -335,10 +335,10 @@ export function AboutDialog() {
                                     <ExternalLink
                                         href={releaseUrl}
                                         className='text-violet-600 underline underline-offset-2 hover:text-violet-500 dark:text-violet-300'>
-                                        <LocalizedMessage id='phase4b.newVersionV' />
-                                        {latestVersion} <LocalizedMessage id='phase4b.isAvailableCurrentV' />
+                                        <LocalizedMessage id='about.newVersionV' />
+                                        {latestVersion} <LocalizedMessage id='about.isAvailableCurrentV' />
                                         {appInfo.version}
-                                        <LocalizedMessage id='phase4b.clickToOpenTheReleasePage' />
+                                        <LocalizedMessage id='about.clickToOpenTheReleasePage' />
                                     </ExternalLink>
                                     {updateError && <p className='text-muted-foreground'>{updateError}</p>}
                                 </div>
@@ -363,7 +363,7 @@ export function AboutDialog() {
 
                             {updateStatus === 'installed' && (
                                 <p className='font-medium text-emerald-600 dark:text-emerald-400'>
-                                    <LocalizedMessage id='phase4b.updateInstalledRestartingApp' />
+                                    <LocalizedMessage id='about.updateInstalledRestartingApp' />
                                 </p>
                             )}
 
@@ -378,7 +378,7 @@ export function AboutDialog() {
                         </div>
                         {latestVersion && updateStatus === 'up-to-date' && (
                             <p className='text-muted-foreground mt-2 text-xs'>
-                                {t('phase4b.currentAndLatestVersionSummary', {
+                                {t('about.currentAndLatestVersionSummary', {
                                     current: appInfo.version,
                                     latest: latestVersion
                                 })}

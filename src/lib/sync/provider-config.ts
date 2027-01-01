@@ -5,6 +5,16 @@
  * own S3-compatible object storage credentials and uses them directly in the browser. The sync
  * snapshot itself still strips image API keys and does not include this sync provider configuration.
  */
+import {
+    buildDesktopS3SecretKey,
+    DESKTOP_S3_SECRET_PREFIX,
+    desktopSecretStoreClearPrefix,
+    desktopSecretStoreDelete,
+    desktopSecretStoreGet,
+    desktopSecretStoreSet,
+    isTauriDesktop
+} from '@/lib/desktop-runtime';
+import { STORAGE_KEYS } from '@/lib/storage-registry';
 import { DEFAULT_SYNC_ROOT_PREFIX, normalizeSyncRootPrefix, sanitizeSyncProfileId } from '@/lib/sync/key-validation';
 
 export type SyncProviderType = 's3';
@@ -71,7 +81,7 @@ export type SharedSyncConfig = {
     restoreOptions: SharedSyncRestoreOptions;
 };
 
-export const SYNC_CONFIG_STORAGE_KEY = 'gpt-image-playground-sync-config';
+export const SYNC_CONFIG_STORAGE_KEY = STORAGE_KEYS.syncConfig;
 export const SYNC_CONFIG_CHANGED_EVENT = 'gpt-image-playground-sync-config-changed';
 export const SYNC_CONFIG_SHARE_VERSION = 1;
 export const DEFAULT_SHARED_SYNC_RESTORE_OPTIONS: SharedSyncRestoreOptions = {
@@ -215,8 +225,55 @@ function normalizeSharedSyncRestoreOptions(value: unknown): SharedSyncRestoreOpt
 }
 
 function notifySyncConfigChanged(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
     window.dispatchEvent(new CustomEvent(SYNC_CONFIG_CHANGED_EVENT));
+}
+
+let desktopS3SecretCache: { profileId: string; secretAccessKey: string } | null = null;
+let pendingDesktopSyncSecretSync: Promise<void> = Promise.resolve();
+
+function enqueueDesktopSyncSecretSync(operation: () => Promise<void>): void {
+    pendingDesktopSyncSecretSync = pendingDesktopSyncSecretSync
+        .catch(() => {})
+        .then(async () => {
+            try {
+                await operation();
+            } catch (error) {
+                console.warn('Failed to sync S3 secret to OS keyring:', error);
+            }
+        });
+}
+
+export function flushDesktopSyncSecretSync(): Promise<void> {
+    return pendingDesktopSyncSecretSync;
+}
+
+export function resetDesktopSyncSecretCache(): void {
+    desktopS3SecretCache = null;
+}
+
+function stripS3SecretForLocalStorage(config: SyncProviderConfig): SyncProviderConfig {
+    if (!config.s3.secretAccessKey) return config;
+    return {
+        ...config,
+        s3: {
+            ...config.s3,
+            secretAccessKey: ''
+        }
+    };
+}
+
+function overlayDesktopS3Secret(config: SyncProviderConfig): SyncProviderConfig {
+    if (!isTauriDesktop()) return config;
+    if (config.s3.secretAccessKey) return config;
+    if (!desktopS3SecretCache || desktopS3SecretCache.profileId !== config.s3.profileId) return config;
+    return {
+        ...config,
+        s3: {
+            ...config.s3,
+            secretAccessKey: desktopS3SecretCache.secretAccessKey
+        }
+    };
 }
 
 export function normalizeSyncConfig(value: unknown): SyncProviderConfig {
@@ -334,7 +391,7 @@ export function loadSyncConfig(): SyncProviderConfig | null {
     try {
         const raw = localStorage.getItem(SYNC_CONFIG_STORAGE_KEY);
         if (!raw) return null;
-        return normalizeSyncConfig(JSON.parse(raw));
+        return overlayDesktopS3Secret(normalizeSyncConfig(JSON.parse(raw)));
     } catch (error) {
         console.warn('Failed to load sync config from localStorage:', error);
         return null;
@@ -344,17 +401,95 @@ export function loadSyncConfig(): SyncProviderConfig | null {
 export function saveSyncConfig(config: SyncProviderConfig): void {
     if (typeof window === 'undefined') return;
     try {
-        localStorage.setItem(SYNC_CONFIG_STORAGE_KEY, JSON.stringify(normalizeSyncConfig(config)));
+        const normalized = normalizeSyncConfig(config);
+        const isDesktop = isTauriDesktop();
+        if (isDesktop) {
+            const previousProfileId = desktopS3SecretCache?.profileId ?? null;
+            const nextProfileId = normalized.s3.profileId;
+            const nextSecret = normalized.s3.secretAccessKey;
+            desktopS3SecretCache = nextSecret ? { profileId: nextProfileId, secretAccessKey: nextSecret } : null;
+
+            enqueueDesktopSyncSecretSync(async () => {
+                if (previousProfileId && previousProfileId !== nextProfileId) {
+                    await desktopSecretStoreDelete(buildDesktopS3SecretKey(previousProfileId));
+                }
+                const targetKey = buildDesktopS3SecretKey(nextProfileId);
+                if (nextSecret) {
+                    await desktopSecretStoreSet(targetKey, nextSecret);
+                } else {
+                    await desktopSecretStoreDelete(targetKey);
+                }
+            });
+        }
+
+        const forStorage = isDesktop ? stripS3SecretForLocalStorage(normalized) : normalized;
+        localStorage.setItem(SYNC_CONFIG_STORAGE_KEY, JSON.stringify(forStorage));
         notifySyncConfigChanged();
     } catch (error) {
         console.warn('Failed to save sync config to localStorage:', error);
     }
 }
 
+export async function hydrateDesktopSyncSecrets(): Promise<SyncProviderConfig | null> {
+    if (typeof window === 'undefined') return null;
+    if (!isTauriDesktop()) return loadSyncConfig();
+
+    let raw: string | null = null;
+    try {
+        raw = localStorage.getItem(SYNC_CONFIG_STORAGE_KEY);
+    } catch {
+        return null;
+    }
+    if (!raw) {
+        desktopS3SecretCache = null;
+        return null;
+    }
+
+    let parsed: SyncProviderConfig;
+    try {
+        parsed = normalizeSyncConfig(JSON.parse(raw));
+    } catch {
+        return null;
+    }
+
+    const secretKey = buildDesktopS3SecretKey(parsed.s3.profileId);
+    const inlineSecret = parsed.s3.secretAccessKey.trim();
+
+    if (inlineSecret) {
+        desktopS3SecretCache = { profileId: parsed.s3.profileId, secretAccessKey: inlineSecret };
+        try {
+            await desktopSecretStoreSet(secretKey, inlineSecret);
+            localStorage.setItem(SYNC_CONFIG_STORAGE_KEY, JSON.stringify(stripS3SecretForLocalStorage(parsed)));
+        } catch (error) {
+            console.warn('Failed to migrate S3 secret into OS keyring:', error);
+        }
+    } else {
+        try {
+            const keyringSecret = await desktopSecretStoreGet(secretKey);
+            desktopS3SecretCache = keyringSecret
+                ? { profileId: parsed.s3.profileId, secretAccessKey: keyringSecret }
+                : null;
+        } catch (error) {
+            console.warn('Failed to hydrate S3 secret from OS keyring:', error);
+        }
+    }
+
+    const hydrated = overlayDesktopS3Secret(stripS3SecretForLocalStorage(parsed));
+    notifySyncConfigChanged();
+    return hydrated;
+}
+
 export function clearSyncConfig(): void {
     if (typeof window === 'undefined') return;
     try {
+        const isDesktop = isTauriDesktop();
+        desktopS3SecretCache = null;
         localStorage.removeItem(SYNC_CONFIG_STORAGE_KEY);
+        if (isDesktop) {
+            enqueueDesktopSyncSecretSync(async () => {
+                await desktopSecretStoreClearPrefix(DESKTOP_S3_SECRET_PREFIX);
+            });
+        }
         notifySyncConfigChanged();
     } catch (error) {
         console.warn('Failed to clear sync config from localStorage:', error);

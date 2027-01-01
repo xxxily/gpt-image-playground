@@ -1,4 +1,17 @@
-export type VisionTextProviderKind = 'openai' | 'openai-compatible' | 'anthropic' | 'anthropic-compatible';
+export type VisionTextProviderKind =
+    | 'openai'
+    | 'openai-compatible'
+    | 'anthropic'
+    | 'anthropic-compatible'
+    | 'google-gemini';
+
+export const VISION_TEXT_PROVIDER_LABELS: Record<VisionTextProviderKind, string> = {
+    openai: 'OpenAI',
+    'openai-compatible': 'OpenAI Compatible',
+    anthropic: 'Anthropic',
+    'anthropic-compatible': 'Anthropic Compatible',
+    'google-gemini': 'Google Gemini'
+};
 export type VisionTextApiCompatibility = 'responses' | 'chat-completions';
 export type VisionTextTaskType =
     | 'prompt_extraction'

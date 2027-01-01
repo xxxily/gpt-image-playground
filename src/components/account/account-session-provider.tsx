@@ -26,6 +26,60 @@ type AccountSessionContextValue = {
 
 const AccountSessionContext = React.createContext<AccountSessionContextValue | null>(null);
 
+type SessionSnapshot = {
+    state: AccountSessionState;
+    capabilities: AccountCapabilities | null;
+    user: AccountUser | null;
+    integration: AccountIntegrationInfo | null;
+    models: AccountModel[];
+};
+
+async function loadAccountSessionSnapshot(): Promise<SessionSnapshot> {
+    try {
+        const nextCapabilities = await accountFetch<AccountCapabilities>('/api/account/capabilities');
+        if (!nextCapabilities.configured) {
+            return {
+                state: 'unavailable',
+                capabilities: nextCapabilities,
+                user: null,
+                integration: null,
+                models: []
+            };
+        }
+        try {
+            const result = await accountFetch<AccountMePayload>('/api/account/me');
+            const modelResult = await accountFetch<{ models: AccountModel[] }>('/api/account/models').catch(() => ({
+                models: []
+            }));
+            return {
+                state: 'authenticated',
+                capabilities: nextCapabilities,
+                user: result.user,
+                integration: result.integration,
+                models: modelResult.models
+            };
+        } catch (error) {
+            const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+            if (code !== 'authentication_required') throw error;
+            return {
+                state: 'anonymous',
+                capabilities: nextCapabilities,
+                user: null,
+                integration: null,
+                models: []
+            };
+        }
+    } catch {
+        return {
+            state: 'unavailable',
+            capabilities: null,
+            user: null,
+            integration: null,
+            models: []
+        };
+    }
+}
+
 export function AccountSessionProvider({ children }: { children: React.ReactNode }) {
     const [state, setState] = React.useState<AccountSessionState>('loading');
     const [capabilities, setCapabilities] = React.useState<AccountCapabilities | null>(null);
@@ -33,47 +87,29 @@ export function AccountSessionProvider({ children }: { children: React.ReactNode
     const [integration, setIntegration] = React.useState<AccountIntegrationInfo | null>(null);
     const [models, setModels] = React.useState<AccountModel[]>([]);
 
-    const refresh = React.useCallback(async () => {
-        setState((current) => (current === 'authenticated' ? current : 'loading'));
-        try {
-            const nextCapabilities = await accountFetch<AccountCapabilities>('/api/account/capabilities');
-            setCapabilities(nextCapabilities);
-            if (!nextCapabilities.configured) {
-                setUser(null);
-                setIntegration(null);
-                setModels([]);
-                setState('unavailable');
-                return;
-            }
-            try {
-                const result = await accountFetch<AccountMePayload>('/api/account/me');
-                setUser(result.user);
-                setIntegration(result.integration);
-                setState('authenticated');
-                const modelResult = await accountFetch<{ models: AccountModel[] }>('/api/account/models').catch(
-                    () => ({ models: [] })
-                );
-                setModels(modelResult.models);
-            } catch (error) {
-                const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-                if (code !== 'authentication_required') throw error;
-                setUser(null);
-                setIntegration(null);
-                setModels([]);
-                setState('anonymous');
-            }
-        } catch {
-            setCapabilities(null);
-            setUser(null);
-            setIntegration(null);
-            setModels([]);
-            setState('unavailable');
-        }
+    const applySnapshot = React.useCallback((snapshot: SessionSnapshot) => {
+        setCapabilities(snapshot.capabilities);
+        setUser(snapshot.user);
+        setIntegration(snapshot.integration);
+        setModels(snapshot.models);
+        setState(snapshot.state);
     }, []);
 
+    const refresh = React.useCallback(async () => {
+        setState((current) => (current === 'authenticated' ? current : 'loading'));
+        const snapshot = await loadAccountSessionSnapshot();
+        applySnapshot(snapshot);
+    }, [applySnapshot]);
+
     React.useEffect(() => {
-        void refresh();
-    }, [refresh]);
+        let cancelled = false;
+        void loadAccountSessionSnapshot().then((snapshot) => {
+            if (!cancelled) applySnapshot(snapshot);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [applySnapshot]);
 
     const setAuthenticatedUser = React.useCallback((nextUser: AccountUser) => {
         setUser(nextUser);

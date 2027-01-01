@@ -463,9 +463,12 @@ function BatchPlanningDialogBase({
 
     React.useEffect(() => {
         if (!open) return;
-        const stored = loadBatchPlanDraft();
-        syncStateFromDraft(stored);
-        setLocalError(null);
+        const frame = window.requestAnimationFrame(() => {
+            const stored = loadBatchPlanDraft();
+            syncStateFromDraft(stored);
+            setLocalError(null);
+        });
+        return () => window.cancelAnimationFrame(frame);
     }, [open, syncStateFromDraft]);
 
     const persistDraft = React.useCallback(
@@ -632,7 +635,6 @@ function BatchPlanningDialogBase({
     React.useEffect(() => {
         if (!isPlanning) {
             generationStartedAtRef.current = null;
-            setIsGeneratingElapsed(0);
             return;
         }
 
@@ -645,10 +647,15 @@ function BatchPlanningDialogBase({
             setIsGeneratingElapsed(Date.now() - startedAt);
         };
 
-        tick();
+        const frame = window.requestAnimationFrame(tick);
         const interval = window.setInterval(tick, 250);
-        return () => window.clearInterval(interval);
+        return () => {
+            window.cancelAnimationFrame(frame);
+            window.clearInterval(interval);
+        };
     }, [isPlanning]);
+
+    const displayedGeneratingElapsed = isPlanning ? isGeneratingElapsed : 0;
 
     const handleSubmit = React.useCallback(async () => {
         if (!canSubmit) return;
@@ -1627,13 +1634,13 @@ function BatchPlanningDialogBase({
                             type='button'
                             onClick={() => void handleSubmit()}
                             disabled={!canSubmit}
-                            className='rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white hover:brightness-110 disabled:pointer-events-none disabled:opacity-40'>
+                            className='rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-violet-50 hover:brightness-110 disabled:pointer-events-none disabled:opacity-40'>
                             {isPlanning ? (
                                 <span className='inline-flex items-center gap-2'>
                                     <Loader2 className='h-4 w-4 animate-spin' />
                                     <span className='whitespace-nowrap'>{t('batch.dialog.generating')}</span>
-                                    <span className='rounded-md bg-white/15 px-1.5 py-0.5 font-mono text-[11px] tabular-nums'>
-                                        {formatElapsedMs(isGeneratingElapsed)}
+                                    <span className='rounded-md bg-violet-50/15 px-1.5 py-0.5 font-mono text-[11px] tabular-nums'>
+                                        {formatElapsedMs(displayedGeneratingElapsed)}
                                     </span>
                                 </span>
                             ) : source === 'manual-split' ? (

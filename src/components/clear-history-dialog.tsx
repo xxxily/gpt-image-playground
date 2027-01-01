@@ -67,14 +67,14 @@ export function ClearHistoryDialog({
                 <DialogHeader>
                     <div className='flex items-center gap-2'>
                         <AlertTriangle size={20} className='shrink-0 text-red-500' aria-hidden='true' />
-                        <DialogTitle>{title ?? t('phase4b.clearHistoryDangerTitle')}</DialogTitle>
+                        <DialogTitle>{title ?? t('history.clearHistoryDangerTitle')}</DialogTitle>
                     </div>
                     <DialogDescription>
                         {description ?? (
                             <>
-                                <LocalizedMessage id='phase4b.thisPermanentlyDeletesAllGeneratedImagesAndHistory' />
-                                {isIndexedDBMode && t('phase4b.indexedDbImagesAlsoDeleted')}
-                                <LocalizedMessage id='phase4b.promptHistoryIsNotAffected' />
+                                <LocalizedMessage id='history.thisPermanentlyDeletesAllGeneratedImagesAndHistory' />
+                                {isIndexedDBMode && t('history.indexedDbImagesAlsoDeleted')}
+                                <LocalizedMessage id='history.promptHistoryIsNotAffected' />
                             </>
                         )}
                     </DialogDescription>
@@ -90,7 +90,7 @@ export function ClearHistoryDialog({
                         <label
                             htmlFor='clear-history-delete-remote'
                             className='text-muted-foreground cursor-pointer text-sm leading-5'>
-                            {deleteRemoteLabel ?? t('phase4b.alsoDeleteRemoteHistoryFiles')}
+                            {deleteRemoteLabel ?? t('history.alsoDeleteRemoteHistoryFiles')}
                         </label>
                     </div>
                 )}
@@ -118,7 +118,7 @@ export function ClearHistoryDialog({
                         }}
                         tabIndex={-1}
                         className='bg-red-600 text-white hover:bg-red-500'>
-                        {confirmLabel ?? t('phase4b.clearHistory')}
+                        {confirmLabel ?? t('common.clearHistory')}
                     </Button>
                 </DialogFooter>
             </DialogContent>

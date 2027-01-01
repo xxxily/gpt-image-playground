@@ -11,6 +11,7 @@ import type {
     VisionTextResponseFormat,
     VisionTextTaskType
 } from '@/lib/vision-text-types';
+import type { ImageComplexity, ImageQuality } from '@/types/history';
 import type * as React from 'react';
 
 export type DrawnPoint = {
@@ -28,7 +29,8 @@ export type EditingFormData = {
     size: SizePreset;
     customWidth: number;
     customHeight: number;
-    quality: 'low' | 'medium' | 'high' | 'auto';
+    quality: ImageQuality;
+    complexity?: ImageComplexity;
     output_format: 'png' | 'jpeg' | 'webp';
     output_compression?: number;
     background: 'transparent' | 'opaque' | 'auto';
@@ -53,9 +55,6 @@ export type EditingFormData = {
 
 export type EditingFormProps = {
     onSubmit: (data: EditingFormData) => void;
-    isPasswordRequiredByBackend: boolean | null;
-    clientPasswordHash: string | null;
-    onOpenPasswordDialog: () => void;
     workspaceStatusSlot?: React.ReactNode;
     editModel: EditingFormData['model'];
     setEditModel: React.Dispatch<React.SetStateAction<EditingFormData['model']>>;
@@ -102,6 +101,8 @@ export type EditingFormProps = {
     setEditCustomHeight: React.Dispatch<React.SetStateAction<number>>;
     editQuality: EditingFormData['quality'];
     setEditQuality: React.Dispatch<React.SetStateAction<EditingFormData['quality']>>;
+    editComplexity?: ImageComplexity;
+    setEditComplexity?: React.Dispatch<React.SetStateAction<ImageComplexity>>;
     outputFormat: EditingFormData['output_format'];
     setOutputFormat: React.Dispatch<React.SetStateAction<EditingFormData['output_format']>>;
     compression: number[];
