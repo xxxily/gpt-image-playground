@@ -80,7 +80,25 @@ install_dependencies() {
     fi
 
     log "Building better-sqlite3 from source against glibc 2.28"
-    npm_config_jobs=1 npm rebuild better-sqlite3 --build-from-source --no-audit --no-fund
+    (
+        cd node_modules/better-sqlite3
+        node_gyp_bin="$NODE_DIR/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js"
+        py_ok=false
+        if python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' 2>/dev/null; then
+            py_ok=true
+        fi
+        if [ "$py_ok" = true ] && [ -f "$node_gyp_bin" ]; then
+            JOBS=1 "$NODE_DIR/bin/node" "$node_gyp_bin" clean
+            JOBS=1 "$NODE_DIR/bin/node" "$node_gyp_bin" rebuild --release --force_build=1
+        else
+            log "Python < 3.8 detected; using node-gyp@9.4.1 for source rebuild"
+            JOBS=1 npm_config_cache=/cache/npm npx --yes node-gyp@9.4.1 clean
+            JOBS=1 npm_config_cache=/cache/npm npx --yes node-gyp@9.4.1 rebuild --release --force_build=1
+        fi
+    )
+    if [ ! -f "node_modules/better-sqlite3/build/Release/better_sqlite3.node" ]; then
+        die "better-sqlite3 source build did not produce build/Release/better_sqlite3.node"
+    fi
 
     for package_name in esbuild sharp unrs-resolver; do
         if [ -d "node_modules/$package_name" ]; then
@@ -268,6 +286,10 @@ assemble_runtime_bundle() {
     write_deployment_metadata "$runtime_dir"
 
     native_module="$runtime_dir/node_modules/better-sqlite3/build/Release/better_sqlite3.node"
+    if [ ! -f "$native_module" ] && [ -f "node_modules/better-sqlite3/build/Release/better_sqlite3.node" ]; then
+        mkdir -p "$(dirname "$native_module")"
+        cp "node_modules/better-sqlite3/build/Release/better_sqlite3.node" "$native_module"
+    fi
     if ! file "$native_module" | grep -Eq 'ELF 64-bit.*x86-64'; then
         die "better-sqlite3 is not a Linux x64 binary"
     fi
